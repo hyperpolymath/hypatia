@@ -1095,7 +1095,10 @@ defmodule Hypatia.Rules.StructuralDrift do
             # (`vcl-ut/src/bridges/`, `cli/src/commands/`, `echidna/src/rust/`,
             # `integration/src/ci_simulation/`, `examples/nestjs/src/i18n/`)
             # belongs to that other tree/crate/repo, not this repo's `src/`.
-            ~r{(?<![\w./-])src/([A-Za-z0-9_][A-Za-z0-9_-]*)/}
+            # A `src/` immediately preceded by `:` is a REPOSITORY qualifier
+            # (`panic-attack:src/aggregate/`, `hyperpolymath/proven:src/lib/`):
+            # it names that repository's tree, not this one (ptb#78).
+            ~r{(?<![\w./:-])src/([A-Za-z0-9_][A-Za-z0-9_-]*)/}
             |> Regex.scan(content)
             |> Enum.map(fn [_, dir] -> dir end)
             |> Enum.uniq()
