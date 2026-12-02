@@ -490,6 +490,36 @@ defmodule Hypatia.Rules.StructuralDriftTest do
       assert Enum.map(findings, & &1.stale_dir) == ["driver"]
     end
 
+    test "ignores repo-qualified src/ refs (owner/repo:src/<dir> names that repo's tree, ptb#78)",
+         %{repo: repo} do
+      # This repo's tree has only src/paint_core/; `aggregate` exists nowhere here.
+      File.mkdir_p!(Path.join([repo, "src", "paint_core"]))
+      File.write!(Path.join(repo, "ECOSYSTEM.a2ml"),
+        "wired to panic-attack:src/aggregate/proven_tests.rs (its tree, not ours)")
+      File.write!(Path.join(repo, "INTEROP.adoc"),
+        "See hyperpolymath/panic-attack:src/aggregate/ and panic-attack/src/aggregate/proven_tests.rs.\n" <>
+          "But src/ephapax/ here IS stale, and link:src/ghost/[] is a LOCAL link that must still fire.")
+      System.cmd("git", ["init", "-q"], cd: repo)
+      System.cmd("git", ["add", "."], cd: repo)
+
+      System.cmd("git", ["commit", "-q", "-m", "init", "--no-gpg-sign"],
+        cd: repo,
+        env: [
+          {"GIT_AUTHOR_NAME", "T"},
+          {"GIT_AUTHOR_EMAIL", "t@t"},
+          {"GIT_COMMITTER_NAME", "T"},
+          {"GIT_COMMITTER_EMAIL", "t@t"}
+        ]
+      )
+
+      findings = StructuralDrift.sd022_stale_path_after_rename(repo)
+      refute Enum.any?(findings, &(&1.stale_dir == "aggregate"))
+      assert Enum.any?(findings, &(&1.stale_dir == "ephapax" and &1.file == "INTEROP.adoc"))
+      # AsciiDoc macro links (link:src/…[]) reference THIS repo's tree and
+      # must still be checked — the qualifier fix must not blind them.
+      assert Enum.any?(findings, &(&1.stale_dir == "ghost" and &1.file == "INTEROP.adoc"))
+    end
+
     test "returns empty when src/ has no subdirs", %{repo: repo} do
       File.write!(Path.join(repo, "README.md"), "test")
       findings = StructuralDrift.sd022_stale_path_after_rename(repo)
