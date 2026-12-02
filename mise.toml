@@ -6,23 +6,19 @@
 # Keep explicit redirect guards.
 erlang = "27.3.4.19"
 elixir = "1.19.4-otp-27"
-node = "latest"
 rust = "latest"   # provides cargo, rustfmt and clippy
 zig = "0.16.0"   # pinned; .github/workflows/zig.yml asserts this equals ZIG_VERSION
-java = "latest"
 bun = "latest"
 
 # Package managers
 pnpm = "latest"
 
 # Formatting & Linting
-prettier = "latest"
 shfmt = "latest"
 stylua = "latest"
 
 # Build tools
 cmake = "latest"
-make = "latest"
 ninja = "latest"
 
 # Not listed on purpose: git, GNU sed/tar/grep (system tools), go-task, vitest
@@ -32,4 +28,3 @@ ninja = "latest"
 
 [env]
 # Common environment variables
-NODE_ENV = "development"
