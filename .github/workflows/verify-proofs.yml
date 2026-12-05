@@ -191,7 +191,7 @@ jobs:
           failed=0
           for f in *.idr; do
             echo "── $f ─────────────────────────────────────────────"
-            if idris2 --check "$f"; then
+            if idris2 --check --total "$f"; then
               echo "✓ $f"
               bash "$GITHUB_WORKSPACE/scripts/proof-ledger.sh" receipt idris2 pass "verification/proofs/idris2/$f"
             else
