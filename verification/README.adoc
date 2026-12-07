@@ -18,12 +18,14 @@ Idris2, Lean 4, TLA+ and Agda proof sources for Hypatia's type-level guarantees.
 == Building Proofs
 
 The `proofs/` tree is not an Idris2 package; each file is type-checked
-independently, exactly as `.github/workflows/verify-proofs.yml` does it:
+independently, exactly as `.github/workflows/verify-proofs.yml` does it.
+`--total` makes Idris refuse a partial definition even in a file that has
+lost its `%default total`:
 
 [source,bash]
 ----
 cd verification/proofs/idris2
-for f in *.idr; do idris2 --check "$f"; done
+for f in *.idr; do idris2 --check --total "$f"; done
 ----
 
 The Agda artefact is checked under the estate strict profile (capital
