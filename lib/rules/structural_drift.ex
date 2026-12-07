@@ -1090,6 +1090,20 @@ defmodule Hypatia.Rules.StructuralDrift do
           {:ok, raw} ->
             content = strip_full_line_comments(raw, Path.extname(rel))
 
+            # A REPOSITORY-qualified `src/<dir>/` (`panic-attack:src/aggregate/`,
+            # `hyperpolymath/proven:src/lib/`) names that repository's tree, not
+            # this one (ptb#78), so the qualifier colon is neutralised to a
+            # slash before scanning and the lookbehind below then skips it like
+            # any path-segment prefix. AsciiDoc macro calls (`link:src/…[]`,
+            # `xref:src/…[]`, `include:src/…[]`, …) DO reference this repo's
+            # tree, so they are explicitly preserved and still checked.
+            content =
+              Regex.replace(
+                ~r{\b(?!(?:link|xref|image|video|audio|include|download|pass):)[A-Za-z0-9_][A-Za-z0-9_./-]*:src/},
+                content,
+                fn m -> String.replace(m, ":src/", "/src/") end
+              )
+
             # Negative lookbehind: only a *repo-root-relative* `src/<dir>/`
             # is rename-drift. A `src/` preceded by another path segment
             # (`vcl-ut/src/bridges/`, `cli/src/commands/`, `echidna/src/rust/`,
