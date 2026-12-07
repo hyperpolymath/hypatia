@@ -94,43 +94,31 @@ made about them.
 
 === State
 
-Waiting on review and merge. Read on 2026-11-30:
+Read on 2026-12-07:
 
-* Heads: #1189 at `15ddf8f`, #1190 at `57c960b`, #1191 at `4ab5ff5`. Another
-  session merged `main` into all three on 2026-11-27.
-* CI on each head: 78 check runs, none failing.
-* Codex code review: no findings on any head. Every review thread is
-  answered and resolved.
+* Merged: #1189, #1190 and hyperpolymath/hypatia#1243, which makes
+  `verify-proofs.yml` check every Idris2 file with `--total` and replaces the
+  vacuous `parseFromDeterministic` with a grammar relation that `parseFrom`
+  is proved to follow.
+* hypatia#1185, another session's PR, merged as well. `verification/README.adoc`
+  on `main` keeps the TLA+ entry and the `AlertTableCorrespondence.agda` entry,
+  and has no `proofs/lean4/` line.
+* #1191 is the one PR of the stack still open. `main` is merged into it, and
+  it changes only `.claude/CLAUDE.md`, `EXPLAINME.adoc` and this file.
 * Codex security review does not run, because the Codex account has no
   credits.
-* `main` is two commits ahead (#1237, #1242). Neither conflicts with the
-  stack.
-
-=== Open PRs and branches
-
-* #1189, #1190 and #1191, stacked in that order, with the branches above.
-* hypatia#1185 is another session's PR. The two stacks overlap only in
-  `verification/README.adoc`. Whichever merges second keeps the TLA+
-  bullet and the `AlertTableCorrespondence.agda` bullet, and drops the
-  `proofs/lean4/` line. The test that once named the renamed row now targets
-  `pagerank-convergence`, which exists on both sides.
 
 === Owner decisions needed
 
-* Merge #1189, then #1190, then #1191.
+* Merge #1191.
 * Top up the Codex credits if its security review is wanted.
 
 === Next steps
 
-. After the merge, resolve the `verification/README.adoc` conflict with #1185
-  as above, then run `scripts/proof-ledger.sh check`, `render --check`,
-  `claims` and `tests/proof-ledger-test.sh`.
-. Follow-ups, not yet started:
-** The ledger's name check also matches a name that survives only in a
-   comment.
-** `verify-proofs.yml` runs `idris2 --check` without `--total`, although the
-   ledger's checker column says `--total`.
-** `parseFromDeterministic` proves only `x = x`.
-** One ledger test leaves a temporary file behind.
-** `scripts/check-proof-status.sh` and `scripts/gen-rules-praxis.sh` split
-   lines on tabs. Whether an empty field can reach them is not checked.
+Follow-ups, not yet started:
+
+* The ledger's name check also matches a name that survives only in a
+  comment.
+* One ledger test leaves a temporary file behind.
+* `scripts/check-proof-status.sh` and `scripts/gen-rules-praxis.sh` split
+  lines on tabs. Whether an empty field can reach them is not checked.
