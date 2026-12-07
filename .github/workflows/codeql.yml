@@ -47,12 +47,42 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:${{ matrix.language }}"
+
+  # The fix table for code-scanning alerts (lib/rules/code_scanning_recipes.ex):
+  # every recipe in data/verisim/recipes/ with a CodeQL `verification` block is
+  # checked against its falsifier pair. CodeQL must report the bad/ sample and
+  # must not report the good/ sample, which carries the recipe's fix. A recipe
+  # whose fix CodeQL does not confirm, or a run that checks nothing, fails here.
+  # The init step is used only to install the pinned CodeQL bundle; nothing is
+  # uploaded.
+  recipe-falsifiers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install CodeQL
+        id: codeql
+        uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        with:
+          languages: javascript-typescript
+          build-mode: none
+
+      - name: Check every CodeQL recipe against its falsifier pair
+        env:
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+        run: bash scripts/check-codeql-recipes.sh

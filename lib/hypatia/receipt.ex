@@ -42,6 +42,7 @@ defmodule Hypatia.Receipt do
   @fleet_log "shared-context/learning/fix-outcomes.jsonl"
   @rescans ~w(verified still_present scan_failed scan_skipped)
   @qualifications ~w(verified failed incomplete still_present)
+  @terminal_refusals [:duplicate_event_id, :verified_without_evidence]
 
   # ── Building ───────────────────────────────────────────────────────────
 
@@ -137,6 +138,10 @@ defmodule Hypatia.Receipt do
 
   # The verification as the gate reads it. A rollback that the gate does not credit
   # (no batch fields) is "unqualified", so the verdict can be derived from the pair.
+  defp qualification_of(%{"admission_version" => "fleet-attempt/1"} = row, verdict) do
+    if verdict == "credited_failure", do: row["verification"], else: "unqualified"
+  end
+
   defp qualification_of(row, verdict) do
     case Map.get(row, "verification") do
       v when v in @qualifications -> v
@@ -168,8 +173,9 @@ defmodule Hypatia.Receipt do
         _ -> hits
       end
 
-    case {kind, Map.get(row, "verification")} do
-      {:local_rescan, v} when v in @rescans -> Map.put(base, "rescan", v)
+    case {Map.get(row, "admission_version"), kind, Map.get(row, "verification")} do
+      {"fleet-attempt/1", _, _} -> base
+      {_, :local_rescan, v} when v in @rescans -> Map.put(base, "rescan", v)
       _ -> base
     end
   end
@@ -336,8 +342,8 @@ defmodule Hypatia.Receipt do
   def write(data_root, row, opts \\ []) when is_binary(data_root) and is_map(row) do
     with {:ok, event_id} <- fetch_event_id(row),
          :ok <- not_yet_written(data_root, event_id),
-         {:ok, ctx} <- context(data_root, row, opts),
-         receipt = build(row, ctx),
+         {:ok, stored_row, ctx} <- receipt_input(data_root, row, opts),
+         receipt = build(stored_row, ctx),
          :ok <- check(receipt),
          {:ok, line} <- encode(receipt) do
       append(data_root, line)
@@ -372,7 +378,7 @@ defmodule Hypatia.Receipt do
   # receipt (the row is stored and the log says why); any other failure is pending and
   # is written when the recipe is next recomputed.
   def report_failure(event_id, reason)
-      when reason in [:duplicate_event_id, :verified_without_evidence] do
+      when reason in @terminal_refusals do
     Logger.warning(
       "receipt_refused event_id=#{event_id} reason=#{inspect(reason)}: the row is stored; " <>
         "no receipt is written for it"
@@ -402,6 +408,75 @@ defmodule Hypatia.Receipt do
   end
 
   # ── Context: where the evidence sits ───────────────────────────────────
+
+  # An admission receipt binds the canonical outcome, including its embedded
+  # unbound observation. Caller context and a caller's altered copy of that row
+  # cannot replace the persisted evidence. Legacy context remains unchanged.
+  defp receipt_input(data_root, row, opts) do
+    event_id = Map.fetch!(row, "event_id")
+    located = locate_admission(data_root, event_id)
+
+    case located do
+      {:ok, log, line, bytes} ->
+        case Jason.decode(bytes) do
+          {:ok, %{"admission_version" => "fleet-attempt/1", "event_id" => ^event_id} = stored} ->
+            {:ok, stored,
+             %{
+               kind: :fleet_import,
+               log: log,
+               line: Integer.to_string(line),
+               row_sha256: sha(bytes)
+             }}
+
+          _ ->
+            legacy_receipt_input(data_root, row, opts)
+        end
+
+      :error ->
+        legacy_receipt_input(data_root, row, opts)
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  # Only root event identity counts. A public row's unrelated nested JSON may
+  # mention an ID; that mention is not the committed admission's location.
+  defp locate_admission(data_root, event_id) do
+    matches =
+      for path <- Path.wildcard(Path.join([data_root, "outcomes", "*.jsonl"])),
+          {bytes, line} <- path |> File.stream!() |> Stream.with_index(1),
+          bytes = String.trim_trailing(bytes, "\n"),
+          {:ok, %{"event_id" => ^event_id} = stored} <- [Jason.decode(bytes)] do
+        {path, line, bytes, stored}
+      end
+
+    versioned? =
+      Enum.any?(matches, fn {_, _, _, stored} ->
+        Map.has_key?(stored, "admission_version") or Map.has_key?(stored, "attempt_contract")
+      end)
+
+    case {versioned?, matches} do
+      {false, _} ->
+        :error
+
+      {true, [{path, line, bytes, stored}]} ->
+        if OutcomeTracker.canonical_fleet_admission?(stored) and
+             not Hypatia.FleetAdmission.source_alias?(path),
+           do: {:ok, "outcomes/" <> Path.basename(path), line, bytes},
+           else: {:error, :invalid_admission_row}
+
+      {true, _} ->
+        {:error, :ambiguous_admission_identity}
+    end
+  end
+
+  defp legacy_receipt_input(_data_root, %{"admission_version" => "fleet-attempt/1"}, _opts),
+    do: {:error, :row_not_in_log}
+
+  defp legacy_receipt_input(data_root, row, opts) do
+    with {:ok, ctx} <- context(data_root, row, opts), do: {:ok, row, ctx}
+  end
 
   defp context(data_root, row, opts) do
     case Keyword.fetch(opts, :ctx) do
@@ -497,30 +572,52 @@ defmodule Hypatia.Receipt do
   @doc """
   Write the receipt of every row of a recipe that has an `event_id` and no receipt.
   Rows with no `event_id` (written before E0-09) get none: nothing is back-filled.
-  Returns `{written, failed}`. A receipt whose `event_id` has no row in the log is
-  not touched; `orphans/1` reports it.
+  Returns `{written, failed}`; `failed` includes both retryable failures and final
+  refusals. Call `repair_with_status/2` when deciding whether to retry. A receipt
+  whose `event_id` has no row in the log is not touched; `orphans/1` reports it.
   """
   @spec repair(String.t(), String.t()) :: {non_neg_integer(), non_neg_integer()}
   def repair(data_root, recipe_id) do
+    result = repair_with_status(data_root, recipe_id)
+    {result.written, result.pending + result.refused}
+  end
+
+  @doc """
+  Repair missing receipts, distinguishing retryable failures (`pending`) from
+  the final refusals logged by `report_failure/2` (`refused`). A refused row is
+  still stored and reported; it never receives a fabricated receipt or, by
+  itself, schedules another retry. Existing receipts and rows without an event
+  id are skipped, as in `repair/2`.
+  """
+  @spec repair_with_status(String.t(), String.t()) :: %{
+          written: non_neg_integer(),
+          pending: non_neg_integer(),
+          refused: non_neg_integer()
+        }
+  def repair_with_status(data_root, recipe_id) do
     rows_of_recipe(data_root, recipe_id)
-    |> Enum.reduce({0, 0}, fn row, {written, failed} ->
+    |> Enum.reduce(%{written: 0, pending: 0, refused: 0}, fn row, result ->
       id = Map.get(row, "event_id")
 
       cond do
         not is_binary(id) ->
-          {written, failed}
+          result
 
         exists?(data_root, id) ->
-          {written, failed}
+          result
 
         true ->
           case write(data_root, row) do
             :ok ->
-              {written + 1, failed}
+              %{result | written: result.written + 1}
+
+            {:error, reason} when reason in @terminal_refusals ->
+              report_failure(id, reason)
+              %{result | refused: result.refused + 1}
 
             {:error, reason} ->
               report_failure(id, reason)
-              {written, failed + 1}
+              %{result | pending: result.pending + 1}
           end
       end
     end)

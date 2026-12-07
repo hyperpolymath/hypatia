@@ -85,8 +85,8 @@ below 0.30) downgrades `auto_execute` to review in
 link:lib/fleet_dispatcher.ex[] line 267.
 
 Caveat::
-That recipe quarantine is not `Hypatia.Safety.Quarantine`, which nothing
-calls (<<known-gaps>>). The Idris2 model of the update uses natural-number
+That recipe quarantine is not `Hypatia.Safety.Quarantine`, which no scan or
+dispatch path calls (<<known-gaps>>). The Idris2 model of the update uses natural-number
 pseudo-counts, not Elixir floats.
 
 === Machine-checked proofs
@@ -95,7 +95,7 @@ pseudo-counts, not Elixir floats.
 ____
 *Machine-checked proofs* — Idris2 proofs of the ABI and the decision logic (confidence bounds,
   safety-triangle routing, dispatch thresholds, quarantine, rollback, the Bayesian update and rate
-  limiting), one Agda model of the Logtalk-to-Elixir migration, and a TLA+
+  limiting), one Agda model of the security-alert rule tables, and a TLA+
   model of the Kin gate that is model-checked on a bounded instance. The proofs are about models of
   the code, not the Elixir runtime itself. Proof ledger: 35 proven of 57; 0 proven-with-postulates,
   13 tested-only, 2 argued, 7 open
@@ -249,8 +249,11 @@ for the owner, not a licence change).
 
 [CAUTION]
 ====
-Safety systems are built but not wired. `Safety.RateLimiter` and
-`Safety.Quarantine` have no caller in `lib/`. `BatchRollback.rollback/2` is
+Safety systems are built but not wired. No scan or dispatch path calls
+`Safety.RateLimiter` or `Safety.Quarantine`: the application starts both, the
+Kin watchdog watches both (`lib/kin/watchdog.ex`), and the REST and GraphQL
+APIs only list quarantines (`lib/hypatia/web/api_router.ex`,
+`lib/hypatia/web/graphql.ex`). `BatchRollback.rollback/2` is
 reached only through `Kin.Contingency.rollback_wave/2`, which nothing calls.
 `SelfDiagnostics.record_dispatch_failure/0` and `record_dispatch_success/0`
 have no callers, so its circuit breaker never opens. The moduledoc of
@@ -295,5 +298,5 @@ Census, from `scripts/proof-ledger.sh check`:
 35 proven of 57; 0 proven-with-postulates, 13 tested-only, 2 argued, 7 open.
 ----
 
-Of the three theory rows, `logtalk-migration` is `PWG-3`;
+Of the three theory rows, `alert-table-correspondence` is `PWG-3`;
 `pagerank-convergence` and `esn-echo-state` are ungraded and `open`.

@@ -2,22 +2,20 @@
 
 defmodule Hypatia.Rules do
   @moduledoc """
-  Facade module for all Hypatia rules, absorbed from the Logtalk engine.
+  Facade module for all Hypatia rules.
 
-  This replaces the need for Logtalk rule evaluation by providing
-  all policy rules, security checks, and learning operations directly
-  in Elixir. The canonical active rule system is this directory
-  (`lib/rules/*.ex`); there is no `engine/` tree and no Logtalk output
-  format. The original Logtalk declarations are preserved —
-  clause-by-clause, with every divergence — in
-  `docs/rules/logtalk-migration.adoc`.
+  Provides all policy rules, security checks, and learning operations
+  directly in Elixir. The canonical active rule system is this directory
+  (`lib/rules/*.ex`). Where a rule was transcribed from an external
+  source of record, the source and every divergence are recorded in
+  `docs/rules/security-rule-provenance.adoc`.
 
   ## Submodules
 
   - `SecurityErrors` -- Error categories, SHA pins, secret detection, CodeQL, CWE mappings, alert validation
   - `CicdRules` -- Repo requirements, commit blocking, waste detection, license validation
   - `CodeSafety` -- Language-specific dangerous pattern detection
-  - `AuditPrevention` -- AP001–AP015 audit-training prevention rules transcribed from Logtalk
+  - `AuditPrevention` -- AP001–AP015 audit-training prevention rules
   - `MigrationRules` -- ReScript v12→v13 migration, merge conflict resolution
   - `Learning` -- Fix outcome tracking, confidence, pattern promotion (GenServer)
   - `ForgeAdapters` -- Multi-forge operations with input validation
@@ -708,13 +706,14 @@ defmodule Hypatia.Rules do
   defdelegate scan_branch_protection(owner, repo), to: BranchProtection, as: :scan
 
   @doc """
-  Run research-extension checks (RE001-RE011) drawn from Snyk,
+  Run research-extension checks (RE001-RE012) drawn from Snyk,
   StepSecurity, Endor Labs and the academic supply-chain literature:
   absent/audit-only harden-runner, cache-key poisoning via head_ref,
   tag-pinned containers, exit-swallowing test steps, unpinned nested
   composite uses, workflow-level secret env, spoofable bot gates,
-  fromJSON(secrets), provenance-free workflow_run artifacts, and (RE011,
-  flag-only) a pipe into a quiet grep in shell sources and `run:` blocks.
+  fromJSON(secrets), provenance-free workflow_run artifacts, and (RE011 and
+  RE012, flag-only) a pipe into a quiet grep and a here-string fed by a
+  command substitution, in shell sources and `run:` blocks.
   Pure local file scan - no GitHub API.
   """
   defdelegate scan_research_extensions(repo_path, opts \\ []), to: ResearchExtensions, as: :scan
