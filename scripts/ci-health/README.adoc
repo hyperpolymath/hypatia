@@ -102,6 +102,10 @@ from the conclusion alone.
   The workflow mints a short-lived installation token with Administration,
   Contents, Pull requests, Issues and Workflows write, plus Actions and Checks read (allow-list PUT, PR
   create, issue upsert). See `docs/operations/credential-roles.adoc`.
+* The App installation decides what the sweep can reach: install it on `hypatia`,
+  where the sweep upserts its tracking issue, and on every repository the sweep
+  should inspect and repair. Its installation token cannot read or write a
+  repository the App is not installed on.
 * Scheduled runs remediate **live**; manual `workflow_dispatch` defaults to
   **dry-run**. To pause auto-remediation, set the schedule run to dry-run or
   disable the workflow.
