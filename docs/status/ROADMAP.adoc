@@ -110,3 +110,59 @@ Idle. Nothing in this thread is unpushed except this journal entry.
   template-derived copies (for example catachresis-colloquium/First-Post).
   Hypatia has no copy of this script.
 * Reconcile evil-weevil's PROOF-STATUS, and add the Agda CI job to eclexia.
+
+== Position 2026-11-18: proof-scope and proof-ledger stack
+
+Written on 2026-11-30 for the 2026-11-18 checkpoint. It covers one agent
+thread: the proof recon and review of hypatia's ledger, proofs and the claims
+made about them.
+
+=== What the thread did
+
+* hyperpolymath/hypatia#1189 (`claude/eager-wright-zwwbe2-proof-scope`) makes
+  the Idris2 proofs prove what the ledger claims. The Bayesian clamp is one
+  function with a 10% floor and a 99% cap. The parser proofs are general,
+  not single examples. The dispatch rows name their theorems. PageRank is
+  scoped to non-negativity. `clockStepBackBreaksBound` proves that the
+  rate-limit bound needs offers in time order, which Codex found.
+* hyperpolymath/hypatia#1190 (`claude/eager-wright-zwwbe2-ledger-hardening`)
+  hardens `scripts/proof-ledger.sh check`. A row's evidence must be a regular
+  file committed at a canonical path: no symlink, gitlink, untracked file or
+  empty path. Names and axioms must not be blank, and proof legs follow the
+  same rules. The fields are read without losing empty columns. The tests
+  hold 67 contracts, and `quality.yml` runs `check` on every change.
+* hyperpolymath/hypatia#1191 (`claude/eager-wright-zwwbe2-safety-callers`)
+  corrects EXPLAINME. The application starts `Safety.RateLimiter` and
+  `Safety.Quarantine`, and the Kin watchdog watches both, but no scan or
+  dispatch path calls either. It also counts `lib/` recursively.
+
+=== State
+
+Read on 2026-12-07:
+
+* Merged: #1189, #1190 and hyperpolymath/hypatia#1243, which makes
+  `verify-proofs.yml` check every Idris2 file with `--total` and replaces the
+  vacuous `parseFromDeterministic` with a grammar relation that `parseFrom`
+  is proved to follow.
+* hypatia#1185, another session's PR, merged as well. `verification/README.adoc`
+  on `main` keeps the TLA+ entry and the `AlertTableCorrespondence.agda` entry,
+  and has no `proofs/lean4/` line.
+* #1191 is the one PR of the stack still open. `main` is merged into it, and
+  it changes only `.claude/CLAUDE.md`, `EXPLAINME.adoc` and this file.
+* Codex security review does not run, because the Codex account has no
+  credits.
+
+=== Owner decisions needed
+
+* Merge #1191.
+* Top up the Codex credits if its security review is wanted.
+
+=== Next steps
+
+Follow-ups, not yet started:
+
+* The ledger's name check also matches a name that survives only in a
+  comment.
+* One ledger test leaves a temporary file behind.
+* `scripts/check-proof-status.sh` and `scripts/gen-rules-praxis.sh` split
+  lines on tabs. Whether an empty field can reach them is not checked.
