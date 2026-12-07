@@ -31,6 +31,8 @@ defmodule Hypatia.Rules.CodeScanningAlerts do
 
   require Logger
 
+  alias Hypatia.Rules.CodeScanningRecipes
+
   @github_api_base "https://api.github.com"
   @max_alerts_per_repo 100
 
@@ -67,47 +69,65 @@ defmodule Hypatia.Rules.CodeScanningAlerts do
       {:ok, alerts} ->
         alerts
         |> Enum.filter(&(&1["state"] == "open"))
-        |> Enum.map(fn alert ->
-          rule_id = get_in(alert, ["rule", "id"]) || "unknown"
-          severity_raw = get_in(alert, ["rule", "severity"]) || "warning"
-          security_severity = get_in(alert, ["rule", "security_severity_level"])
-          description = get_in(alert, ["rule", "description"]) || rule_id
-          tool = get_in(alert, ["tool", "name"]) || "unknown"
-          path = get_in(alert, ["most_recent_instance", "location", "path"]) || ""
-          line = get_in(alert, ["most_recent_instance", "location", "start_line"])
-
-          created = alert["created_at"]
-          age_days = age_in_days(created)
-          mapped_severity = map_severity(security_severity || severity_raw)
-          stale_threshold = Map.get(@stale_thresholds, mapped_severity, 30)
-          is_stale = age_days > stale_threshold
-
-          %{
-            rule: "CSA001",
-            file: path,
-            severity: mapped_severity,
-            reason: build_alert_reason(tool, rule_id, description, age_days, is_stale),
-            action: determine_action(mapped_severity, is_stale),
-            detail: %{
-              alert_number: alert["number"],
-              tool: tool,
-              rule_id: rule_id,
-              rule_severity: severity_raw,
-              security_severity_level: security_severity,
-              path: path,
-              line: line,
-              age_days: age_days,
-              is_stale: is_stale,
-              created_at: created,
-              url: alert["html_url"]
-            }
-          }
-        end)
+        |> Enum.map(&open_alert_finding/1)
 
       {:error, reason} ->
         Logger.warning("CSA001: Failed to fetch code-scanning alerts: #{reason}")
         []
     end
+  end
+
+  @doc """
+  Build the CSA001 finding for one open code-scanning alert, as decoded from
+  the GitHub API.
+
+  Besides the alert's own fields, `detail` carries `pattern_id`, the alert's
+  canonical key in the fix table (`CodeScanningRecipes.pattern_id/2`), and
+  `recipe_id` and `recipe_tier`, the recipe that fixes it, or `nil` when the
+  table has none. A `nil` recipe is the honest answer "no known fix", not a
+  failure to look.
+
+  Pure: no network. Public so the finding's shape is tested directly.
+  """
+  def open_alert_finding(alert) when is_map(alert) do
+    rule_id = get_in(alert, ["rule", "id"]) || "unknown"
+    severity_raw = get_in(alert, ["rule", "severity"]) || "warning"
+    security_severity = get_in(alert, ["rule", "security_severity_level"])
+    description = get_in(alert, ["rule", "description"]) || rule_id
+    tool = get_in(alert, ["tool", "name"]) || "unknown"
+    path = get_in(alert, ["most_recent_instance", "location", "path"]) || ""
+    line = get_in(alert, ["most_recent_instance", "location", "start_line"])
+
+    created = alert["created_at"]
+    age_days = age_in_days(created)
+    mapped_severity = map_severity(security_severity || severity_raw)
+    stale_threshold = Map.get(@stale_thresholds, mapped_severity, 30)
+    is_stale = age_days > stale_threshold
+    recipe = CodeScanningRecipes.recipe_for(tool, rule_id)
+
+    %{
+      rule: "CSA001",
+      file: path,
+      severity: mapped_severity,
+      reason: build_alert_reason(tool, rule_id, description, age_days, is_stale),
+      action: determine_action(mapped_severity, is_stale),
+      detail: %{
+        alert_number: alert["number"],
+        tool: tool,
+        rule_id: rule_id,
+        rule_severity: severity_raw,
+        security_severity_level: security_severity,
+        path: path,
+        line: line,
+        age_days: age_days,
+        is_stale: is_stale,
+        created_at: created,
+        url: alert["html_url"],
+        pattern_id: CodeScanningRecipes.pattern_id(tool, rule_id),
+        recipe_id: recipe && recipe["id"],
+        recipe_tier: recipe && recipe["triangle_tier"]
+      }
+    }
   end
 
   # ─── CSA002: Severity summary ──────────────────────────────────────────
