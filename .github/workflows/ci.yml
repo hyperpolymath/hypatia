@@ -589,12 +589,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout Hypatia
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Checkout source-pinned I-JSON/JCS
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hyperpolymath/ijson-jcs
           ref: 1735d68768920f6f59667c9ba2c84769d8d45336
@@ -602,12 +602,12 @@ jobs:
           persist-credentials: false
 
       - name: Setup source-compatible Rust toolchain
-        uses: dtolnay/rust-toolchain@v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: '1.99.1'
 
       - name: Setup Elixir/OTP
-        uses: erlef/setup-beam@v1.24.1
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           elixir-version: '1.19.4'
           otp-version: '27.3.4.19'
