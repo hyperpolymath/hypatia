@@ -11,56 +11,56 @@ workflows:
     '.github/workflows/build-gossamer-gui.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
+        - 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
-        - 'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39'
+        - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
+        - 'taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
     '.github/workflows/ci-health-sweep.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
+        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
     '.github/workflows/ci.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
+        - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
         - 'erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124'
         - 'haskell-actions/hlint-run@eaca4cfbf4a69f4eb875df38b6bc3e1657020378'
         - 'haskell-actions/hlint-setup@fe9cd1cd1af94a23900c06738e73f6ddb092966a'
         - 'haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d'
         - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
-        - 'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39'
+        - 'taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
     '.github/workflows/cicd-squabbler.yml': []
     '.github/workflows/clusterfuzzlite.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'google/clusterfuzzlite@884713a6c30a92e5e8544c39945cd7cb630abcd1'
     '.github/workflows/codeql.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'github/codeql-action@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2'
+        - 'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934'
     '.github/workflows/credential-read-check.yml':
-        - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
+        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
     '.github/workflows/dependabot-automerge.yml':
         - 'dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98'
     '.github/workflows/dogfood-gate.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'hyperpolymath/deed-ecosystem@4cb8886be67cf0d67e150679d1213ea519c3806f'
-        - 'hyperpolymath/k9-ecosystem@c1a34884054fabf0e9de81dbf68f4ba7874e85f1'
+        - 'hyperpolymath/deed-ecosystem@3d7121b1c9df380e2776b61aa741b115de45fcaa'
+        - 'hyperpolymath/k9-ecosystem@e0a351067d23c8ee5740e76010bd50a9a502b72c'
     '.github/workflows/escript-soundness.yml': []
     '.github/workflows/estate-rescan.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
+        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
     '.github/workflows/governance.yml':
         - 'metadatastician/standards@75d38f80b6cb41e9785cf6f0c6ecf60846db7519'
     '.github/workflows/hypatia-remediation-sweep.yml':
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
-        - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
+        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
     '.github/workflows/hypatia-scan.yml':
         - 'metadatastician/standards@75d38f80b6cb41e9785cf6f0c6ecf60846db7519'
     '.github/workflows/inbox-steward-intake.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
+        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
     '.github/workflows/label-triage.yml': []
     '.github/workflows/labels.yml': []
     '.github/workflows/language-blockers.yml':
@@ -78,15 +78,15 @@ workflows:
         - 'actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9'
     '.github/workflows/push-email-notify.yml':
         - 'hyperpolymath/smtp-notify-action@e384daf6167a7a7567642d6a62060106244d2413'
-        - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
+        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
     '.github/workflows/quality.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9'
-        - 'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
+        - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
         - 'editorconfig-checker/action-editorconfig-checker@51f63319f592f97930c73d9c46184d20bd206393'
-        - 'ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199'
+        - 'ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4'
     '.github/workflows/release.yml':
         - 'actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -97,18 +97,18 @@ workflows:
         - 'docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302'
         - 'docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069'
         - 'docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1'
-        - 'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
-        - 'softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3'
+        - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
+        - 'softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/roadmap-sync.yml':
-        - 'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
-        - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
+        - 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
+        - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
     '.github/workflows/rsr-oracle.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124'
     '.github/workflows/rust.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
+        - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/scorecard.yml':
         - 'metadatastician/standards@75d38f80b6cb41e9785cf6f0c6ecf60846db7519'
@@ -119,11 +119,11 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25'
-        - 'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
-        - 'github/codeql-action@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2'
+        - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
+        - 'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934'
         - 'gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e'
-        - 'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39'
-        - 'trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc'
+        - 'taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
+        - 'trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71'
     '.github/workflows/sq-map-source-check.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
     '.github/workflows/standards-integration.yml': []
@@ -134,14 +134,14 @@ workflows:
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc'
         - 'docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069'
-        - 'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
+        - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
         - 'erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124'
         - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
-        - 'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39'
+        - 'taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
     '.github/workflows/verify-proofs.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78'
+        - 'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
     '.github/workflows/zig.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
@@ -185,9 +185,9 @@ dependencies:
         commit: 'sha1-8e8c483db84b4bee98b60c0593521ed34d9990e8'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510':
-        ref: 'v3.3.0'
-        commit: 'sha1-64ab729a6294000f5aa4a4bc0b73d1f32bc45510'
+    'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc':
+        ref: 'v3.4.0'
+        commit: 'sha1-f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
         owner_id: 44036562
         repo_id: 642580244
     'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346':
@@ -200,14 +200,14 @@ dependencies:
         commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
         owner_id: 44036562
         repo_id: 192626254
-    'actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78':
-        ref: 'v6.2.0'
-        commit: 'sha1-77dd5b2ce225ea11469928ac317850245a74ae78'
+    'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880':
+        ref: 'v6.3.0'
+        commit: 'sha1-d1374f8ac74474200d16ef8ecee22c7ae7a51880'
         owner_id: 44036562
         repo_id: 196057608
-    'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1':
-        ref: 'v7.1.0'
-        commit: 'sha1-949feb2413d6458794dcd2491c4babbbce0c15c1'
+    'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce':
+        ref: 'v7.2.0'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
     'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f':
@@ -283,9 +283,9 @@ dependencies:
         commit: 'sha1-683b588c487a69d01f6c6ddf40f036ff682cc2c8'
         owner_id: 1940490
         repo_id: 260749683
-    'dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de':
-        ref: 'v1'
-        commit: 'sha1-02cb101ec7c40f2c49e1d9714d64511d8e1b74de'
+    'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc':
+        ref: 'master'
+        commit: 'sha1-df2a88e9fe4098bad09cb42c3dec7187f15861fc'
         owner_id: 1940490
         repo_id: 260749683
     'editorconfig-checker/action-editorconfig-checker@51f63319f592f97930c73d9c46184d20bd206393':
@@ -298,14 +298,14 @@ dependencies:
         commit: 'sha1-54075bcc5e249e4758d363f27d099f55d843f124'
         owner_id: 47606891
         repo_id: 331103973
+    'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934':
+        ref: 'v4.39.5'
+        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+        owner_id: 9919
+        repo_id: 259445878
     'github/codeql-action@b96794f015dfd88f77b49b1c93e0fa7110f94c63':
         ref: 'v4.38.0'
         commit: 'sha1-b96794f015dfd88f77b49b1c93e0fa7110f94c63'
-        owner_id: 9919
-        repo_id: 259445878
-    'github/codeql-action@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2':
-        ref: 'v4.38.2'
-        commit: 'sha1-2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2'
         owner_id: 9919
         repo_id: 259445878
     'gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e':
@@ -333,14 +333,14 @@ dependencies:
         commit: 'sha1-0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d'
         owner_id: 75048950
         repo_id: 623796603
-    'hyperpolymath/deed-ecosystem@4cb8886be67cf0d67e150679d1213ea519c3806f':
+    'hyperpolymath/deed-ecosystem@3d7121b1c9df380e2776b61aa741b115de45fcaa':
         ref: 'main'
-        commit: 'sha1-4cb8886be67cf0d67e150679d1213ea519c3806f'
+        commit: 'sha1-3d7121b1c9df380e2776b61aa741b115de45fcaa'
         owner_id: 6759885
         repo_id: 1275649586
-    'hyperpolymath/k9-ecosystem@c1a34884054fabf0e9de81dbf68f4ba7874e85f1':
+    'hyperpolymath/k9-ecosystem@e0a351067d23c8ee5740e76010bd50a9a502b72c':
         ref: 'main'
-        commit: 'sha1-c1a34884054fabf0e9de81dbf68f4ba7874e85f1'
+        commit: 'sha1-e0a351067d23c8ee5740e76010bd50a9a502b72c'
         owner_id: 6759885
         repo_id: 1275650185
     'hyperpolymath/smtp-notify-action@e384daf6167a7a7567642d6a62060106244d2413':
@@ -375,19 +375,19 @@ dependencies:
         commit: 'sha1-0c5077e51419868618aeaa5fe8019c62421857d6'
         owner_id: 108928776
         repo_id: 512644635
-    'ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199':
-        ref: 'v1.338.0'
-        commit: 'sha1-b3aaceaef7e0ee231b499e7b5f49c03fc1d32199'
+    'ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4':
+        ref: 'v1.346.0'
+        commit: 'sha1-13841a643d859a0b8166ebb0211afbf488121be4'
         owner_id: 210414
         repo_id: 231208785
-    'softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3':
-        ref: 'v3.0.4'
-        commit: 'sha1-8a0cd651e5b2365bd640854a3fa5dfc70e4875f3'
+    'softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60':
+        ref: 'v3.0.5'
+        commit: 'sha1-88b783939ccdbabad21b9a37510aed7fad5f2e60'
         owner_id: 2242
         repo_id: 204253808
-    'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a':
-        ref: 'v2.22.4'
-        commit: 'sha1-1d88384fd173af6ecb012dfd0264a306b711241a'
+    'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab':
+        ref: 'v2.24.0'
+        commit: 'sha1-a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
         owner_id: 88700172
         repo_id: 422287306
     'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0':
@@ -395,14 +395,14 @@ dependencies:
         commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
         owner_id: 580492
         repo_id: 298565987
-    'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39':
-        ref: 'v2.90.3'
-        commit: 'sha1-cfdb7ed4ccc7c7dce37759eae89dc5674b469b39'
+    'taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a':
+        ref: 'v2.90.12'
+        commit: 'sha1-43dc658ea8a4fa76c68a84c0acd17c34169b6e2a'
         owner_id: 43724913
         repo_id: 442947557
-    'trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc':
-        ref: 'v3.99.9'
-        commit: 'sha1-3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc'
+    'trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71':
+        ref: 'v3.100.1'
+        commit: 'sha1-4ef51f69ca6347aaa76a5e64a87eac9c0c909f71'
         owner_id: 79229934
         repo_id: 77726177
     'webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555':
