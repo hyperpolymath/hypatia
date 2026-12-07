@@ -23,7 +23,7 @@ jobs:
     steps:
       - name: Regenerate the repair branch's actions.lock and check it with the gate
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           git clone --quiet --branch claude/blissful-hypatia-fgc71k "https://github.com/$REPO.git" pb
           git -C pb log --oneline -1
           git clone --quiet https://github.com/metadatastician/standards.git std
