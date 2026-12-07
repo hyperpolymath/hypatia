@@ -69,10 +69,37 @@ parseFrom _                                              = Err ExpectedFromClaus
 -- Section 3: totality as a structural property
 ------------------------------------------------------------------------
 
-||| Property 1: parseFrom is a function: equal inputs give equal results.
+||| The FROM-clause grammar as a relation, written apart from parseFrom: one
+||| constructor per production. `Parses ts s rest` says the grammar reads
+||| source s from the front of ts and leaves rest.
+public export
+data Parses : List Token -> Source -> List Token -> Type where
+  PStore       : Parses (KwFrom :: KwStore :: Ident v :: rest) (Store v) rest
+  PStoreQuoted : Parses (KwFrom :: KwStore :: Quoted v :: rest) (Store v) rest
+  PFed         : Parses (KwFrom :: KwFederation :: Ident v :: rest) (Federation v) rest
+  PFedQuoted   : Parses (KwFrom :: KwFederation :: Quoted v :: rest) (Federation v) rest
+  PHexad       : Parses (KwFrom :: KwHexad :: Ident v :: rest) (Hexad v) rest
+
+||| Every parse the grammar allows is the one parseFrom returns. If two
+||| productions could read the same tokens differently, parseFrom could
+||| return only one of them, and this would not check.
 export
-parseFromDeterministic : (ts : List Token) -> parseFrom ts = parseFrom ts
-parseFromDeterministic _ = Refl
+parsesComplete : Parses ts s rest -> parseFrom ts = Ok s rest
+parsesComplete PStore       = Refl
+parsesComplete PStoreQuoted = Refl
+parsesComplete PFed         = Refl
+parsesComplete PFedQuoted   = Refl
+parsesComplete PHexad       = Refl
+
+||| Property 1: the grammar is deterministic. Two parses of the same tokens
+||| give the same source and leave the same tokens. Derived from
+||| parsesComplete: both parses are the one parseFrom returns.
+export
+parseFromDeterministic : Parses ts s rest -> Parses ts s' rest' -> (s = s', rest = rest')
+parseFromDeterministic p q = okInjective (trans (sym (parsesComplete p)) (parsesComplete q))
+  where
+    okInjective : Ok a r = Ok a' r' -> (a = a', r = r')
+    okInjective Refl = (Refl, Refl)
 
 ||| Property 2: empty input gives the empty-input error.
 export
