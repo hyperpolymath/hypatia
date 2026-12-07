@@ -123,7 +123,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@02cb101ec7c40f2c49e1d9714d64511d8e1b74de # v1
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # v1
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
@@ -205,7 +205,7 @@ jobs:
         component:
           # Only the CLI image remains. The adapter/registry/engine images were
           # retired: their Containerfiles were deleted (deploy/Containerfile.*),
-          # the Haskell `registry/` and Logtalk `engine/` sources removed, and the
+          # the Haskell `registry/` and the old `engine/` sources removed, and the
           # ghcr registry package archived (see note at end of file). The adapter
           # still ships as the `forge-adapter` binary via build-rust; recover its
           # image with `git show f2fe2df^:deploy/Containerfile.adapter` if wanted.
@@ -340,7 +340,7 @@ jobs:
           cat checksums.txt
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           name: Hypatia v${{ needs.prepare.outputs.version }}
           body_path: release-notes.md
@@ -357,9 +357,9 @@ jobs:
 
   # NOTE: The adapter/registry/engine container images were retired; this workflow
   # now builds only the CLI image.
-  #   - registry (Haskell) + engine (SWI-Prolog/Logtalk): sources deleted (f2fe2df).
-  #     Logtalk was an early idea for the rule engine, superseded by the native
-  #     Elixir ruleset. The hypatia-registry package on ghcr.io is now archived.
+  #   - registry (Haskell) + engine: sources deleted (f2fe2df); the rule engine
+  #     is the native Elixir ruleset. The hypatia-registry package on ghcr.io is
+  #     now archived.
   #   - adapter (Rust): still ships as the `forge-adapter` binary via build-rust;
   #     only its service image was dropped. Recover it if ever wanted again with
   #     `git show f2fe2df^:deploy/Containerfile.adapter`.
