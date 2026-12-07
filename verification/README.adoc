@@ -52,7 +52,7 @@ After an intended change of the gate, regenerate it and recheck the model:
 E0_MIRROR_WRITE=1 mix test test/e0_agda_mirror_test.exs
 cd verification/proofs/agda
 for f in E0Model E0Import E0Agreement E0ModelTables E0ImportInstance; do
-  agda --safe --without-K --cubical-compatible "$f.agda"
+  agda --safe --without-K --cubical-compatible "$f.agda" || exit 1
 done
 ----
 
@@ -65,7 +65,7 @@ builds the library, about three minutes; later checks take seconds:
 [source,bash]
 ----
 cd verification/proofs/agda/NeuralConvergence
-for f in *.agda; do agda --safe --without-K --cubical-compatible "$f"; done
+for f in *.agda; do agda --safe --without-K --cubical-compatible "$f" || exit 1; done
 ----
 
 The theorems are about the models. Agreement of a model with the Elixir code is
