@@ -9,8 +9,8 @@ Idris2, TLA+ and Agda proof sources for Hypatia's type-level guarantees.
   normative ABI in `src/Hypatia/ABI/`
 * `proofs/tlaplus/` — TLA+ specifications (bounded TLC model checks). Lean runs
   in CI only as the HYP-01 hole-detector control (`scripts/recheck-lean-hole.sh`)
-* `proofs/agda/` — Agda correspondence model for the Logtalk → Elixir
-  rule migration (`LogtalkMigration.agda`; `PWG-3` receipt in
+* `proofs/agda/` — Agda correspondence model for the security-alert
+  rule tables (`AlertTableCorrespondence.agda`; `PWG-3` receipt in
   `PROOF-STATUS.adoc`), and the models of the E0 qualification gate
   (`E0Model.agda`, `E0Import.agda`, `E0Agreement.agda`, `E0ImportInstance.agda`,
   and the generated `E0ModelTables.agda`)
@@ -35,7 +35,7 @@ K). A missing `agda` binary is an open proof obligation, never a skip:
 [source,bash]
 ----
 cd verification/proofs/agda
-agda --safe --without-K --cubical-compatible LogtalkMigration.agda
+agda --safe --without-K --cubical-compatible AlertTableCorrespondence.agda
 ----
 
 The E0 models are checked the same way, each file in turn (they also carry
