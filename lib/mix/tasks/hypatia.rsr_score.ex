@@ -125,6 +125,12 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
     unless fails == [] do
       shell.info("  failing (applicable): " <> Enum.map_join(fails, ", ", & &1.id))
     end
+
+    unverified = Enum.filter(sc.results, &(&1.verdict == :unverified))
+
+    unless unverified == [] do
+      shell.info("  unverified (applicable): " <> Enum.map_join(unverified, ", ", & &1.id))
+    end
   end
 
   @scorecard_file "rsr-scorecard_praxis.deed"

@@ -185,6 +185,41 @@ defmodule Hypatia.Rules.RsrConformanceTest do
   describe "scoring against the real RSR v2.0 SSOT" do
     @describetag :tmp_dir
 
+    test "the canon's governance districts, anchor and publishing roots count", %{tmp_dir: tmp} do
+      mk!(
+        tmp,
+        ".machine_readable/rsr-profile.a2ml",
+        "[rsr-profile]\ncapabilities = [\"governance-tier\"]"
+      )
+
+      for path <-
+            ~w(3-practice/MAINTAINERS.adoc 0-canon/GOVERNANCE.adoc .machine_readable/anchors/ANCHOR.a2ml
+                     www/.well-known/security.txt www/.well-known/humans.txt .well-known/ai.txt) do
+        mk!(tmp, path)
+      end
+
+      {:ok, catalogue} = RsrCriteria.load(@ssot)
+
+      verdicts = fn ->
+        {:ok, score} = RsrConformance.score(catalogue, tmp)
+        Map.new(score.results, &{&1.id, &1.verdict})
+      end
+
+      result = verdicts.()
+      for id <- ~w(2.1.7 2.1.8 3.1.8), do: assert(result[id] == :pass)
+      assert result["2.2.1"] == :partial
+      mk!(tmp, "www/.well-known/ai.txt")
+      assert verdicts.()["2.2.1"] == :pass
+    end
+
+    test "an absent scan target cannot establish clean SHA pins or language bans", %{tmp_dir: tmp} do
+      {:ok, catalogue} = RsrCriteria.load(@ssot)
+      {:ok, score} = RsrConformance.score(catalogue, Path.join(tmp, "missing"))
+      result = Map.new(score.results, &{&1.id, &1.verdict})
+      assert result["4.1.3"] == :unverified
+      assert result["5.1.1"] == :unverified
+    end
+
     test "loads, scores an empty repo, and stays provisional", %{tmp_dir: tmp} do
       {:ok, catalogue} = RsrCriteria.load(@ssot)
       {:ok, %Scorecard{} = sc} = RsrConformance.score(catalogue, tmp)
