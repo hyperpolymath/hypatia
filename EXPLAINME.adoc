@@ -97,7 +97,7 @@ ____
   safety-triangle routing, dispatch thresholds, quarantine, rollback, the Bayesian update and rate
   limiting), one Agda model of the security-alert rule tables, and a TLA+
   model of the Kin gate that is model-checked on a bounded instance. The proofs are about models of
-  the code, not the Elixir runtime itself. Proof ledger: 35 proven of 57; 0 proven-with-postulates,
+  the code, not the Elixir runtime itself. Proof ledger: 36 proven of 58; 0 proven-with-postulates,
   13 tested-only, 2 argued, 7 open
 ____
 
@@ -295,8 +295,9 @@ Census, from `scripts/proof-ledger.sh check`:
 
 [source,text]
 ----
-35 proven of 57; 0 proven-with-postulates, 13 tested-only, 2 argued, 7 open.
+36 proven of 58; 0 proven-with-postulates, 13 tested-only, 2 argued, 7 open.
 ----
 
-Of the three theory rows, `alert-table-correspondence` is `PWG-3`;
+Of the four theory rows, `alert-table-correspondence` and `constructive-reals`
+(milestone M0 of the neural-convergence plan) are `PWG-3`;
 `pagerank-convergence` and `esn-echo-state` are ungraded and `open`.

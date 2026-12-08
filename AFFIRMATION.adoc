@@ -27,7 +27,7 @@ state and commitments. Companion detail:
   model checking, which is `tested-only`, not a proof). What each artefact
   proves, and how strongly, is the proof ledger
   (`verification/proof-ledger.jsonl`, rendered in
-  `verification/PROOF-STATUS.adoc#proof-ledger`): 35 proven of 57;
+  `verification/PROOF-STATUS.adoc#proof-ledger`): 36 proven of 58;
   0 proven-with-postulates, 13 tested-only, 2 argued, 7 open. Four of the
   Lean proofs rested on the Lean kernel axioms `propext` and `Quot.sound`,
   which a source scan does not see and `Lean.collectAxioms` does; they moved
@@ -46,7 +46,8 @@ state and commitments. Companion detail:
   sentence claimed "zero escape hatches" unscoped, which the fixture corpus
   made literally false; see #831.) The neural-convergence theorems (PageRank
   and ESN) are open theory rows. They are planned in Agda over constructive
-  reals, without Mathlib, which PROOF-POLICY forbids; the plan is
+  reals (the reals themselves, milestone M0, are row `constructive-reals`),
+  without Mathlib, which PROOF-POLICY forbids; the plan is
   `docs/proofs/HANDOVER-neural-convergence.adoc`. (An earlier revision called
   them "blocked only on Mathlib network access".)
 * *The unified-api-adapter wire contract cannot silently drift.* The Zig enum,

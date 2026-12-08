@@ -14,6 +14,10 @@ Idris2, TLA+ and Agda proof sources for Hypatia's type-level guarantees.
   `PROOF-STATUS.adoc`), and the models of the E0 qualification gate
   (`E0Model.agda`, `E0Import.agda`, `E0Agreement.agda`, `E0ImportInstance.agda`,
   and the generated `E0ModelTables.agda`)
+* `proofs/agda/NeuralConvergence/` — constructive reals for the neural-convergence
+  theorems (`Reals.agda`, with `UnitFraction.agda` and `QLemmas.agda`; milestone M0
+  of `docs/proofs/HANDOVER-neural-convergence.adoc`, ledger row
+  `constructive-reals`). The only proofs here that use agda-stdlib
 * `PROOF-STATUS.adoc` — Current proof completion status
 
 == Building Proofs
@@ -48,8 +52,20 @@ After an intended change of the gate, regenerate it and recheck the model:
 E0_MIRROR_WRITE=1 mix test test/e0_agda_mirror_test.exs
 cd verification/proofs/agda
 for f in E0Model E0Import E0Agreement E0ModelTables E0ImportInstance; do
-  agda --safe --without-K --cubical-compatible "$f.agda"
+  agda --safe --without-K --cubical-compatible "$f.agda" || exit 1
 done
+----
+
+The neural-convergence files depend on agda-stdlib `v2.3`, commit
+`8326c7475af1fa456ca04a0203c168d5d7ff842b`, registered in Agda's `libraries`
+file under the name `standard-library-2.3` (the `agda-neural` CI job pins the
+tag, the commit and a SHA-256 manifest of the library sources). The first check
+builds the library, about three minutes; later checks take seconds:
+
+[source,bash]
+----
+cd verification/proofs/agda/NeuralConvergence
+for f in *.agda; do agda --safe --without-K --cubical-compatible "$f" || exit 1; done
 ----
 
 The theorems are about the models. Agreement of a model with the Elixir code is
