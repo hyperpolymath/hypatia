@@ -96,7 +96,12 @@ defmodule Hypatia.Rules.RsrConformance do
 
     results =
       Enum.map(criteria, fn %Criterion{} = c ->
-        verdict = evaluate(c, repo_path, caps, delegated, openssf)
+        verdict =
+          if c.id == "9.1.4" and applicable?(c, caps) and options[:standards_pages] == true do
+            Hypatia.StandardsPages.verify(repo_path, options[:source_commit])
+          else
+            evaluate(c, repo_path, caps, delegated, openssf)
+          end
 
         %{
           id: c.id,

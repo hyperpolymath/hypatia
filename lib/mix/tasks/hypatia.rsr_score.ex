@@ -27,6 +27,7 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
     * `--openssf-repository OWNER/REPO` fetch the public OpenSSF aggregate over
       HTTPS for 4.2.1 and 4.2.2. Supply `--source-commit` as well. The remote,
       clean checkout and published revision must match. The default is offline.
+    * `--standards-pages` fetch and compare the published standards records for criterion 9.1.4. Requires `--source-commit`.
     * `--fail-under T` exit non-zero unless tier >= T (`bronze|silver|gold|rhodium`);
       the dogfood gate uses `--fail-under gold`. A *provisional* scorecard never
       satisfies `--fail-under` (no firm tier claim from partial coverage).
@@ -50,6 +51,7 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
           write: :boolean,
           source_commit: :string,
           openssf_repository: :string,
+          standards_pages: :boolean,
           fail_under: :string
         ]
       )
@@ -60,12 +62,15 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
     if opts[:openssf_repository] && !opts[:source_commit],
       do: Mix.raise("--openssf-repository requires --source-commit")
 
+    if opts[:standards_pages] && !opts[:source_commit],
+      do: Mix.raise("--standards-pages requires --source-commit")
+
     with {:ok, catalogue} <- RsrCriteria.load(ssot),
          {:ok, sc} <-
            RsrConformance.score(
              catalogue,
              repo,
-             Keyword.take(opts, [:openssf_repository, :source_commit])
+             Keyword.take(opts, [:openssf_repository, :source_commit, :standards_pages])
            ) do
       report(sc)
       if opts[:write], do: write_scorecard(repo, sc, opts[:source_commit])
