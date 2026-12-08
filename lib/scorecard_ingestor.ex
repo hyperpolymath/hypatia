@@ -272,6 +272,88 @@ defmodule Hypatia.ScorecardIngestor do
   def parse_scorecard_results(_, _), do: []
 
   @doc """
+  Fetch the public OpenSSF aggregate for an independently named GitHub
+  repository at the supplied commit. A stale result or an unavailable service
+  supplies no evidence. Uses the public HTTPS endpoint without credentials.
+  """
+  def published_aggregate(repo, slug, commit) when is_binary(slug) and is_binary(commit) do
+    with true <- Regex.match?(~r/\A[a-z0-9][a-z0-9-]*\/(?!\.{1,2}\z)[a-z0-9._-]+\z/i, slug),
+         true <- Regex.match?(~r/\A[0-9a-f]{40}\z/, commit),
+         {head, 0} <- System.cmd("git", ["rev-parse", "--verify", "HEAD"], cd: repo),
+         true <- String.trim(head) == commit,
+         {"\n", 0} <- System.cmd("git", ["rev-parse", "--show-prefix"], cd: repo),
+         {origin, 0} <-
+           System.cmd(
+             "git",
+             ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"],
+             cd: repo
+           ),
+         slug = String.downcase(slug),
+         true <-
+           String.downcase(String.trim_trailing(String.trim(origin), ".git")) in [
+             "https://github.com/#{slug}",
+             "git@github.com:#{slug}",
+             "ssh://git@github.com/#{slug}"
+           ],
+         {"", 0} <-
+           System.cmd(
+             "git",
+             [
+               "-c",
+               "core.fsmonitor=false",
+               "status",
+               "--porcelain=v1",
+               "--untracked-files=all",
+               "--ignore-submodules=none"
+             ],
+             cd: repo
+           ),
+         {bytes, 0} <-
+           System.cmd("curl", [
+             "--disable",
+             "--fail",
+             "--silent",
+             "--proto",
+             "=https",
+             "--max-time",
+             "20",
+             "--max-filesize",
+             "4194304",
+             "https://api.scorecard.dev/projects/github.com/#{slug}"
+           ]),
+         {:ok, report} <- Jason.decode(bytes) do
+      match_aggregate(report, slug, commit)
+    else
+      _ -> :unverified
+    end
+  rescue
+    ErlangError -> :unverified
+  end
+
+  def published_aggregate(_, _, _), do: :unverified
+
+  defp match_aggregate(
+         %{"repo" => %{"name" => name, "commit" => commit}, "score" => score, "date" => date},
+         slug,
+         commit
+       )
+       when is_binary(name) and is_binary(date) and is_number(score) and score >= 0 and
+              score <= 10 do
+    with true <- String.downcase(name) == "github.com/" <> slug,
+         {:ok, measured, _} <- DateTime.from_iso8601(date) do
+      Logger.info(
+        "OpenSSF Scorecard #{slug}@#{commit}: #{score}/10 measured #{DateTime.to_iso8601(measured)}"
+      )
+
+      {:ok, score}
+    else
+      _ -> :unverified
+    end
+  end
+
+  defp match_aggregate(_, _, _), do: :unverified
+
+  @doc """
   Run Scorecard against a GitHub repo and return failing check patterns.
 
   Requires the `scorecard` CLI to be installed and a GITHUB_AUTH_TOKEN
