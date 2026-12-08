@@ -2,22 +2,10 @@
 defmodule Hypatia.StandardsPages do
   @moduledoc "Live evidence for the standards repository's three published records."
   @records ~w(security.txt humans.txt ai.txt)
-  @origin "github.com/metadatastician/standards"
   @site "https://metadatastician.github.io/standards/.well-known/"
 
   def verify(repo, revision) when is_binary(revision) do
-    with true <- Regex.match?(~r/\A[0-9a-f]{40}\z/, revision),
-         {head, 0} <- git(repo, ["rev-parse", "HEAD"]),
-         true <- String.trim(head) == revision,
-         {"\n", 0} <- git(repo, ["rev-parse", "--show-prefix"]),
-         {origin, 0} <-
-           git(repo, ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"]),
-         true <-
-           String.trim_trailing(String.trim(origin), ".git") in [
-             "https://" <> @origin,
-             "git@github.com:metadatastician/standards",
-             "ssh://git@" <> @origin
-           ] do
+    if Hypatia.ScorecardIngestor.assessed_revision?(repo, "metadatastician/standards", revision) do
       results = Enum.map(@records, &check_record(repo, revision, &1))
 
       cond do
@@ -26,7 +14,7 @@ defmodule Hypatia.StandardsPages do
         true -> :pass
       end
     else
-      _ -> :unverified
+      :unverified
     end
   rescue
     ErlangError -> :unverified
