@@ -185,6 +185,37 @@ defmodule Hypatia.Rules.RsrConformanceTest do
   describe "scoring against the real RSR v2.0 SSOT" do
     @describetag :tmp_dir
 
+    test "the declared GitHub forge must agree with this checkout", %{tmp_dir: tmp} do
+      {:ok, catalogue} = RsrCriteria.load(@ssot)
+
+      verdict = fn ->
+        {:ok, score} = RsrConformance.score(catalogue, tmp)
+        Enum.find(score.results, &(&1.id == "1.1.1")).verdict
+      end
+
+      deed = fn forge ->
+        mk!(
+          tmp,
+          "x_chora.deed",
+          @profile_deed_head <> "(identity :primary-forge #{forge}) (forges :github \"owner/x\"))"
+        )
+      end
+
+      System.cmd("git", ["init", "--quiet"], cd: tmp)
+      deed.("github")
+      assert verdict.() == :unverified
+      System.cmd("git", ["remote", "add", "origin", "https://github.com/owner/x.git"], cd: tmp)
+      assert verdict.() == :pass
+
+      System.cmd("git", ["remote", "set-url", "origin", "https://github.com/other/x.git"],
+        cd: tmp
+      )
+
+      assert verdict.() == :unverified
+      deed.("gitlab")
+      assert verdict.() == :fail
+    end
+
     test "the canon's governance districts, anchor and publishing roots count", %{tmp_dir: tmp} do
       mk!(
         tmp,

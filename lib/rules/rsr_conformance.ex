@@ -443,7 +443,13 @@ defmodule Hypatia.Rules.RsrConformance do
 
     unpinned? =
       Enum.any?(findings, fn f ->
-        f.rule_module == "workflow_audit" and f.type in ["unpinned_action", "wrong_sha_pin"]
+        f.rule_module == "workflow_audit" and
+          f.type in [
+            "unpinned_action",
+            "wrong_sha_pin",
+            "invalid_actions_lock",
+            "actions_lock_stale"
+          ]
       end)
 
     %{banned_exts: banned_exts, unpinned: unpinned?}
@@ -482,6 +488,7 @@ defmodule Hypatia.Rules.RsrConformance do
     ]
 
     %{
+      "1.1.1" => &primary_forge/1,
       "1.1.2" => any_of(["Justfile", "justfile"]),
       "1.1.3" => absent("Makefile"),
       "1.1.4" => present(".editorconfig"),
@@ -532,6 +539,47 @@ defmodule Hypatia.Rules.RsrConformance do
   end
 
   defp present(rel), do: fn repo -> if exists?(repo, rel), do: :pass, else: :fail end
+
+  # A local checkout of a mirror is insufficient evidence. Require agreement
+  # between the unique primary-forge declaration, its coordinates and origin.
+  defp primary_forge(repo) do
+    with {:ok, path} <- Hypatia.Deed.repo_deed_path(repo),
+         {:ok, text} <- File.read(path),
+         {:ok, {"repo-deed", items}} <- Hypatia.Deed.parse(text),
+         [identity] <- for({:clause, "identity", v} <- items, do: v),
+         [{:symbol, forge}] <- for({:field, "primary-forge", v} <- identity, do: v) do
+      if forge == "github", do: github_origin(repo, items), else: :fail
+    else
+      _ -> :unverified
+    end
+  end
+
+  defp github_origin(repo, items) do
+    with [forges] <- for({:clause, "forges", v} <- items, do: v),
+         [{:string, slug}] <- for({:field, "github", v} <- forges, do: v),
+         true <- Regex.match?(~r/\A[\w.-]+\/[\w.-]+\z/, slug),
+         true <- File.exists?(Path.join(repo, ".git")),
+         {url, 0} <-
+           System.cmd(
+             "git",
+             ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"],
+             cd: repo,
+             stderr_to_stdout: true
+           ) do
+      remote = url |> String.trim() |> String.trim_trailing(".git") |> String.downcase()
+      id = String.downcase(slug)
+
+      if remote in [
+           "https://github.com/#{id}",
+           "git@github.com:#{id}",
+           "ssh://git@github.com/#{id}"
+         ], do: :pass, else: :unverified
+    else
+      _ -> :unverified
+    end
+  rescue
+    ErlangError -> :unverified
+  end
 
   # Each publishing root must stand on its own. Two incomplete sites cannot
   # combine their files to earn full credit.
