@@ -4,6 +4,22 @@ defmodule Hypatia.Rules.WorkflowAuditPinsTest do
   use ExUnit.Case, async: true
   alias Hypatia.Rules.WorkflowAudit
 
+  test "an action SHA can match any supported version of that action" do
+    pins = Hypatia.Rules.SecurityErrors.sha_pins()
+
+    for ref <- ["actions/checkout@v4", "actions/checkout@v5", "actions/checkout@v7.0.1"] do
+      assert [] ==
+               WorkflowAudit.check_wrong_pins(%{
+                 "ci.yml" => "uses: actions/checkout@#{Map.fetch!(pins, ref)}"
+               })
+    end
+
+    assert [%{type: :wrong_sha_pin}] =
+             WorkflowAudit.check_wrong_pins(%{
+               "ci.yml" => "uses: actions/checkout@#{String.duplicate("a", 40)}"
+             })
+  end
+
   # The two anchors of the 2026-09-29..10-14 incident (plasma-parser-writer#105):
   # the SHA standards' rust-ci-reusable.yml pinned dtolnay/rust-toolchain at,
   # and the standards revision plasma was pinned to.
