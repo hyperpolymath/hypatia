@@ -311,6 +311,7 @@ defmodule Hypatia.ScorecardIngestor do
   rescue
     ErlangError -> false
   end
+
   def assessed_revision?(_, _, _), do: false
 
   @doc """
@@ -320,6 +321,7 @@ defmodule Hypatia.ScorecardIngestor do
   """
   def published_aggregate(repo, slug, commit) when is_binary(slug) and is_binary(commit) do
     slug = String.downcase(slug)
+
     with true <- assessed_revision?(repo, slug, commit),
          {bytes, 0} <-
            System.cmd("curl", [

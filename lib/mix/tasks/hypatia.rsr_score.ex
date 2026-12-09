@@ -75,7 +75,12 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
            RsrConformance.score(
              catalogue,
              repo,
-             Keyword.take(opts, [:openssf_repository, :source_commit, :standards_pages, :standards_secret_scan])
+             Keyword.take(opts, [
+               :openssf_repository,
+               :source_commit,
+               :standards_pages,
+               :standards_secret_scan
+             ])
            ) do
       report(sc)
       if opts[:write], do: write_scorecard(repo, sc, opts[:source_commit])
