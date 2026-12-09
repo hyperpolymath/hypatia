@@ -42,7 +42,7 @@ neurosymbolic CI/CD platform.
   them their own rows.
 
 NOTE: This repo verifies Idris2 and TLA+ artefacts in CI, and carries one
-narrowly scoped Agda artefact (`+LogtalkMigration.agda+`) gated by the same
+narrowly scoped Agda artefact (`+AlertTableCorrespondence.agda+`) gated by the same
 workflow. It does not yet run an Agda + Rocq + Lean reconciliation pipeline.
 The engineering proofs that were in Lean (rate limiting, Bayesian update, VCL
 parser, PageRank and ESN preconditions) moved to Idris2 on 2026-11-09
@@ -60,7 +60,7 @@ receipts (`+scripts/proof-ledger.sh derive+`) and fails on an overclaim or
 a stale underclaim.
 Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice/PROOF-POLICY.adoc b8f60511e76c9015d86990317162dce653c92fe1+`.
 
-*Census:* 35 proven of 57; 0 proven-with-postulates, 13 tested-only, 2 argued, 7 open. Theory rows: 3 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 1, ungraded 2).
+*Census:* 36 proven of 58; 0 proven-with-postulates, 13 tested-only, 2 argued, 7 open. Theory rows: 4 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 2, ungraded 2).
 
 [cols="3,1,2,2,2",options="header"]
 |===
@@ -123,7 +123,7 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |Confidence maps monotonically to dispatch strategy at the 95/85 boundaries; nascent recipes never auto-execute (P3)
 |proven
 |Idris2 0.7.0, idris2 --check (--total)
-|`+verification/proofs/idris2/DispatchStrategy.idr+`: `+highConfidenceIsAuto+`, `+midConfidenceIsReview+`, `+lowConfidenceIsReport+`
+|`+verification/proofs/idris2/DispatchStrategy.idr+`: `+highConfidenceIsAuto+`, `+midConfidenceIsReview+`, `+lowConfidenceIsReport+`, `+dispatchMonotone+`, `+nascentNeverAutoExecutes+`
 |Over integer percentages; the Elixir FleetDispatcher is not shown to follow it
 
 |Raw records with every mandatory field parse, records missing one are rejected, and projection to FindingFact keeps repo, file, category and severity (P4; statement superseded 2026-11-01)
@@ -255,19 +255,19 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |The rate-limit counter never exceeds its bound: tryAccept and prune preserve the invariant, an at-limit event is rejected, and from an empty limiter, for any events offered in time order, the accepted events in the window ending at any time from the last offer onward number at most maxEvents (P7)
 |proven
 |Idris2 0.7.0, idris2 --check (--total)
-|`+verification/proofs/idris2/RateLimiting.idr+`: `+tryAcceptPreservesInvariant+`, `+prunePreservesInvariant+`, `+processEventsPreservesInvariant+`, `+atLimitRejects+`, `+countBoundedAfterAccepts+`, `+invariantLater+`, `+processChronological+`, `+slidingWindowBound+`
-|Over Nat timestamps and counts; the model's window keeps an event exactly one window old, which the deployed limiter drops. lib/safety/rate_limiter.ex is not called by any dispatch path. Moved from Lean 2026-11-09 (PROOF-POLICY section 3)
+|`+verification/proofs/idris2/RateLimiting.idr+`: `+tryAcceptPreservesInvariant+`, `+prunePreservesInvariant+`, `+processEventsPreservesInvariant+`, `+atLimitRejects+`, `+countBoundedAfterAccepts+`, `+invariantLater+`, `+processChronological+`, `+slidingWindowBound+`, `+clockStepBackBreaksBound+`
+|Over Nat timestamps and counts; the model's window keeps an event exactly one window old, which the deployed limiter drops. The bound assumes offers in time order: clockStepBackBreaksBound shows it fails after the clock steps back, and the runtime stamps events with System.system_time/1, which can. lib/safety/rate_limiter.ex is not called by any dispatch path. Moved from Lean 2026-11-09 (PROOF-POLICY section 3)
 
-|The Beta posterior stays in (0,1), rises with successes, falls with failures, is the prior with no observations, and clamps to [floor, cap] (H7)
+|The Beta posterior stays in (0,1), rises with successes, falls with failures, is the prior with no observations, and one clamp function keeps every result in [10%, 99%] (H7)
 |proven
 |Idris2 0.7.0, idris2 --check (--total)
-|`+verification/proofs/idris2/BayesianUpdate.idr+`: `+posteriorLtOne+`, `+posteriorPos+`, `+moreSuccessesRaises+`, `+moreFailuresLowers+`, `+clampGeFloor+`, `+clampLeCap+`, `+bayesianUpdateSound+`
+|`+verification/proofs/idris2/BayesianUpdate.idr+`: `+posteriorLtOne+`, `+posteriorPos+`, `+moreSuccessesRaises+`, `+moreFailuresLowers+`, `+clampGeFloor+`, `+clampLeCap+`, `+bayesianUpdateSound+`, `+clampRaisesBelowFloor+`, `+clampLowersAboveCap+`
 |Over Nat pseudo-counts; Elixir floats are not modelled. Moved from Lean 2026-11-09 (PROOF-POLICY section 3)
 
-|The VCL FROM-clause parser is total and deterministic, passes the remainder on, and rejects malformed input
+|The VCL FROM-clause parser is total and deterministic; every well-formed clause passes its remainder on unchanged; input not starting with FROM, FROM followed by a non-source token, and a truncated clause are rejected
 |proven
 |Idris2 0.7.0, idris2 --check (--total)
-|`+verification/proofs/idris2/ParserTotality.idr+`: `+parseFromDeterministic+`, `+parseFromPassesRemainder+`, `+parseFromOrphanFrom+`, `+parseFromNoFromKeyword+`
+|`+verification/proofs/idris2/ParserTotality.idr+`: `+parseFromDeterministic+`, `+parseFromStoreAny+`, `+parseFromStoreQuotedAny+`, `+parseFromFederationAny+`, `+parseFromFederationQuotedAny+`, `+parseFromHexadAny+`, `+parseFromRejectsNoFrom+`, `+parseFromRejectsBadSource+`, `+parseFromRejectsTruncated+`, `+parseFromOrphanFrom+`
 |FROM-clause subset over a token model; lib/vcl/ is not shown to follow it. Moved from Lean 2026-11-09 (PROOF-POLICY section 3)
 
 |PageRank inputs are well formed: edge weights and in/out weight sums are non-negative
@@ -288,17 +288,23 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |`+verification/proofs/tlaplus/KinGate.tla+`: `+KinGateSafe+`, `+MutualExclusionByType+`, `+MutualExclusionBotView+`, `+ViewCoherentWithLocks+`, `+NoOrphanView+`, `+GrantsAreWellBracketed+`, `+EveryRequestProcessed+`
 |One bounded instance; the Elixir kin gate is not shown to follow the spec. Bounds: 3 bots x 2 repos, MaxRequests = 4: 444715 distinct states, depth 13, no error
 
-|The 18 transcribed alert types agree between security_learning.lgt and Hypatia.Rules.SecurityErrors on category, severity, auto-fixability and fix presence; prevention agrees except the two ledgered non-equalities
+|The 18 transcribed alert types agree between the source of record (the ECHIDNA security-learning rule table) and Hypatia.Rules.SecurityErrors on category, severity, auto-fixability and fix presence; prevention agrees for tokenPermissions, pinnedDependencies, missingWorkflowPerms, hardCodedCrypto, vulnerabilities and securityPolicy, and the source and target values are recorded for branchProtection and codeReview
 |proven, PWG-3
 |Agda 2.8.0.2, builtins only, --safe --without-K --cubical-compatible
-|`+verification/proofs/agda/LogtalkMigration.agda+`: `+categoriesAgree+`, `+severitiesAgree+`, `+autoFixableAgrees+`, `+fixPresenceAgrees+`, `+preventionAgreesToken+`, `+preventionAgreesPinned+`, `+preventionAgreesMissing+`, `+preventionAgreesHardCoded+`, `+preventionAgreesVulnerabilities+`, `+preventionAgreesSecurityPolicy+`, `+preventionBranchSource+`, `+preventionBranchTarget+`, `+preventionCodeReviewSource+`, `+preventionCodeReviewTarget+`
+|`+verification/proofs/agda/AlertTableCorrespondence.agda+`: `+categoriesAgree+`, `+severitiesAgree+`, `+autoFixableAgrees+`, `+fixPresenceAgrees+`, `+preventionAgreesToken+`, `+preventionAgreesPinned+`, `+preventionAgreesMissing+`, `+preventionAgreesHardCoded+`, `+preventionAgreesVulnerabilities+`, `+preventionAgreesSecurityPolicy+`, `+preventionBranchSource+`, `+preventionBranchTarget+`, `+preventionCodeReviewSource+`, `+preventionCodeReviewTarget+`
 |The finite table as transcribed; fix strings and Elixir runtime behaviour are outside the model. No Rocq or Lean leg yet
+
+|Bishop regular sequences of rationals form a setoid under 2/(n+1)-closeness; addition, negation, multiplication by a rational, absolute value and max are regular with explicit moduli and respect that equality; the order is a preorder, antisymmetric up to the equality, and the triangle inequality holds (milestone M0 of docs/proofs/HANDOVER-neural-convergence.adoc)
+|proven, PWG-3
+|Agda 2.8.0.2, agda-stdlib v2.3 (8326c7475af1fa456ca04a0203c168d5d7ff842b), --safe --without-K --cubical-compatible
+|`+verification/proofs/agda/NeuralConvergence/Reals.agda+`: `+equality-is-equivalence+`, `+order-is-preorder+`, `+order-antisymmetric+`, `+triangle-inequality+`, `+add-respects-equality+`, `+neg-respects-equality+`, `+abs-respects-equality+`, `+max-respects-equality+`, `+scale-respects-equality+`
+|The constructive reals of the model only; nothing about floats or lib/neural. Foundation for pagerank-convergence and esn-echo-state, which stay open. Import cone: UnitFraction.agda and QLemmas.agda beside it, and agda-stdlib v2.3. No Rocq or Lean leg yet
 
 |Hypatia.Rules.SecurityErrors at runtime follows the table the Agda model states
 |tested-only
 |ExUnit (mix test)
 |`+test/security_errors_test.exs+`: `+SecurityErrors+`
-|Example-based; the transcription into the Agda table is not itself checked. Bounds: ExUnit cases over the migrated alert types
+|Example-based; the transcription into the Agda table is not itself checked. Bounds: ExUnit cases over the transcribed alert types
 
 |ActionsLock.parse/1 reproduces every expected.tsv row of the shared closure corpus, and the Idris2 model transcribes every fixture and states every row
 |tested-only
@@ -787,8 +793,8 @@ internal types
 * *P4.3* Severity Parsing: total mapping for all valid severity levels
 * *P4.4* Data Preservation: projection to the canonical finding record
 (`+FindingFact+`, via `+toFact+`) preserves repo, file, category, and
-severity (`+factPreservesData+`). Superseded 2026-11-01 from the retired
-Logtalk-fact target; the proof term is unchanged, the statement's target
+severity (`+factPreservesData+`). Superseded 2026-11-01 from an earlier
+positional-fact target; the proof term is unchanged, the statement's target
 is the JSON finding record, and no runtime-refinement claim is made.
 
 ==== 5. Quarantine Logic (`+Quarantine.idr+`)
@@ -851,14 +857,25 @@ Status for all of P7: `proven` (Idris2 0.7.0, `%default total`). Moved
 from Lean on 2026-11-09; the Lean proofs rested on the kernel axioms
 `propext` and `Quot.sound`, which Idris2 does not have.
 
-==== 8. Logtalk Migration Correspondence (`+LogtalkMigration.agda+`)
+==== 8. Alert-table correspondence (`+AlertTableCorrespondence.agda+`)
 
-Status for all of P8: `proven`, *PWG-3* (AGDA-VERIFIED), on the
-strict-profile receipt: Agda 2.8.0.2, builtins only, Verify Proofs run
-41328302925, job 124912804344, commit 4018290eaa3265b82209e2a45b6917a4bb0a0331,
-source SHA-256 bbd18e2747c84e2eda7ff5a778a2df7f8960a1ef47b1c253f316b9d97b9902a0.
-This grades the finite model only. PWG-3 is not a discharge: the Rocq and
-Lean legs are still owed (PROOF-POLICY §8.4).
+The model states that the 18 security-alert types agree between the source
+of record (ECHIDNA's security-learning rule table) and
+`+Hypatia.Rules.SecurityErrors+` on category, severity, auto-fixability and
+fix presence. Prevention agreement covers the six alerts named in P8.5;
+P8.6 records the source and target values for two other alerts.
+Status for all of P8: `proven`, *PWG-3*
+(AGDA-VERIFIED), held to the strict-profile receipt that the `agda
+strict-profile check` job writes on each Verify Proofs run (Agda 2.8.0.2,
+builtins only); the job's `derive` step fails the run when this row has no
+passing receipt. The file was renamed and its comments and source-side
+identifiers reworded on 2026-11-16 (the theorems and tables are unchanged);
+its source SHA-256 is now
+ac4eefef156eb8850c112badded34bd177eb05eb52574e73c43231321cb419c8. The first
+passing receipt for that digest is Verify Proofs run 47790311087
+(2026-12-07, on commit c646d69, Agda 2.8.0.2). This grades the
+finite model only. PWG-3 is not a discharge: the Rocq and Lean legs are
+still owed (PROOF-POLICY §8.4).
 
 * *P8.1* Category correspondence: `+categoriesAgree+`
 * *P8.2* Severity correspondence, including the former catch-all:
@@ -866,12 +883,15 @@ Lean legs are still owed (PROOF-POLICY §8.4).
   `+catchAllUnmaintainedLow+`
 * *P8.3* Auto-fixability correspondence: `+autoFixableAgrees+`
 * *P8.4* Fix-presence (domain) correspondence: `+fixPresenceAgrees+`
-* *P8.5* Prevention agreement where the target did not deliberately
-  change it: `+preventionAgreesToken+`, `+preventionAgreesPinned+`,
+* *P8.5* Prevention agreement for `+tokenPermissions+`,
+  `+pinnedDependencies+`, `+missingWorkflowPerms+`, `+hardCodedCrypto+`,
+  `+vulnerabilities+` and `+securityPolicy+`: `+preventionAgreesToken+`,
+  `+preventionAgreesPinned+`,
   `+preventionAgreesMissing+`, `+preventionAgreesHardCoded+`,
   `+preventionAgreesVulnerabilities+`,
   `+preventionAgreesSecurityPolicy+`
-* *P8.6* The ledgered prevention non-equalities, exactly:
+* *P8.6* The recorded prevention differences for `+branchProtection+`
+  and `+codeReview+`, exactly:
   `+preventionBranchSource+`, `+preventionBranchTarget+`,
   `+preventionCodeReviewSource+`, `+preventionCodeReviewTarget+`
 
@@ -920,8 +940,8 @@ Elixir module and `+git revert+` are outside it
 |VeriSimDB connector |`+VerisimdbConnector.idr+` |Full (model; statement
 superseded 2026-11-01)
 
-|Logtalk → Elixir alert-table correspondence
-|`+LogtalkMigration.agda+` |Finite model only — `+PWG-3+` /
+|Security-alert table correspondence
+|`+AlertTableCorrespondence.agda+` |Finite model only — `+PWG-3+` /
 AGDA-VERIFIED (receipt above); fix text and runtime refinement excluded
 
 |actions.lock closure |`+ActionsLockClosure.idr+` |Model only: decision
@@ -945,26 +965,26 @@ Elixir held to it on a small domain; endpoints not modelled
 |KYAML alias budget |`+KyamlBudget.idr+` |Model proved; Elixir held to
 it on a small domain; the reader as a whole is tested, not proved
 
-|VCL parser totality |`+ParserTotality.lean+` |Full (FROM-clause subset)
+|VCL parser totality |`+ParserTotality.idr+` |Model proved (FROM-clause subset);
+the Elixir parser is not shown to follow it
 
 |VCL query correctness |- |Partial
 
-|Neural network convergence |`+PageRankInvariants.lean+`,
-`+ESNSpectralScaling.lean+` |Preconditions proven; full
-convergence/stability in progress (Lean + Mathlib)
+|Neural network convergence |`+PageRankInvariants.idr+`,
+`+ESNSpectralScaling.idr+` |Preconditions proven; convergence and
+stability open (Agda first, over constructive reals; no Mathlib)
 |===
 
 === File Locations
 
-Formal-verification sources live under three roots. The two inventory tables
-above carry the full path of every file; this section names only the roots, so
+Formal-verification sources live under three roots. The generated Proof Ledger above carries the full path of every file; this section names only the roots, so
 that adding a proof does not require editing a third hand-maintained list.
 
 ....
 hypatia/
 ├── src/Hypatia/ABI/        # Idris2 ABI definitions + proofs (normative wire contract)
 ├── verify/src/             # Pipeline state machine proofs
-└── verification/proofs/    # Standalone property proofs (idris2/, lean4/, tlaplus/, agda/)
+└── verification/proofs/    # Standalone property proofs (idris2/, tlaplus/, agda/)
 ....
 
 === Retired proofs
@@ -977,6 +997,6 @@ enough that a runtime assertion does the job. It now lives in
 audits the logs for any violation. Removing Agda also removes a theorem
 prover from the toolchain: at retirement Hypatia used Idris2
 (compile-time types), Lean 4 (universal invariants), and TLA+
-(model-checked concurrency). The 2026-11-01 migration correspondence
+(model-checked concurrency). The 2026-11-01 alert-table correspondence
 reintroduces exactly one narrowly scoped Agda artefact
-(`+LogtalkMigration.agda+`); it does not revive this retired proof.
+(`+AlertTableCorrespondence.agda+`); it does not revive this retired proof.

@@ -494,11 +494,18 @@ defmodule Hypatia.Rules.StructuralDriftTest do
          %{repo: repo} do
       # This repo's tree has only src/paint_core/; `aggregate` exists nowhere here.
       File.mkdir_p!(Path.join([repo, "src", "paint_core"]))
-      File.write!(Path.join(repo, "ECOSYSTEM.a2ml"),
-        "wired to panic-attack:src/aggregate/proven_tests.rs (its tree, not ours)")
-      File.write!(Path.join(repo, "INTEROP.adoc"),
+
+      File.write!(
+        Path.join(repo, "ECOSYSTEM.a2ml"),
+        "wired to panic-attack:src/aggregate/proven_tests.rs (its tree, not ours)"
+      )
+
+      File.write!(
+        Path.join(repo, "INTEROP.adoc"),
         "See hyperpolymath/panic-attack:src/aggregate/ and panic-attack/src/aggregate/proven_tests.rs.\n" <>
-          "But src/ephapax/ here IS stale, and link:src/ghost/[] is a LOCAL link that must still fire.")
+          "But src/ephapax/ here IS stale, and link:src/ghost/[] is a LOCAL link that must still fire."
+      )
+
       System.cmd("git", ["init", "-q"], cd: repo)
       System.cmd("git", ["add", "."], cd: repo)
 

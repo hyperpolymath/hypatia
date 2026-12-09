@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 = verification/ — Formal Proofs
 
-Idris2, Lean 4, TLA+ and Agda proof sources for Hypatia's type-level guarantees.
+Idris2, TLA+ and Agda proof sources for Hypatia's type-level guarantees.
 
 == Contents
 
 * `proofs/idris2/` — Idris2 proof files (`.idr`) asserting invariants over the
   normative ABI in `src/Hypatia/ABI/`
-* `proofs/lean4/`, `proofs/tlaplus/` — Lean 4 and TLA+ proofs
-* `proofs/agda/` — Agda correspondence model for the Logtalk → Elixir
-  rule migration (`LogtalkMigration.agda`; `PWG-3` receipt in
+* `proofs/tlaplus/` — TLA+ specifications (bounded TLC model checks). Lean runs
+  in CI only as the HYP-01 hole-detector control (`scripts/recheck-lean-hole.sh`)
+* `proofs/agda/` — Agda correspondence model for the security-alert
+  rule tables (`AlertTableCorrespondence.agda`; `PWG-3` receipt in
   `PROOF-STATUS.adoc`), and the models of the E0 qualification gate
   (`E0Model.agda`, `E0Import.agda`, `E0Agreement.agda`, `E0ImportInstance.agda`,
   and the generated `E0ModelTables.agda`)
+* `proofs/agda/NeuralConvergence/` — constructive reals for the neural-convergence
+  theorems (`Reals.agda`, with `UnitFraction.agda` and `QLemmas.agda`; milestone M0
+  of `docs/proofs/HANDOVER-neural-convergence.adoc`, ledger row
+  `constructive-reals`). The only proofs here that use agda-stdlib
 * `PROOF-STATUS.adoc` — Current proof completion status
 
 == Building Proofs
@@ -34,7 +39,7 @@ K). A missing `agda` binary is an open proof obligation, never a skip:
 [source,bash]
 ----
 cd verification/proofs/agda
-agda --safe --without-K --cubical-compatible LogtalkMigration.agda
+agda --safe --without-K --cubical-compatible AlertTableCorrespondence.agda
 ----
 
 The E0 models are checked the same way, each file in turn (they also carry
@@ -47,8 +52,20 @@ After an intended change of the gate, regenerate it and recheck the model:
 E0_MIRROR_WRITE=1 mix test test/e0_agda_mirror_test.exs
 cd verification/proofs/agda
 for f in E0Model E0Import E0Agreement E0ModelTables E0ImportInstance; do
-  agda --safe --without-K --cubical-compatible "$f.agda"
+  agda --safe --without-K --cubical-compatible "$f.agda" || exit 1
 done
+----
+
+The neural-convergence files depend on agda-stdlib `v2.3`, commit
+`8326c7475af1fa456ca04a0203c168d5d7ff842b`, registered in Agda's `libraries`
+file under the name `standard-library-2.3` (the `agda-neural` CI job pins the
+tag, the commit and a SHA-256 manifest of the library sources). The first check
+builds the library, about three minutes; later checks take seconds:
+
+[source,bash]
+----
+cd verification/proofs/agda/NeuralConvergence
+for f in *.agda; do agda --safe --without-K --cubical-compatible "$f" || exit 1; done
 ----
 
 The theorems are about the models. Agreement of a model with the Elixir code is

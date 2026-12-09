@@ -20,16 +20,16 @@ toc::[]
 It combines:
 
 * *Symbolic reasoning* — Elixir rules producing fast, deterministic findings, in
-  44 source files under `lib/rules/`
+  45 source files under `lib/rules/`
   (link:docs/rules/catalogue.adoc[full rule catalogue])
 * *Neural learning* — 8 networks on a shared blackboard, learning which fixes actually stick
 * *Bayesian confidence* — every recipe carries a Beta-distributed confidence updated from real
   outcomes, which gates whether a fix is applied automatically, sent for review, or merely reported
 * *Machine-checked proofs* — Idris2 proofs of the ABI and the decision logic (confidence bounds,
   safety-triangle routing, dispatch thresholds, quarantine, rollback, the Bayesian update and rate
-  limiting), one Agda model of the Logtalk-to-Elixir migration, and a TLA+
+  limiting), one Agda model of the security-alert rule tables, and a TLA+
   model of the Kin gate that is model-checked on a bounded instance. The proofs are about models of
-  the code, not the Elixir runtime itself. Proof ledger: 35 proven of 57; 0 proven-with-postulates,
+  the code, not the Elixir runtime itself. Proof ledger: 36 proven of 58; 0 proven-with-postulates,
   13 tested-only, 2 argued, 7 open (link:EXPLAINME.adoc#proof-ledger[details])
 
 === Core philosophy
@@ -76,8 +76,8 @@ PatternRegistry ──> TriangleRouter ──> FleetDispatcher ──> DispatchM
 
 [cols="1,3"]
 |===
-| `lib/` | 173 Elixir source files — pipeline, rules, VCL, neural, safety, web, merge orchestration
-| `lib/rules/` | 44 source files: rule modules and their helpers; see link:docs/rules/catalogue.adoc[the catalogue]
+| `lib/` | 185 Elixir source files — pipeline, rules, VCL, neural, safety, web, merge orchestration
+| `lib/rules/` | 45 source files: rule modules and their helpers; see link:docs/rules/catalogue.adoc[the catalogue]
 | `lib/neural/` | 8 networks + blackboard, coordinator, persistence, rebalancer
 | `lib/vcl/` | VCL query layer over verisim-data: parser, file executor, cache, federation
 | `lib/merge_orchestration/` | 12 modules — leases, ledger, ticker
@@ -153,7 +153,7 @@ hypatia help
 ----
 
 Mix tasks cover the operational surface — `mix hypatia.rsr_score`, `mix hypatia.recipe_health`,
-`mix hypatia.watch`, `mix hypatia.triage_issues` and fifteen more. See the
+`mix hypatia.watch`, `mix hypatia.triage_issues` and eighteen more. See the
 https://github.com/hyperpolymath/hypatia/wiki/Operations[Operations wiki page].
 
 Running the supervision tree also serves an HTML dashboard, an SSE event stream, a Prometheus

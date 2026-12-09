@@ -2,7 +2,7 @@
 
 defmodule Hypatia.Rules.SecurityErrors do
   @moduledoc """
-  Primary Elixir security error database (migrated from legacy Logtalk engine).
+  Primary Elixir security error database.
 
   Defines error categories, severity levels, prevention mechanisms,
   SHA pin database, CodeQL language support, and secret detection patterns.
@@ -88,7 +88,7 @@ defmodule Hypatia.Rules.SecurityErrors do
   # Issue Severity Classification
   # ---------------------------------------------------------------------------
   #
-  # Provenance: transcribed from ECHIDNA `rules/security_learning.lgt`
+  # Provenance: transcribed from the ECHIDNA security-learning rule table's
   # `classify_severity/2` (explicit critical/high/medium membership lists
   # plus a `low` catch-all), itself derived from
   # `.audittraining/ERROR-CATALOG.scm`. The catch-all members are spelled
@@ -97,9 +97,9 @@ defmodule Hypatia.Rules.SecurityErrors do
   # unused-local-variable) so they do not fall through to this module's
   # `:info` unknown-id default; ERROR-CATALOG.scm grades
   # fuzzing/sast/ci-tests `medium` instead — that upstream disagreement
-  # is recorded in docs/rules/logtalk-migration.adoc and deliberately
-  # not resolved here, because every executable consumer since the
-  # Logtalk module has used the `low` grading.
+  # is recorded in docs/rules/security-rule-provenance.adoc and
+  # deliberately not resolved here, because every executable consumer
+  # of the source table has used the `low` grading.
 
   @issue_severity %{
     "hard-coded-cryptographic-value" => :critical,
@@ -301,7 +301,7 @@ defmodule Hypatia.Rules.SecurityErrors do
   #
   # Canonical alert-type -> category mapping and the composed
   # `validate_alert/1` query. Faithfully transcribed 2026-11-01 from
-  # ECHIDNA `rules/security_learning.lgt`:
+  # the ECHIDNA security-learning rule table (the source of record):
   #
   #   * `alert_category/2` (18 facts)      -> @alert_categories
   #   * `classify_severity/2`              -> `issue_severity/1` (above)
@@ -310,30 +310,32 @@ defmodule Hypatia.Rules.SecurityErrors do
   #   * `get_prevention_workflow/2`        -> @prevention_workflows (above)
   #   * `cicd_integration::validate_alert/2` -> `validate_alert/1` (below)
   #
-  # The Logtalk module derived its facts from
+  # The source table derived its facts from
   # `.audittraining/ERROR-CATALOG.scm`; where the two disagree this
   # module keeps the values every executable consumer has used since
-  # (the Logtalk facts / earlier Elixir transcription) and records the
-  # disagreement in the migration ledger rather than changing live
-  # behaviour as a side effect of transcription:
+  # (the source facts / earlier Elixir transcription) and records the
+  # disagreement in docs/rules/security-rule-provenance.adoc rather than
+  # changing live behaviour as a side effect of transcription:
   #
   #   * ERROR-CATALOG.scm splits the `:missing_tests` group into
   #     missing-fuzzing / missing-sast / missing-tests; the six-group
-  #     form below is canonical because the Logtalk module and
+  #     form below is canonical because the source table and
   #     `Mix.Tasks.Hypatia.BatchSecurityScan` -- the two executable
   #     consumers -- both used it.
   #   * `BranchProtectionID` prevention was `branch-protection-enforcer.yml`
-  #     in Logtalk; the Elixir mapping has used `scorecard-enforcer.yml`
+  #     in the source table; the Elixir mapping has used `scorecard-enforcer.yml`
   #     (jointly with SecurityPolicyID/CodeReviewID) since the first
   #     transcription and stays canonical. Both workflow templates
   #     still exist under `.audittraining/prevention/`.
   #   * `TokenPermissionsID` / `missing-workflow-permissions` fix text
-  #     prescribed `permissions: read-all` in Logtalk. That advice is
+  #     prescribed `permissions: read-all` in the source table. That advice is
   #     superseded ON PURPOSE: current OSSF guidance flags `read-all`
   #     itself, so the granular-permissions text in @fix_suggestions
   #     is canonical (see scorecard_compliance/token_permissions).
   #
-  # Full clause-by-clause ledger: docs/rules/logtalk-migration.adoc.
+  # Full clause-by-clause record: docs/rules/security-rule-provenance.adoc.
+  # The table correspondence is checked in
+  # verification/proofs/agda/AlertTableCorrespondence.agda.
 
   @alert_categories %{
     "TokenPermissionsID" => :workflow_security,
@@ -359,7 +361,7 @@ defmodule Hypatia.Rules.SecurityErrors do
   @doc """
   All canonical alert-type -> category mappings (the transcribed
   ECHIDNA `alert_category/2` facts). Categories are atoms in the
-  snake-case spelling the Logtalk module used; ERROR-CATALOG.scm's
+  snake-case spelling the source table used; ERROR-CATALOG.scm's
   kebab-case type names map to them by hyphen -> underscore.
   """
   def alert_categories, do: @alert_categories
@@ -376,9 +378,9 @@ defmodule Hypatia.Rules.SecurityErrors do
   Faithful transcription of ECHIDNA `cicd_integration::validate_alert/2`,
   which composed `classify_severity/2`, `suggest_fix/2` and
   `is_auto_fixable/1` into `alert_validation(Type, Severity, Fix,
-  AutoFix)`. The category and prevention-workflow lookups the Logtalk
+  AutoFix)`. The category and prevention-workflow lookups the source
   caller performed separately are folded in, so this one map is the
-  complete replacement surface for `security_learning.lgt` consumers:
+  complete replacement surface for consumers of the source table:
 
       %{
         alert_type: "TokenPermissionsID",
@@ -389,14 +391,14 @@ defmodule Hypatia.Rules.SecurityErrors do
         prevention_workflow: "workflow-linter.yml"
       }
 
-  This is deliberately a total-function extension of the Logtalk query:
-  Logtalk `validate_alert/2` fails outright for an alert type with no
+  This is deliberately a total-function extension of the source query:
+  the source `validate_alert/2` fails outright for an alert type with no
   `suggest_fix/2` clause, whereas this returns the map with `fix: nil`
   (and `category`/`prevention_workflow` `nil`, `auto_fixable` `false`
   when those facts are absent too). One further documented difference:
-  the Logtalk severity catch-all returned `low` for wholly unknown
+  the source severity catch-all returned `low` for wholly unknown
   types, where `issue_severity/1`'s long-standing unknown-id default
-  is `:info`. Every alert type the Logtalk module knew is now an
+  is `:info`. Every alert type the source table knew is now an
   explicit entry above, so the difference is reachable only for ids
   neither system has seen.
   """
@@ -426,6 +428,16 @@ defmodule Hypatia.Rules.SecurityErrors do
   # softprops/action-gh-release). Consolidated into the union here.
   # workflow_audit/known_good_shas now delegates to this map.
   @sha_pins %{
+    # Exact releases used by standards at 909eb200, checked against each
+    # action repository's ref. Retain the entries for older supported versions.
+    "actions/checkout@v7.0.1" => "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "actions/configure-pages@v6.0.0" => "45bfe0192ca1faeb007ade9deae92b16b8254a0d",
+    "actions/deploy-pages@v5.0.1" => "368f82528645a54fb793d4d04e342629a3f51346",
+    "actions/upload-pages-artifact@v5.0.0" => "fc324d3547104276b827a68afc52ff2a11cc49c9",
+    "denoland/setup-deno@v2.0.5" => "22d081ff2d3a40755e97629de92e3bcbfa7cf2ed",
+    "dtolnay/rust-toolchain@v1" => "683b588c487a69d01f6c6ddf40f036ff682cc2c8",
+    "ocaml/setup-ocaml@v3.9.1" => "ff66428f72b64472e749b22e0ad4dded4b2ddca6",
+    "ossf/scorecard-action@v2.5.0" => "fa7117db83c52d787ae5a89f350999701505d78e",
     "actions/checkout@v4" => "34e114876b0b11c390a56381ad16ebd13914f8d5",
     "actions/checkout@v5" => "93cb6efe18208431cddfb8368fd83d5badbf9bfd",
     "github/codeql-action@v3" => "6624720a57d4c312633c7b953db2f2da5bcb4c3a",
@@ -670,14 +682,6 @@ defmodule Hypatia.Rules.SecurityErrors do
   # estate policy refresh — migration target is AffineScript directly,
   # not through ReScript). affinescript ADDED. typescript replacement
   # corrected from "rescript" → "affinescript".
-  #
-  # Policy refresh 2026-11-01: logtalk REMOVED from allowed and added
-  # to banned (replacement: elixir). Logtalk appears nowhere in the
-  # estate LANGUAGE-POLICY allowlist; Hypatia's rule engine has been
-  # pure Elixir since ADR-001 (2026-04-14), and the estate carries no
-  # active `.lgt` sources. New Logtalk in a scanned repo is drift to
-  # migrate to `lib/rules/*.ex`-style Elixir, not an approved choice.
-  # See docs/rules/logtalk-migration.adoc.
   @allowed_languages MapSet.new([
                        "affinescript",
                        "affine",
