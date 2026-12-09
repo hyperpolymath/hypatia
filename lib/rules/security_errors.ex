@@ -428,6 +428,16 @@ defmodule Hypatia.Rules.SecurityErrors do
   # softprops/action-gh-release). Consolidated into the union here.
   # workflow_audit/known_good_shas now delegates to this map.
   @sha_pins %{
+    # Exact releases used by standards at 909eb200, checked against each
+    # action repository's ref. Retain the entries for older supported versions.
+    "actions/checkout@v7.0.1" => "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "actions/configure-pages@v6.0.0" => "45bfe0192ca1faeb007ade9deae92b16b8254a0d",
+    "actions/deploy-pages@v5.0.1" => "368f82528645a54fb793d4d04e342629a3f51346",
+    "actions/upload-pages-artifact@v5.0.0" => "fc324d3547104276b827a68afc52ff2a11cc49c9",
+    "denoland/setup-deno@v2.0.5" => "22d081ff2d3a40755e97629de92e3bcbfa7cf2ed",
+    "dtolnay/rust-toolchain@v1" => "683b588c487a69d01f6c6ddf40f036ff682cc2c8",
+    "ocaml/setup-ocaml@v3.9.1" => "ff66428f72b64472e749b22e0ad4dded4b2ddca6",
+    "ossf/scorecard-action@v2.5.0" => "fa7117db83c52d787ae5a89f350999701505d78e",
     "actions/checkout@v4" => "34e114876b0b11c390a56381ad16ebd13914f8d5",
     "actions/checkout@v5" => "93cb6efe18208431cddfb8368fd83d5badbf9bfd",
     "github/codeql-action@v3" => "6624720a57d4c312633c7b953db2f2da5bcb4c3a",

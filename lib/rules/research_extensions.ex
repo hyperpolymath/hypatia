@@ -15,8 +15,8 @@ defmodule Hypatia.Rules.ResearchExtensions do
   the patterns surfaced by commercial / academic research that aren't
   yet covered by the OSS auditors.
 
-  Rule IDs RE001-RE011. RE011 is the one rule here that also reads shell
-  sources, not only workflows.
+  Rule IDs RE001-RE012. RE011 and RE012 are the rules here that also read
+  shell sources, not only workflows.
 
   ## Provenance map
 
@@ -86,6 +86,12 @@ defmodule Hypatia.Rules.ResearchExtensions do
     fail-open in a gate. Flag-only (`:review`, `advisory: true`). Reproduced
     in metadatastician/standards on 2026-11-17; the detector is a port of
     its `scripts/check-pipe-grep-q.sh`.
+  - **RE012** — A here-string fed by a command substitution
+    (`consumer <<<"$(cmd)"`) in a shell source or a workflow `run:` block.
+    Bash keeps only the status of the command the here-string feeds, so a
+    failed `cmd` reads as empty input, under `set -e` and `pipefail` alike.
+    Flag-only (`:review`, `advisory: true`). Raised by CodeRabbit on
+    hyperpolymath/hypatia#1208.
 
   ## Architecture
 
@@ -422,18 +428,14 @@ defmodule Hypatia.Rules.ResearchExtensions do
   defp re001_jobs(rel, %Workflow{} = workflow) do
     untrusted_events = Enum.filter(workflow.triggers, &(&1 in @re001_untrusted_events))
 
-    # Secrets in the workflow's top-level `env:` are inherited by every job,
-    # so each job reads them too, and a declaration must list them.
-    workflow_refs = node_secret_refs(workflow.env)
-    workflow_env_credentials = env_credentials(workflow.env)
-
     for job <- workflow.jobs,
         # Reusable jobs delegate their runtime to the source workflow: only a
         # job's own `runs-on` makes it local.
         job.runs_on != nil,
+        inherited_env = job_env_entries(workflow.env, job.env),
         refs =
           Enum.reject(
-            node_secret_refs(job.node) ++ workflow_refs,
+            node_secret_refs(job.node) ++ inherited_workflow_refs(workflow.env, job.env),
             &(elem(&1, 0) in @re001_ambient_secrets)
           ),
         refs != [] do
@@ -441,7 +443,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
 
       # A credential in the job's or the workflow's `env:` is in every step's
       # environment, unless the step sets the same variable itself.
-      env_credentials = env_credentials(job.env) ++ workflow_env_credentials
+      env_credentials = env_credentials(inherited_env)
 
       job_untrusted_events =
         case job_event_gate(job) do
@@ -528,11 +530,22 @@ defmodule Hypatia.Rules.ResearchExtensions do
 
   # The `env:` variables of a workflow or job that hold a real secret, as
   # {NAME, line of the read}.
-  defp env_credentials(env) do
-    for %{key: key, value: value} <- Workflow.entries(env),
+  defp env_credentials(entries) do
+    for %{key: key, value: value} <- entries,
         {name, line} <- node_secret_refs(value),
         name not in @re001_ambient_secrets,
         do: {key.value, line}
+  end
+
+  # Keep the job's original traversal order and alias locations, adding only
+  # workflow environment values that its own environment does not override.
+  defp inherited_workflow_refs(workflow_env, job_env) do
+    keys = MapSet.new(Workflow.entries(job_env), &Workflow.text(&1.key))
+
+    workflow_env
+    |> Workflow.entries()
+    |> Enum.reject(&(Workflow.text(&1.key) in keys))
+    |> Enum.flat_map(&node_secret_refs(&1.value))
   end
 
   # The events a job-level `if:` restricts the job to, when the condition is
@@ -769,11 +782,13 @@ defmodule Hypatia.Rules.ResearchExtensions do
   # A host a workflow can name: a dotted domain name, or a literal IPv4
   # address. A single-label name (`localhost`, a service container such as
   # `postgres`) is not egress and is not compared.
-  @host ~S"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}|(?:\d{1,3}\.){3}\d{1,3}(?![\w-]|\.\w)"
+  @label ~S"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+  @host "(?:(?:#{@label}\\.)+(?:xn--#{@label}|[A-Za-z]{2,})|(?:\\d{1,3}\\.){3}\\d{1,3})\\.?(?![\\w.-])"
   # A URL's scheme (in any case, as clients read it), host, and port: digits,
   # or an expression (`:${{ vars.PORT }}`), whose value is known only at run time.
   # The schemes are the web's, and the databases' and brokers' a job reaches.
-  @url_host ~r<\b(https?|wss?|ssh|s?ftp|ftps|git|postgres(?:ql)?|mysql|mariadb|rediss?|mongodb(?:\+srv)?|amqps?|mqtts?|ldaps?|smtps?)://(?:[^@/\s"'`]+@)?(#{@host})(?::(\d{1,5})|(:\$\{\{))?>i
+  # Docker names a registry only when a slash follows its host and optional port.
+  @url_host ~r<\b(docker(?=://#{@host}(?::\d{1,5})?/)|https?|wss?|ssh|s?ftp|ftps|git|postgres(?:ql)?|mysql|mariadb|rediss?|mongodb(?:\+srv)?|amqps?|mqtts?|ldaps?|smtps?)://(?:[^@/\s"'`]+@)?(#{@host})(?::(\d{1,5})|(:\$\{\{))?>i
   # A `user@host:path` remote. The path is not blank (`a@example.com: failed`
   # is prose) and not a port (`user:pass@host:5432/db` is a URL's userinfo),
   # though it may start with a digit (`git@gitlab.com:123team/x.git`).
@@ -782,6 +797,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
     "http" => 80,
     "ws" => 80,
     "https" => 443,
+    "docker" => 443,
     "wss" => 443,
     "ssh" => 22,
     "git" => 9418,
@@ -814,10 +830,17 @@ defmodule Hypatia.Rules.ResearchExtensions do
     steps
     |> Enum.flat_map(fn step ->
       own = MapSet.new(Workflow.entries(step.env), &Workflow.text(&1.key))
-      Enum.reject(inherited, &(Workflow.text(&1.key) in own)) ++ step_entries(step)
+
+      inherited_nodes =
+        inherited
+        |> Enum.reject(&(Workflow.text(&1.key) in own))
+        |> Enum.map(&{&1.value, false})
+
+      inherited_nodes ++
+        Enum.map(step_entries(step), &{&1.value, Workflow.text(&1.key) == "run"})
     end)
     |> Enum.uniq()
-    |> Enum.flat_map(&named_hosts(&1.value))
+    |> Enum.flat_map(fn {node, shell?} -> named_hosts(node, shell?) end)
   end
 
   # The `env:` entries a job passes to its steps: its own, and the
@@ -835,49 +858,25 @@ defmodule Hypatia.Rules.ResearchExtensions do
     do: Enum.reject(Workflow.entries(step.node), &(Workflow.text(&1.key) in @step_labels))
 
   # The hosts outside GitHub a node names literally, as {host, port, line}.
-  defp named_hosts(node) do
+  defp named_hosts(node, shell?) do
     for {text, line_of} <- Workflow.strings(node),
+        # Shared byte-preserving mask: endpoint positions still refer to the
+        # original scalar, including folded values and alias use sites.
+        text = if(shell?, do: Workflow.shell_mask(text), else: text),
         {host, port, at} <- url_hosts(text) ++ scp_hosts(text),
-        not in_shell_comment?(text, at),
-        host = String.downcase(host),
+        host = host |> String.downcase() |> String.trim_trailing("."),
         not Regex.match?(@github_hosts, host),
         not loopback?(host),
         do: {host, port, line_of.(at)}
   end
 
-  defp loopback?(host), do: Regex.match?(~r/\A(?:127\.|0\.0\.0\.0\z)/, host)
-
-  # Is offset `at` inside a `#` comment: after a `#` that starts a word (at
-  # the start of the line, or after a blank or a control or redirection
-  # operator: `; & | ( ) < >`), outside quotes? (A URL fragment, `/#x`, is
-  # not one, nor is the `#` of `git commit -m "fix #12"`.)
-  defp in_shell_comment?(text, at) do
-    line_start =
-      case :binary.matches(binary_part(text, 0, at), "\n") do
-        [] -> 0
-        matches -> matches |> List.last() |> elem(0) |> Kernel.+(1)
-      end
-
-    comment_opens?(binary_part(text, line_start, at - line_start), nil, true)
+  defp loopback?(host) do
+    case :inet.parse_address(String.to_charlist(host)) do
+      {:ok, {127, _, _, _}} -> true
+      {:ok, {0, 0, 0, 0}} -> true
+      _ -> false
+    end
   end
-
-  # Walks one line: `quote` is the open quote character or nil, `word_start?`
-  # whether the next character starts a word. A backslash escapes the next
-  # character outside single quotes, as the shell reads it.
-  @word_breaks [?\s, ?\t, ?;, ?&, ?|, ?(, ?), ?<, ?>]
-  defp comment_opens?(<<>>, _quote, _word_start?), do: false
-  defp comment_opens?(<<?#, _::binary>>, nil, true), do: true
-
-  defp comment_opens?(<<c, rest::binary>>, nil, _) when c in [?', ?"],
-    do: comment_opens?(rest, c, false)
-
-  defp comment_opens?(<<?\\, _, rest::binary>>, quote, _) when quote != ?',
-    do: comment_opens?(rest, quote, false)
-
-  defp comment_opens?(<<c, rest::binary>>, c, _), do: comment_opens?(rest, nil, false)
-
-  defp comment_opens?(<<c, rest::binary>>, quote, _),
-    do: comment_opens?(rest, quote, quote == nil and c in @word_breaks)
 
   # A port written as an expression is unknown (nil), not the scheme's default.
   defp url_hosts(text) do
@@ -942,7 +941,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
 
   # Does a {pattern, port} cover a host and port? `*.x` covers the
   # subdomains of x (as harden-runner reads it), not x itself; an endpoint
-  # without a port (nil or `:any`) covers every port. A port known only at
+  # without a port (`:any`) covers every port. A port known only at
   # run time (nil) is covered by any port of the host; every port (`:any`)
   # only by an endpoint without a port.
   defp covers?({pattern, want}, host, port) do
@@ -952,11 +951,15 @@ defmodule Hypatia.Rules.ResearchExtensions do
         _ -> pattern == host
       end
 
-    host_ok and (want in [nil, :any] or port == nil or want == port)
+    host_ok and (want == :any or (port != :any and (want == nil or port == nil or want == port)))
   end
 
   defp re001_endpoint_findings(job, deed_file, decl) do
-    declared = decl.endpoints |> Enum.map(&literal_endpoint/1) |> Enum.reject(&is_nil/1)
+    declared =
+      decl.endpoints
+      |> Enum.map(&literal_endpoint/1)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.map(&any_port/1)
 
     uncovered =
       job.named_hosts
@@ -974,7 +977,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
   defp allowed_endpoint_findings(%{allowed_endpoints: nil}, _deed_file, _declared), do: []
 
   defp allowed_endpoint_findings(job, deed_file, declared) do
-    allowed = Enum.reject(job.allowed_endpoints, &Regex.match?(@github_hosts, elem(&1, 0)))
+    allowed = Enum.reject(job.allowed_endpoints, &github_endpoint?(elem(&1, 0)))
 
     # What the hardener lets out must be declared. A declared literal host
     # must be let out, or block mode stops the job; a declared wildcard is a
@@ -987,7 +990,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
     # allowed entry without a port lets it out.
     blocked =
       Enum.reject(declared, fn {h, p} ->
-        String.starts_with?(h, "*.") or Regex.match?(@github_hosts, h) or
+        String.starts_with?(h, "*.") or github_endpoint?(h) or
           Enum.any?(allowed, &covers?(&1, h, p || :any))
       end)
 
@@ -997,6 +1000,11 @@ defmodule Hypatia.Rules.ResearchExtensions do
       [re001_allowed_mismatch(job, deed_file, undeclared, blocked)]
     end
   end
+
+  # A wildcard restricted to a GitHub domain is still a GitHub endpoint;
+  # stripping only the leading wildcard preserves the domain boundary.
+  defp github_endpoint?("*." <> suffix), do: Regex.match?(@github_hosts, "probe." <> suffix)
+  defp github_endpoint?(host), do: Regex.match?(@github_hosts, host)
 
   defp endpoint_text({host, port}) when port in [nil, :any], do: "\"#{host}\""
   defp endpoint_text({host, port}), do: "\"#{host}:#{port}\""
@@ -1887,19 +1895,19 @@ defmodule Hypatia.Rules.ResearchExtensions do
     do: re011_shell_findings(repo_path) ++ re011_workflow_findings(repo_path)
 
   defp re011_shell_findings(repo_path) do
-    for path <- re011_shell_files(repo_path),
+    for path <- shell_files(repo_path),
         rel = Path.relative_to(path, repo_path),
         {:ok, content} <- [File.read(path)],
         lines = String.split(content, "\n"),
         pipefail = re011_script_pipefail(content, "the file does not set it"),
         {line, _offset, text} <- pipe_grep_q_lines(content),
-        not re011_reviewed?(lines, line) do
+        not shell_line_reviewed?(lines, line, "RE011") do
       re011_finding(rel, line, text, pipefail)
     end
   end
 
   # The shell sources of a repo: by name, by directory, by shebang.
-  defp re011_shell_files(repo_path) do
+  defp shell_files(repo_path) do
     {output, _status} =
       System.cmd(
         "find",
@@ -1920,12 +1928,12 @@ defmodule Hypatia.Rules.ResearchExtensions do
       rel = Path.relative_to(path, repo_path)
 
       String.ends_with?(rel, ".sh") or String.starts_with?(rel, ".githooks/") or
-        re011_shell_shebang?(path)
+        shell_shebang?(path)
     end)
     |> Enum.sort()
   end
 
-  defp re011_shell_shebang?(path) do
+  defp shell_shebang?(path) do
     with {:ok, "#!" <> _ = head} <- File.open(path, [:read, :binary], &IO.binread(&1, 256)) do
       Regex.match?(@re011_shebang, head |> String.split("\n", parts: 2) |> hd())
     else
@@ -1939,7 +1947,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
         bytes = File.read!(path),
         source = String.split(bytes, "\n"),
         {line, text, pipefail} <- re011_workflow_hits(Workflow.parse(bytes, rel), bytes),
-        not re011_reviewed?(source, line) do
+        not shell_line_reviewed?(source, line, "RE011") do
       re011_finding(rel, line, text, pipefail)
     end
   end
@@ -1948,14 +1956,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
   defp re011_workflow_hits({:ok, nil}, _bytes), do: []
 
   defp re011_workflow_hits({:ok, %Workflow{} = workflow}, _bytes) do
-    workflow_shell = re011_default_shell(workflow.doc)
-
-    for job <- workflow.jobs,
-        # `<- [...]`, not `=`: a nil shell is a value here, not a filter.
-        job_shell <- [re011_default_shell(job.node) || workflow_shell],
-        step <- job.steps,
-        {script, line_of} <- Workflow.strings(re011_child(step.node, "run")),
-        shell <- [Workflow.text(re011_child(step.node, "shell")) || job_shell],
+    for {script, line_of, shell} <- run_scripts(workflow),
         pipefail = re011_step_pipefail(script, shell),
         {_line, offset, text} <- pipe_grep_q_lines(script) do
       {line_of.(offset), text, pipefail}
@@ -1967,6 +1968,23 @@ defmodule Hypatia.Rules.ResearchExtensions do
   defp re011_workflow_hits({:error, _error}, bytes) do
     unknown = {:latent, "the workflow could not be read as KYAML, so its shell is unknown"}
     for {line, _offset, text} <- pipe_grep_q_lines(bytes), do: {line, text, unknown}
+  end
+
+  # Every `run:` script of a parsed workflow, as `{script, line_of, shell}`:
+  # `line_of` maps a byte offset in the script to its source line, and
+  # `shell` is the step's `shell:`, else the job's `defaults.run.shell`,
+  # else the workflow's, else nil. Read by RE011 and RE012.
+  defp run_scripts(%Workflow{} = workflow) do
+    workflow_shell = re011_default_shell(workflow.doc)
+
+    for job <- workflow.jobs,
+        # `<- [...]`, not `=`: a nil shell is a value here, not a filter.
+        job_shell <- [re011_default_shell(job.node) || workflow_shell],
+        step <- job.steps,
+        {script, line_of} <- Workflow.strings(re011_child(step.node, "run")),
+        shell <- [Workflow.text(re011_child(step.node, "shell")) || job_shell] do
+      {script, line_of, shell}
+    end
   end
 
   # A mapping's value for `key`, read through an alias as Hypatia.Workflow
@@ -2026,13 +2044,14 @@ defmodule Hypatia.Rules.ResearchExtensions do
     end)
   end
 
-  # A line is reviewed when it, or the line above it, carries the directive.
-  defp re011_reviewed?(lines, line) do
+  # A line is reviewed for `rule` when it, or the line above it, carries the
+  # directive. Used by RE011 and RE012.
+  defp shell_line_reviewed?(lines, line, rule) do
     Hypatia.ScannerSuppression.inline_allowed?(
       Enum.at(lines, line - 1),
       line > 1 && Enum.at(lines, line - 2),
       "research_extensions",
-      "RE011"
+      rule
     )
   end
 
@@ -2178,6 +2197,367 @@ defmodule Hypatia.Rules.ResearchExtensions do
     Regex.match?(~r/(?:^|[^|&])\|$/, t) or String.ends_with?(t, "|&")
   end
 
+  # ─── RE012: a here-string fed by a command substitution ─────────────
+
+  @re012_fix "capture, then feed: `out=$(cmd) || <handle the failure>; consumer <<<\"$out\"`"
+
+  # A producer that cannot fail here: a lone `echo`, or a `printf` whose format
+  # is a quoted literal not starting with `-` and converting only `%s` (and
+  # `%%`), with literal arguments only: no `$` (an expansion can fail before
+  # the builtin runs), redirection, pipe, list or substitution.
+  @re012_benign ~r/\A[[:space:]]*(?:echo|printf[[:space:]]+(?:'(?!-)(?:[^'%]|%%|%s)*'|"(?!-)(?:[^"%$`\\]|\\.|%%|%s)*"))(?:[[:space:]]+[^|;&`$<>()]*)?[[:space:]]*\z/
+
+  # The shells a workflow step's script is read in: `<<<` means nothing to
+  # any other interpreter (pwsh, python3, node, ruby, cmd, ...).
+  @re012_shells ~w(bash sh dash zsh ksh)
+
+  # A simple command so far with no command name: reserved words that start
+  # a command, then assignments and redirections only (see hs_command_less?/1).
+  @re012_command_less ~r/\A[[:space:]]*(?:(?:if|then|else|elif|do|while|until|!|time|\{)[[:space:]]+)*(?:(?:[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^[:space:]'"])*|[0-9]*(?:<<<|<<-?|>>|<>|>&|<&|>\||[<>])[[:space:]]*(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^[:space:]'"<>;&|])+)(?:[[:space:]]+|\z))*\z/
+
+  @doc """
+  RE012: a here-string fed by a command substitution, `consumer <<<"$(cmd)"`,
+  in a shell source or in a workflow `run:` block.
+
+  Bash keeps only the status of the command the here-string feeds. The exit
+  status of `cmd` is discarded: `set -e` does not fire on it, `pipefail`
+  does not apply (there is no pipeline), and `shopt -s inherit_errexit` does
+  not change it. A failed `cmd` reads as empty input. `if grep -q BAD
+  <<<"$(scan)"` then reads a crashed scan as "nothing bad"; `while read …;
+  done <<<"$(list)"` runs zero times; `read -r v <<<"$(get)"` leaves `v`
+  empty with status 0. The fix is to capture first, in an assignment, whose
+  status is `cmd`'s: `out=$(cmd) || <handle>; consumer <<<"$out"`.
+  Provenance: CodeRabbit on hyperpolymath/hypatia#1208
+  (`scripts/check-readme-claims.sh`, `tests/rules-praxis-test.sh`); owner
+  decision of 2026-11-24, "a rule, every here-string". Reproduced on bash
+  5.2.21: `bash -ec 'read -r v <<<"$(exit 3)"; echo $?'` prints `0`.
+
+  ## What is read
+
+  The same sources as RE011: every shell source (`*.sh`, `.githooks/`, a
+  shell shebang), and the `run:` script of every step of every workflow,
+  read from the parsed workflow. A step is read when it has no `shell:`, a
+  blank one, or one whose interpreter is `bash`, `sh`, `dash`, `zsh` or `ksh`
+  (a path and `.exe` are ignored); any other interpreter (`pwsh`, `python3
+  {0}`, `node {0}`, `cmd`, ...) has no `<<<`. A workflow the reader refuses
+  is scanned as plain lines.
+
+  ## What is detected
+
+  A `<<<` outside quotes and comments whose word holds a command
+  substitution, `$(…)` or a backquote, anywhere in it: `<<<"$(cmd)"`,
+  `<<< $(cmd)`, `<<<"prefix $(cmd)"`, `` <<<"`cmd`" ``. An arithmetic
+  expansion `$((…))` runs no command, but a substitution inside it does and
+  is read (`<<<"$(( $(count) + 1 ))"`). A here-string inside a substitution
+  or a backquote body (`x=$(grep -c . <<<"$(cmd)")`) is read too. Every
+  here-string on a line, and every substitution in its word, is read; the
+  finding lists them all. A backslash escapes nothing inside single quotes.
+  Each line is read on its own, with full-line comments ignored.
+
+  Not reported: a here-string in a command with no command name (only
+  assignments and redirections, `x=1 <<<"$(cmd)"`, or `<<<"$(cmd)"` alone).
+  Such a command's status is that of its last command substitution, and bash
+  performs the redirections after the assignments, so the status is kept.
+  The end of a compound command (`done`, `fi`, `}`, `)`) counts as a command.
+
+  Not detected: the word held in a variable; process substitution (`done <
+  <(cmd)`), which loses the status in the same way; a pipe (`cmd | while
+  read`), which is RE011's territory under pipefail. A heredoc body, or a
+  string that spans lines, that spells the form is a false positive.
+
+  ## Severity
+
+  `:warn` (medium), whatever `set -e` or `pipefail` say, since neither
+  reaches the lost status. `:info` only when every substitution on the line
+  is a lone `echo`, or a `printf` whose format is a quoted literal that does
+  not start with `-` and converts only `%s` (and `%%`), each with literal
+  arguments only: no option, parameter expansion, redirection, pipe, list or
+  nested substitution. Neither fails then, so nothing is lost. Anything else
+  can fail (`printf '%d' x`, `printf '-Z'`, `echo "${v:?}"`, an unset `$v`
+  under `set -u`) and is `:warn`.
+
+  ## Flag-only
+
+  Action `:review`, every finding `advisory: true`, as RE011: the rule names
+  the fix and never applies it, and an advisory finding never counts toward
+  the CLI exit code. A reviewed line carries `hypatia: allow
+  research_extensions/RE012 -- <reason>` (or `hypatia:ignore RE012 --
+  <reason>`) on the line itself or on the line above.
+  """
+  def re012_here_string_substitution(repo_path),
+    do: re012_shell_findings(repo_path) ++ re012_workflow_findings(repo_path)
+
+  defp re012_shell_findings(repo_path) do
+    for path <- shell_files(repo_path),
+        rel = Path.relative_to(path, repo_path),
+        {:ok, content} <- [File.read(path)],
+        lines = String.split(content, "\n"),
+        {line, _offset, text, producers} <- here_string_substitution_lines(content),
+        not shell_line_reviewed?(lines, line, "RE012") do
+      re012_finding(rel, line, text, producers)
+    end
+  end
+
+  defp re012_workflow_findings(repo_path) do
+    for path <- Enum.sort(workflow_files(repo_path)),
+        rel = Path.relative_to(path, repo_path),
+        bytes = File.read!(path),
+        source = String.split(bytes, "\n"),
+        {line, text, producers} <- re012_workflow_hits(Workflow.parse(bytes, rel), bytes),
+        not shell_line_reviewed?(source, line, "RE012") do
+      re012_finding(rel, line, text, producers)
+    end
+  end
+
+  defp re012_workflow_hits({:ok, nil}, _bytes), do: []
+
+  defp re012_workflow_hits({:ok, %Workflow{} = workflow}, _bytes) do
+    for {script, line_of, shell} <- run_scripts(workflow),
+        re012_shell?(shell),
+        {_line, offset, text, producers} <- here_string_substitution_lines(script) do
+      {line_of.(offset), text, producers}
+    end
+  end
+
+  defp re012_workflow_hits({:error, _error}, bytes) do
+    for {line, _offset, text, producers} <- here_string_substitution_lines(bytes),
+        do: {line, text, producers}
+  end
+
+  # No `shell:` runs bash (or sh); an empty or blank one names no executable,
+  # and the script is still read. Otherwise the step is read only when its
+  # interpreter is one of @re012_shells (a path and `.exe` are ignored).
+  defp re012_shell?(nil), do: true
+
+  defp re012_shell?(shell) do
+    case String.split(shell, ~r/[[:space:]]+/, trim: true) do
+      [] ->
+        true
+
+      [first | _] ->
+        first
+        |> Path.basename()
+        |> String.replace_suffix(".exe", "")
+        |> then(&(&1 in @re012_shells))
+    end
+  end
+
+  # True when a substitution's command cannot fail on its own: see @re012_benign.
+  defp re012_benign?(producer), do: is_binary(producer) and Regex.match?(@re012_benign, producer)
+
+  defp re012_finding(rel, line, text, producers) do
+    benign? = Enum.all?(producers, &re012_benign?/1)
+    # The producer the finding names: the first that can fail, else the first.
+    producer = Enum.find(producers, hd(producers), &(not re012_benign?(&1)))
+
+    reason =
+      if benign? do
+        "#{rel}:#{line} feeds a here-string from a lone `echo`, or a `printf` whose " <>
+          "format converts only `%s`, which does not fail here, so no status is lost; " <>
+          "a plain expansion says the same. Fix: #{@re012_fix}"
+      else
+        "#{rel}:#{line} feeds a here-string from a command substitution: bash keeps only " <>
+          "the status of the command the here-string feeds, so the substituted command's " <>
+          "failure is discarded (set -e, pipefail and inherit_errexit alike) and reads as " <>
+          "empty input. Fix: #{@re012_fix}"
+      end
+
+    %{
+      rule: "RE012",
+      # Never part of an exit code or a gate: see "Flag-only" in the @doc.
+      advisory: true,
+      file: rel,
+      severity: if(benign?, do: :info, else: :warn),
+      reason: reason,
+      action: :review,
+      detail: %{
+        line: line,
+        text: String.trim(text),
+        producer: producer,
+        producers: producers,
+        strategy: :review,
+        fix: "Flag-only, never applied for you: #{@re012_fix}"
+      }
+    }
+  end
+
+  @doc """
+  The lines of a shell text that feed a here-string from a command
+  substitution, as `{line number, byte offset of the line, line, producers}`.
+  `producers` lists, in order, the text of every command substitution in the
+  word of every such here-string on the line: a substitution inside an
+  arithmetic expansion counts, and nil stands for one that does not close on
+  the line.
+  """
+  def here_string_substitution_lines(text) when is_binary(text) do
+    {hits, _offset} =
+      text
+      |> String.split("\n")
+      |> Enum.with_index(1)
+      |> Enum.reduce({[], 0}, fn {raw, no}, {hits, offset} ->
+        line = String.replace_suffix(raw, "\r", "")
+        next = offset + byte_size(raw) + 1
+
+        producers =
+          if Regex.match?(~r/^[[:space:]]*#/, line), do: [], else: hs_walk(line, :none, true, "")
+
+        case producers do
+          [] -> {hits, next}
+          _ -> {[{no, offset, line, producers} | hits], next}
+        end
+      end)
+
+    Enum.reverse(hits)
+  end
+
+  # Walk a line in a quote state (:none, :single, :double); `word_start?` is
+  # true at the start of the line or after blank space, where `#` opens a
+  # comment; `seg` is the text of the current simple command so far. Returns
+  # the producers of every here-string fed by a command substitution, in
+  # order; [] when there is none.
+  defp hs_walk(<<>>, _state, _ws, _seg), do: []
+
+  defp hs_walk(<<?', rest::binary>>, :single, _ws, seg),
+    do: hs_walk(rest, :none, false, seg <> "'")
+
+  defp hs_walk(<<c, rest::binary>>, :single, _ws, seg),
+    do: hs_walk(rest, :single, false, seg <> <<c>>)
+
+  defp hs_walk(<<?\\, c, rest::binary>>, state, _ws, seg),
+    do: hs_walk(rest, state, false, seg <> <<?\\, c>>)
+
+  defp hs_walk(<<?\\>>, _state, _ws, _seg), do: []
+
+  defp hs_walk(<<?", rest::binary>>, :double, _ws, seg),
+    do: hs_walk(rest, :none, false, seg <> "\"")
+
+  defp hs_walk(<<?", rest::binary>>, :none, _ws, seg),
+    do: hs_walk(rest, :double, false, seg <> "\"")
+
+  defp hs_walk(<<?', rest::binary>>, :none, _ws, seg),
+    do: hs_walk(rest, :single, false, seg <> "'")
+
+  defp hs_walk(<<?#, _::binary>>, :none, true, _seg), do: []
+
+  # The word's own producers, then the rest of the line from just after `<<<`,
+  # so a here-string inside one of the word's substitutions is read too. A
+  # command with no command name (only assignments and redirections) keeps
+  # the status of its last command substitution, and bash performs its
+  # redirections last, so its here-string loses nothing and is not reported.
+  defp hs_walk(<<"<<<", rest::binary>>, :none, _ws, seg) do
+    own = if hs_command_less?(seg), do: [], else: hs_word(String.trim_leading(rest), :none)
+    own ++ hs_walk(rest, :none, false, seg <> "<<<")
+  end
+
+  # A command substitution or a backquote body, in :none or :double: read its
+  # body as a fresh command, then go on after it in the state we were in.
+  defp hs_walk(<<"$(", rest::binary>>, state, _ws, seg),
+    do: hs_walk_body(hs_close(rest), rest, state, seg, "$(", ")")
+
+  defp hs_walk(<<?`, rest::binary>>, state, _ws, seg),
+    do: hs_walk_body(hs_backquote(rest), rest, state, seg, "`", "`")
+
+  # A command separator, or the start of a subshell, begins a new command.
+  defp hs_walk(<<c, rest::binary>>, :none, _ws, _seg) when c in [?;, ?&, ?|, ?(],
+    do: hs_walk(rest, :none, true, "")
+
+  defp hs_walk(<<c, rest::binary>>, state, _ws, seg),
+    do: hs_walk(rest, state, c in [?\s, ?\t], seg <> <<c>>)
+
+  defp hs_walk_body({inner, after_}, _rest, state, seg, open, close),
+    do:
+      hs_walk(inner, :none, true, "") ++
+        hs_walk(after_, state, false, seg <> open <> inner <> close)
+
+  defp hs_walk_body(:open, rest, _state, _seg, _open, _close), do: hs_walk(rest, :none, true, "")
+
+  # True when the command text so far holds no command name: only leading
+  # reserved words that start a command, assignments and redirections. The
+  # words that end a compound command (`done`, `fi`, `esac`, `}`, `)`) are
+  # a command name here: the here-string feeds that compound command.
+  defp hs_command_less?(seg), do: Regex.match?(@re012_command_less, seg)
+
+  # The producers of the word after `<<<`: each `$(…)` or backquote in it,
+  # including those inside an arithmetic expansion, whose own `$((…))` runs no
+  # command. A backslash escapes the next byte except inside single quotes.
+  defp hs_word(<<>>, _state), do: []
+  defp hs_word(<<?', rest::binary>>, :single), do: hs_word(rest, :none)
+  defp hs_word(<<_, rest::binary>>, :single), do: hs_word(rest, :single)
+  defp hs_word(<<?\\, _, rest::binary>>, state), do: hs_word(rest, state)
+
+  defp hs_word(<<"$((", rest::binary>>, state) do
+    case hs_close("(" <> rest) do
+      {inner, <<?), after_::binary>>} -> hs_subs(inner) ++ hs_word(after_, state)
+      {inner, after_} -> hs_subs(inner) ++ hs_word(after_, state)
+      :open -> hs_subs(rest)
+    end
+  end
+
+  defp hs_word(<<"$(", rest::binary>>, state), do: hs_word_sub(hs_close(rest), state)
+  defp hs_word(<<?`, rest::binary>>, state), do: hs_word_sub(hs_backquote(rest), state)
+  defp hs_word(<<?", rest::binary>>, :none), do: hs_word(rest, :double)
+  defp hs_word(<<?", rest::binary>>, :double), do: hs_word(rest, :none)
+  defp hs_word(<<?', rest::binary>>, :none), do: hs_word(rest, :single)
+
+  defp hs_word(<<c, _::binary>>, :none) when c in [?\s, ?\t, ?;, ?&, ?|, ?), ?<, ?>],
+    do: []
+
+  defp hs_word(<<_, rest::binary>>, state), do: hs_word(rest, state)
+
+  defp hs_word_sub({inner, after_}, state), do: [inner | hs_word(after_, state)]
+  defp hs_word_sub(:open, _state), do: [nil]
+
+  # Every command substitution in an arithmetic body; quotes are not read.
+  defp hs_subs(<<>>), do: []
+  defp hs_subs(<<"$((", rest::binary>>), do: hs_subs(rest)
+  defp hs_subs(<<"$(", rest::binary>>), do: hs_subs_next(hs_close(rest))
+  defp hs_subs(<<?`, rest::binary>>), do: hs_subs_next(hs_backquote(rest))
+  defp hs_subs(<<_, rest::binary>>), do: hs_subs(rest)
+
+  defp hs_subs_next({inner, after_}), do: [inner | hs_subs(after_)]
+  defp hs_subs_next(:open), do: [nil]
+
+  # The text after a backquote up to the next unescaped one, as {inner, after},
+  # or :open when the line ends first.
+  defp hs_backquote(text), do: hs_backquote(text, [])
+  defp hs_backquote(<<>>, _acc), do: :open
+
+  defp hs_backquote(<<?`, rest::binary>>, acc),
+    do: {acc |> Enum.reverse() |> IO.iodata_to_binary(), rest}
+
+  defp hs_backquote(<<?\\, n, rest::binary>>, acc), do: hs_backquote(rest, [n, ?\\ | acc])
+  defp hs_backquote(<<c, rest::binary>>, acc), do: hs_backquote(rest, [c | acc])
+
+  # The text after `$(` up to its matching `)`, as {inner, after}, or :open
+  # when the line ends first. Quotes inside are honoured.
+  defp hs_close(text), do: hs_close(text, 0, :none, [])
+
+  defp hs_close(<<>>, _depth, _state, _acc), do: :open
+
+  defp hs_close(<<?), rest::binary>>, 0, :none, acc),
+    do: {acc |> Enum.reverse() |> IO.iodata_to_binary(), rest}
+
+  defp hs_close(<<c, rest::binary>>, depth, state, acc) do
+    {depth, state} =
+      case {c, state} do
+        {?', :none} -> {depth, :single}
+        {?', :single} -> {depth, :none}
+        {?", :none} -> {depth, :double}
+        {?", :double} -> {depth, :none}
+        {?(, :none} -> {depth + 1, :none}
+        {?), :none} -> {depth - 1, :none}
+        _ -> {depth, state}
+      end
+
+    case {c, rest, state} do
+      {?\\, <<n, rest2::binary>>, s} when s != :single ->
+        hs_close(rest2, depth, state, [n, c | acc])
+
+      _ ->
+        hs_close(rest, depth, state, [c | acc])
+    end
+  end
+
   # ─── Scan facade ────────────────────────────────────────────────────
 
   @doc """
@@ -2204,7 +2584,8 @@ defmodule Hypatia.Rules.ResearchExtensions do
         re008_spoofable_bot_gate(repo_path) ++
         re009_fromjson_secret(repo_path) ++
         re010_workflow_run_artifact_no_provenance(repo_path) ++
-        re011_pipe_into_quiet_grep(repo_path)
+        re011_pipe_into_quiet_grep(repo_path) ++
+        re012_here_string_substitution(repo_path)
 
     %{
       findings: findings,

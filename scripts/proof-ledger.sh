@@ -100,10 +100,10 @@ check() {
       # The lane is the CI job whose receipt decides the status (`derive`):
       # a proof lane can only make a row proven, a test lane tested-only, and
       # a row with no lane is argued or open.
-      ( if IN(.lane; "idris2", "agda", "verdicts", "leanhole", "tlc", "exunit", "none") then empty
-        else "\(.id): lane \(.lane) is not idris2, agda, verdicts, leanhole, tlc, exunit or none" end ),
+      ( if IN(.lane; "idris2", "agda", "agda-neural", "verdicts", "leanhole", "tlc", "exunit", "none") then empty
+        else "\(.id): lane \(.lane) is not idris2, agda, agda-neural, verdicts, leanhole, tlc, exunit or none" end ),
       ( if (.lane == "none") != (.checker == "-") then "\(.id): a row has a checker exactly when it has a lane" else empty end ),
-      ( if IN(.lane; "idris2", "agda") and (IN(.status; "proven", "proven-with-postulates") | not)
+      ( if IN(.lane; "idris2", "agda", "agda-neural") and (IN(.status; "proven", "proven-with-postulates") | not)
         then "\(.id): lane \(.lane) is a proof lane; its row is proven or proven-with-postulates" else empty end ),
       ( if IN(.lane; "verdicts", "leanhole", "tlc", "exunit") and .status != "tested-only"
         then "\(.id): lane \(.lane) is a test lane; its row is tested-only" else empty end ),
@@ -355,7 +355,7 @@ derive() {
     | ( $led[] | select(.lane as $l | $L | index($l)) | . as $row
         | ([$R[] | select(.lane == $row.lane and .file == $row.file)] | last) as $r
         | (if $r == null or $r.result != "pass" then "open"
-           elif IN($row.lane; "idris2", "agda") then (if ($row.axioms | length) > 0 then "proven-with-postulates" else "proven" end)
+           elif IN($row.lane; "idris2", "agda", "agda-neural") then (if ($row.axioms | length) > 0 then "proven-with-postulates" else "proven" end)
            else "tested-only" end) as $d
         | ( if $d != $row.status then
               (if rank($row.status) > rank($d) then "OVERCLAIM" else "UNDERCLAIM" end)

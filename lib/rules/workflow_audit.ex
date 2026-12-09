@@ -664,32 +664,31 @@ defmodule Hypatia.Rules.WorkflowAudit do
       Regex.scan(~r/uses:\s*([^\s#]+)@([0-9a-f]{40})/m, content)
       |> Enum.flat_map(fn [_full, action, sha] ->
         # Check if we have a known-good SHA for any version of this action
-        matching =
-          Enum.find(Hypatia.Rules.SecurityErrors.sha_pins(), fn {ref, _} ->
-            String.starts_with?(ref, action <> "@")
-          end)
+        known_shas =
+          for {ref, known_sha} <- Hypatia.Rules.SecurityErrors.sha_pins(),
+              String.starts_with?(ref, action <> "@"),
+              do: known_sha
 
-        case matching do
-          {_ref, known_sha} when known_sha != sha ->
-            [
-              %{
-                type: :wrong_sha_pin,
-                file: filename,
-                action_ref: action,
-                current_sha: sha,
-                expected_sha: known_sha,
-                severity: :info,
-                fix: :update_pin,
-                reason:
-                  "Action `#{action}` in #{filename} is pinned to `#{sha}`, but the " <>
-                    "estate canon for it is `#{known_sha}`. A divergent pin is still a " <>
-                    "pin, so nothing fails — the repository is simply running a " <>
-                    "different revision from the rest of the fleet."
-              }
-            ]
-
-          _ ->
-            []
+        if known_shas != [] and sha not in known_shas do
+          [
+            %{
+              type: :wrong_sha_pin,
+              file: filename,
+              action_ref: action,
+              current_sha: sha,
+              expected_sha: hd(known_shas),
+              known_shas: Enum.sort(known_shas),
+              severity: :info,
+              fix: :update_pin,
+              reason:
+                "Action `#{action}` in #{filename} is pinned to `#{sha}`, but the " <>
+                  "revision is absent from the estate pin catalogue. A divergent pin is still a " <>
+                  "pin, so nothing fails — the repository is simply running a " <>
+                  "different revision from the rest of the fleet."
+            }
+          ]
+        else
+          []
         end
       end)
     end)
