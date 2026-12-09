@@ -271,12 +271,8 @@ defmodule Hypatia.ScorecardIngestor do
 
   def parse_scorecard_results(_, _), do: []
 
-  @doc """
-  Fetch the public OpenSSF aggregate for an independently named GitHub
-  repository at the supplied commit. A stale result or an unavailable service
-  supplies no evidence. Uses the public HTTPS endpoint without credentials.
-  """
-  def published_aggregate(repo, slug, commit) when is_binary(slug) and is_binary(commit) do
+  @doc "Bind external evidence to the clean repository root, configured origin and commit."
+  def assessed_revision?(repo, slug, commit) when is_binary(slug) and is_binary(commit) do
     with true <- Regex.match?(~r/\A[a-z0-9][a-z0-9-]*\/(?!\.{1,2}\z)[a-z0-9._-]+\z/i, slug),
          true <- Regex.match?(~r/\A[0-9a-f]{40}\z/, commit),
          {head, 0} <- System.cmd("git", ["rev-parse", "--verify", "HEAD"], cd: repo),
@@ -307,7 +303,26 @@ defmodule Hypatia.ScorecardIngestor do
                "--ignore-submodules=none"
              ],
              cd: repo
-           ),
+           ) do
+      true
+    else
+      _ -> false
+    end
+  rescue
+    ErlangError -> false
+  end
+
+  def assessed_revision?(_, _, _), do: false
+
+  @doc """
+  Fetch the public OpenSSF aggregate for an independently named GitHub
+  repository at the supplied commit. A stale result or an unavailable service
+  supplies no evidence. Uses the public HTTPS endpoint without credentials.
+  """
+  def published_aggregate(repo, slug, commit) when is_binary(slug) and is_binary(commit) do
+    slug = String.downcase(slug)
+
+    with true <- assessed_revision?(repo, slug, commit),
          {bytes, 0} <-
            System.cmd("curl", [
              "--disable",
