@@ -96,7 +96,17 @@ defmodule Hypatia.Rules.RsrConformance do
 
     results =
       Enum.map(criteria, fn %Criterion{} = c ->
-        verdict = evaluate(c, repo_path, caps, delegated, openssf)
+        verdict =
+          cond do
+            c.id == "4.1.2" and applicable?(c, caps) and options[:standards_secret_scan] == true ->
+              Hypatia.StandardsSecretScan.verify(repo_path, options[:source_commit])
+
+            c.id == "9.1.4" and applicable?(c, caps) and options[:standards_pages] == true ->
+              Hypatia.StandardsPages.verify(repo_path, options[:source_commit])
+
+            true ->
+              evaluate(c, repo_path, caps, delegated, openssf)
+          end
 
         %{
           id: c.id,
