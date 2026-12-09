@@ -78,14 +78,35 @@ defmodule Hypatia.Rules.RsrConformance do
   missing or sparse tree (absent files are findings, not crashes).
   """
   @spec score(map(), String.t()) :: {:ok, Scorecard.t()}
-  def score(%{criteria: criteria} = catalogue, repo_path) do
+  def score(catalogue, repo_path), do: score(catalogue, repo_path, [])
+
+  def score(%{criteria: criteria} = catalogue, repo_path, options) do
     caps = declared_capabilities(repo_path)
     weights = criterion_weights(catalogue)
     delegated = delegated_index(repo_path)
 
+    openssf =
+      case Keyword.fetch(options, :openssf_repository) do
+        {:ok, slug} ->
+          Hypatia.ScorecardIngestor.published_aggregate(repo_path, slug, options[:source_commit])
+
+        :error ->
+          :unverified
+      end
+
     results =
       Enum.map(criteria, fn %Criterion{} = c ->
-        verdict = evaluate(c, repo_path, caps, delegated)
+        verdict =
+          cond do
+            c.id == "4.1.2" and applicable?(c, caps) and options[:standards_secret_scan] == true ->
+              Hypatia.StandardsSecretScan.verify(repo_path, options[:source_commit])
+
+            c.id == "9.1.4" and applicable?(c, caps) and options[:standards_pages] == true ->
+              Hypatia.StandardsPages.verify(repo_path, options[:source_commit])
+
+            true ->
+              evaluate(c, repo_path, caps, delegated, openssf)
+          end
 
         %{
           id: c.id,
@@ -385,7 +406,18 @@ defmodule Hypatia.Rules.RsrConformance do
 
   # --- evaluation ------------------------------------------------------------
 
-  defp evaluate(%Criterion{} = c, repo, caps, delegated) do
+  defp evaluate(%Criterion{id: id} = c, _repo, caps, _delegated, {:ok, score})
+       when id in ["4.2.1", "4.2.2"] do
+    threshold = if id == "4.2.1", do: 7.0, else: 9.0
+
+    cond do
+      !applicable?(c, caps) -> :na
+      score >= threshold -> :pass
+      true -> :fail
+    end
+  end
+
+  defp evaluate(%Criterion{} = c, repo, caps, delegated, _openssf) do
     if applicable?(c, caps) do
       # Criteria whose detection is DELEGATED to a live scanner take priority
       # over the file-presence tranche (they are authoritative — e.g. the

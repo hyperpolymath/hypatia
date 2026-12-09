@@ -23,7 +23,12 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
       writes one, and leaves any already in the repo alone (its
       removal is the repo's own migration PR)
     * `--source-commit SHA` record the scored commit (40 lowercase hex) in the
-      scorecard; only with `--write`
+      written scorecard or bind an OpenSSF lookup to the actual checkout
+    * `--openssf-repository OWNER/REPO` fetch the public OpenSSF aggregate over
+      HTTPS for 4.2.1 and 4.2.2. Supply `--source-commit` as well. The remote,
+      clean checkout and published revision must match. The default is offline.
+    * `--standards-secret-scan`  verify the completed full-history GitHub Actions scan for the assessed standards revision.
+    * `--standards-pages` fetch and compare the published standards records for criterion 9.1.4. Requires `--source-commit`.
     * `--fail-under T` exit non-zero unless tier >= T (`bronze|silver|gold|rhodium`);
       the dogfood gate uses `--fail-under gold`. A *provisional* scorecard never
       satisfies `--fail-under` (no firm tier claim from partial coverage).
@@ -46,6 +51,9 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
           standards: :string,
           write: :boolean,
           source_commit: :string,
+          openssf_repository: :string,
+          standards_pages: :boolean,
+          standards_secret_scan: :boolean,
           fail_under: :string
         ]
       )
@@ -53,8 +61,27 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
     repo = List.first(args) || File.cwd!()
     ssot = resolve_ssot(opts)
 
+    if opts[:openssf_repository] && !opts[:source_commit],
+      do: Mix.raise("--openssf-repository requires --source-commit")
+
+    if opts[:standards_pages] && !opts[:source_commit],
+      do: Mix.raise("--standards-pages requires --source-commit")
+
+    if opts[:standards_secret_scan] && !opts[:source_commit],
+      do: Mix.raise("--standards-secret-scan requires --source-commit")
+
     with {:ok, catalogue} <- RsrCriteria.load(ssot),
-         {:ok, sc} <- RsrConformance.score(catalogue, repo) do
+         {:ok, sc} <-
+           RsrConformance.score(
+             catalogue,
+             repo,
+             Keyword.take(opts, [
+               :openssf_repository,
+               :source_commit,
+               :standards_pages,
+               :standards_secret_scan
+             ])
+           ) do
       report(sc)
       if opts[:write], do: write_scorecard(repo, sc, opts[:source_commit])
       enforce(sc, opts[:fail_under])
