@@ -60,7 +60,7 @@ receipts (`+scripts/proof-ledger.sh derive+`) and fails on an overclaim or
 a stale underclaim.
 Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice/PROOF-POLICY.adoc b8f60511e76c9015d86990317162dce653c92fe1+`.
 
-*Census:* 35 proven of 57; 0 proven-with-postulates, 13 tested-only, 2 argued, 7 open. Theory rows: 3 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 1, ungraded 2).
+*Census:* 36 proven of 58; 0 proven-with-postulates, 13 tested-only, 2 argued, 7 open. Theory rows: 4 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 2, ungraded 2).
 
 [cols="3,1,2,2,2",options="header"]
 |===
@@ -293,6 +293,12 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |Agda 2.8.0.2, builtins only, --safe --without-K --cubical-compatible
 |`+verification/proofs/agda/AlertTableCorrespondence.agda+`: `+categoriesAgree+`, `+severitiesAgree+`, `+autoFixableAgrees+`, `+fixPresenceAgrees+`, `+preventionAgreesToken+`, `+preventionAgreesPinned+`, `+preventionAgreesMissing+`, `+preventionAgreesHardCoded+`, `+preventionAgreesVulnerabilities+`, `+preventionAgreesSecurityPolicy+`, `+preventionBranchSource+`, `+preventionBranchTarget+`, `+preventionCodeReviewSource+`, `+preventionCodeReviewTarget+`
 |The finite table as transcribed; fix strings and Elixir runtime behaviour are outside the model. No Rocq or Lean leg yet
+
+|Bishop regular sequences of rationals form a setoid under 2/(n+1)-closeness; addition, negation, multiplication by a rational, absolute value and max are regular with explicit moduli and respect that equality; the order is a preorder, antisymmetric up to the equality, and the triangle inequality holds (milestone M0 of docs/proofs/HANDOVER-neural-convergence.adoc)
+|proven, PWG-3
+|Agda 2.8.0.2, agda-stdlib v2.3 (8326c7475af1fa456ca04a0203c168d5d7ff842b), --safe --without-K --cubical-compatible
+|`+verification/proofs/agda/NeuralConvergence/Reals.agda+`: `+equality-is-equivalence+`, `+order-is-preorder+`, `+order-antisymmetric+`, `+triangle-inequality+`, `+add-respects-equality+`, `+neg-respects-equality+`, `+abs-respects-equality+`, `+max-respects-equality+`, `+scale-respects-equality+`
+|The constructive reals of the model only; nothing about floats or lib/neural. Foundation for pagerank-convergence and esn-echo-state, which stay open. Import cone: UnitFraction.agda and QLemmas.agda beside it, and agda-stdlib v2.3. No Rocq or Lean leg yet
 
 |Hypatia.Rules.SecurityErrors at runtime follows the table the Agda model states
 |tested-only
