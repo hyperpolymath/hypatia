@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: MPL-2.0
+-- The neural-convergence proofs; see docs/proofs/HANDOVER-neural-convergence.adoc.
+name: neural-convergence
+depend: standard-library-2.3
+include: .

@@ -78,14 +78,35 @@ defmodule Hypatia.Rules.RsrConformance do
   missing or sparse tree (absent files are findings, not crashes).
   """
   @spec score(map(), String.t()) :: {:ok, Scorecard.t()}
-  def score(%{criteria: criteria} = catalogue, repo_path) do
+  def score(catalogue, repo_path), do: score(catalogue, repo_path, [])
+
+  def score(%{criteria: criteria} = catalogue, repo_path, options) do
     caps = declared_capabilities(repo_path)
     weights = criterion_weights(catalogue)
     delegated = delegated_index(repo_path)
 
+    openssf =
+      case Keyword.fetch(options, :openssf_repository) do
+        {:ok, slug} ->
+          Hypatia.ScorecardIngestor.published_aggregate(repo_path, slug, options[:source_commit])
+
+        :error ->
+          :unverified
+      end
+
     results =
       Enum.map(criteria, fn %Criterion{} = c ->
-        verdict = evaluate(c, repo_path, caps, delegated)
+        verdict =
+          cond do
+            c.id == "4.1.2" and applicable?(c, caps) and options[:standards_secret_scan] == true ->
+              Hypatia.StandardsSecretScan.verify(repo_path, options[:source_commit])
+
+            c.id == "9.1.4" and applicable?(c, caps) and options[:standards_pages] == true ->
+              Hypatia.StandardsPages.verify(repo_path, options[:source_commit])
+
+            true ->
+              evaluate(c, repo_path, caps, delegated, openssf)
+          end
 
         %{
           id: c.id,
@@ -385,7 +406,18 @@ defmodule Hypatia.Rules.RsrConformance do
 
   # --- evaluation ------------------------------------------------------------
 
-  defp evaluate(%Criterion{} = c, repo, caps, delegated) do
+  defp evaluate(%Criterion{id: id} = c, _repo, caps, _delegated, {:ok, score})
+       when id in ["4.2.1", "4.2.2"] do
+    threshold = if id == "4.2.1", do: 7.0, else: 9.0
+
+    cond do
+      !applicable?(c, caps) -> :na
+      score >= threshold -> :pass
+      true -> :fail
+    end
+  end
+
+  defp evaluate(%Criterion{} = c, repo, caps, delegated, _openssf) do
     if applicable?(c, caps) do
       # Criteria whose detection is DELEGATED to a live scanner take priority
       # over the file-presence tranche (they are authoritative — e.g. the
@@ -418,11 +450,22 @@ defmodule Hypatia.Rules.RsrConformance do
   #   * language bans  -> cicd_rules/banned_language_file, keyed by file ext,
   #     already carve-out-filtered by the scanner;
   #   * SHA pinning    -> workflow_audit/{unpinned_action,wrong_sha_pin}.
-  # A scan failure degrades to %{} (every delegated criterion then :skip's to
-  # the file-presence tranche / :unverified) — never a false pass, never a crash.
+  # An unavailable scan cannot establish a clean result.
   defp delegated_index(repo) do
-    findings = safe_scan(repo, [:cicd_rules, :workflow_audit])
+    if File.dir?(repo) do
+      repo
+      |> Hypatia.CLI.collect_findings([:cicd_rules, :workflow_audit])
+      |> index_findings()
+    else
+      :unavailable
+    end
+  rescue
+    _ -> :unavailable
+  catch
+    _, _ -> :unavailable
+  end
 
+  defp index_findings(findings) do
     banned_exts =
       for f <- findings,
           f.rule_module == "cicd_rules",
@@ -432,24 +475,25 @@ defmodule Hypatia.Rules.RsrConformance do
 
     unpinned? =
       Enum.any?(findings, fn f ->
-        f.rule_module == "workflow_audit" and f.type in ["unpinned_action", "wrong_sha_pin"]
+        f.rule_module == "workflow_audit" and
+          f.type in [
+            "unpinned_action",
+            "wrong_sha_pin",
+            "invalid_actions_lock",
+            "actions_lock_stale"
+          ]
       end)
 
-    %{banned_exts: banned_exts, unpinned: unpinned?, scanned: findings != [] or true}
-  end
-
-  defp safe_scan(repo, rules) do
-    Hypatia.CLI.collect_findings(repo, rules)
-  rescue
-    _ -> []
-  catch
-    _, _ -> []
+    %{banned_exts: banned_exts, unpinned: unpinned?}
   end
 
   # Verdict for a delegated criterion, or `:skip` if this criterion is not
   # delegated. A language ban PASSES iff the scanner emitted no
   # banned_language_file finding for that extension (no such file, or every
   # such file is inside an approved carve-out — both are compliant).
+  defp delegated_verdict(id, :unavailable) when id in ~w(4.1.3 5.1.1 5.1.2 5.1.3 5.1.5),
+    do: :unverified
+
   defp delegated_verdict("5.1.1", d), do: ban_verdict(d, [".py"])
   defp delegated_verdict("5.1.2", d), do: ban_verdict(d, [".ts", ".tsx"])
   defp delegated_verdict("5.1.3", d), do: ban_verdict(d, [".res", ".resi"])
@@ -468,7 +512,15 @@ defmodule Hypatia.Rules.RsrConformance do
   # to live scanner rules named in `detect`) raises automatable_coverage,
   # which is the published path from provisional to firm scorecards.
   defp detectors do
+    governance = [
+      "GOVERNANCE.adoc",
+      "docs/GOVERNANCE.adoc",
+      ".github/GOVERNANCE.md",
+      "0-canon/GOVERNANCE.adoc"
+    ]
+
     %{
+      "1.1.1" => &primary_forge/1,
       "1.1.2" => any_of(["Justfile", "justfile"]),
       "1.1.3" => absent("Makefile"),
       "1.1.4" => present(".editorconfig"),
@@ -480,16 +532,12 @@ defmodule Hypatia.Rules.RsrConformance do
       "2.1.4" => any_of(["CODE_OF_CONDUCT.md", ".github/CODE_OF_CONDUCT.md"]),
       "2.1.5" => any_of(["CONTRIBUTING.md", ".github/CONTRIBUTING.md"]),
       "2.1.6" => any_of(["CHANGELOG.adoc", "CHANGELOG.md"]),
-      "2.1.7" => any_of(["MAINTAINERS.adoc", "docs/MAINTAINERS.adoc"]),
-      "2.1.8" => any_of(["GOVERNANCE.adoc", "docs/GOVERNANCE.adoc", ".github/GOVERNANCE.md"]),
+      "2.1.7" =>
+        any_of(["MAINTAINERS.adoc", "docs/MAINTAINERS.adoc", "3-practice/MAINTAINERS.adoc"]),
+      "2.1.8" => any_of(governance),
       "2.1.9" => any_of(["FUNDING.yml", ".github/FUNDING.yml"]),
       "2.1.10" => all_graded([".gitignore", ".gitattributes"]),
-      "2.2.1" =>
-        all_graded([
-          ".well-known/security.txt",
-          ".well-known/ai.txt",
-          ".well-known/humans.txt"
-        ]),
+      "2.2.1" => &wellknown_core/1,
       "2.3.1" => any_of(["0-AI-MANIFEST.a2ml", "0-AI-MANIFEST.deed"]),
       "3.1.1" => descriptile_carrier(),
       "3.1.2" => descriptile("STATE", "status"),
@@ -516,13 +564,71 @@ defmodule Hypatia.Rules.RsrConformance do
       "5.1.6" => no_file_named("package-lock.json"),
       "7.1.2" => present("LICENSES"),
       "8.1.4" => &guix_not_stub/1,
-      "10.1.1" => any_of(["GOVERNANCE.adoc", "docs/GOVERNANCE.adoc", ".github/GOVERNANCE.md"]),
+      "10.1.1" => any_of(governance),
       "10.1.3" => any_of(["AFFIRMATION.adoc", "docs/AFFIRMATION.adoc"]),
       "11.1.1" => any_of(["AUDIT.adoc", "docs/AUDIT.adoc"])
     }
   end
 
   defp present(rel), do: fn repo -> if exists?(repo, rel), do: :pass, else: :fail end
+
+  # A local checkout of a mirror is insufficient evidence. Require agreement
+  # between the unique primary-forge declaration, its coordinates and origin.
+  defp primary_forge(repo) do
+    with {:ok, path} <- Hypatia.Deed.repo_deed_path(repo),
+         {:ok, text} <- File.read(path),
+         {:ok, {"repo-deed", items}} <- Hypatia.Deed.parse(text),
+         [identity] <- for({:clause, "identity", v} <- items, do: v),
+         [{:symbol, forge}] <- for({:field, "primary-forge", v} <- identity, do: v) do
+      if forge == "github", do: github_origin(repo, items), else: :fail
+    else
+      _ -> :unverified
+    end
+  end
+
+  defp github_origin(repo, items) do
+    with [forges] <- for({:clause, "forges", v} <- items, do: v),
+         [{:string, slug}] <- for({:field, "github", v} <- forges, do: v),
+         true <- Regex.match?(~r/\A[\w.-]+\/[\w.-]+\z/, slug),
+         true <- File.exists?(Path.join(repo, ".git")),
+         {url, 0} <-
+           System.cmd(
+             "git",
+             ["config", "--local", "--no-includes", "--get-all", "remote.origin.url"],
+             cd: repo,
+             stderr_to_stdout: true
+           ) do
+      remote = url |> String.trim() |> String.trim_trailing(".git") |> String.downcase()
+      id = String.downcase(slug)
+
+      if remote in [
+           "https://github.com/#{id}",
+           "git@github.com:#{id}",
+           "ssh://git@github.com/#{id}"
+         ], do: :pass, else: :unverified
+    else
+      _ -> :unverified
+    end
+  rescue
+    ErlangError -> :unverified
+  end
+
+  # Each publishing root must stand on its own. Two incomplete sites cannot
+  # combine their files to earn full credit.
+  defp wellknown_core(repo) do
+    count =
+      for root <- [".well-known", "www/.well-known"] do
+        Enum.count(~w(security.txt ai.txt humans.txt), fn name ->
+          File.regular?(Path.join([repo, root, name]))
+        end)
+      end
+
+    case Enum.max(count) do
+      3 -> :pass
+      0 -> :fail
+      _ -> :partial
+    end
+  end
 
   # Presence of a path INSIDE the repo's machine tree. The directory is named
   # `machine-readable/` canonically and `.machine_readable/` in the legacy
@@ -629,7 +735,12 @@ defmodule Hypatia.Rules.RsrConformance do
   # the (anchor …) clause at the top level of the chora deed (standards A7
   # ruling S1; grammar clauses/anchor.abnf). There is no ANCHOR.deed file.
   defp anchor_present do
-    legacy = any_of_mr(["descriptiles/ANCHOR.a2ml", "descriptiles/anchors/ANCHOR.a2ml"])
+    legacy =
+      any_of_mr([
+        "descriptiles/ANCHOR.a2ml",
+        "descriptiles/anchors/ANCHOR.a2ml",
+        "anchors/ANCHOR.a2ml"
+      ])
 
     fn repo ->
       if deed_clause?(repo, "anchor"), do: :pass, else: legacy.(repo)

@@ -345,7 +345,7 @@ jobs:
           agda_bin="$(find "$install_root" -type f -name agda | head -1)"
           [ -n "$agda_bin" ]
           chmod +x "$agda_bin"
-          echo "$(dirname "$agda_bin")" >> "$GITHUB_PATH"
+          dirname "$agda_bin" >> "$GITHUB_PATH"
           "$agda_bin" --version
 
       - name: Check AlertTableCorrespondence.agda (strict profile)
@@ -393,6 +393,135 @@ jobs:
               echo "- Checker: \`$(agda --version | head -1)\`"
             fi
             echo "- Source SHA-256: \`$(sha256sum verification/proofs/agda/AlertTableCorrespondence.agda | cut -d' ' -f1)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Neural-convergence proofs (docs/proofs/HANDOVER-neural-convergence.adoc).
+  # These are the only Agda files that use agda-stdlib, so they run in their
+  # own ledger lane (agda-neural) with the library pinned by tag, commit and
+  # a SHA-256 manifest of its sources. A missing or failing checker, a moved
+  # tag or changed library sources fail the job; nothing is skipped. The
+  # summary records what a PWG-3 receipt needs (PROOF-POLICY section 8.2):
+  # checker, library pin, flags, import cone and source digests.
+  agda-neural:
+    name: agda-neural strict-profile check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    env:
+      AGDA_VERSION: 2.8.0.2
+      STDLIB_TAG: v2.3
+      STDLIB_COMMIT: 8326c7475af1fa456ca04a0203c168d5d7ff842b
+      # SHA-256 over the sha256sum lines of every src/**/*.agda (sorted by
+      # path, C locale) followed by that of standard-library.agda-lib.
+      STDLIB_MANIFEST_SHA256: 708122c83138910255c36adbcdfcd6d94a402980325f5fddacb30d22dd3be37e
+      AGDA_FLAGS: --safe --without-K --cubical-compatible
+      PROOF_RECEIPTS: /tmp/proof-receipts.jsonl
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Agda (official pinned release)
+        run: |
+          set -euo pipefail
+          asset="Agda-v${AGDA_VERSION}-linux.tar.xz"
+          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "/tmp/${asset}" \
+            "https://github.com/agda/agda/releases/download/v${AGDA_VERSION}/${asset}"
+          install_root="$HOME/.local/opt/agda-${AGDA_VERSION}"
+          rm -rf "$install_root"
+          mkdir -p "$install_root"
+          tar -xJf "/tmp/${asset}" -C "$install_root"
+          agda_bin="$(find "$install_root" -type f -name agda | head -1)"
+          [ -n "$agda_bin" ]
+          chmod +x "$agda_bin"
+          dirname "$agda_bin" >> "$GITHUB_PATH"
+          "$agda_bin" --version
+
+      - name: Fetch agda-stdlib (pinned tag, commit and source manifest)
+        run: |
+          set -euo pipefail
+          dir="$HOME/agda-stdlib"
+          git clone --quiet --depth 1 --branch "$STDLIB_TAG" https://github.com/agda/agda-stdlib.git "$dir"
+          got="$(git -C "$dir" rev-parse HEAD)"
+          if [ "$got" != "$STDLIB_COMMIT" ]; then
+            echo "::error::agda-stdlib tag $STDLIB_TAG is $got; the pin is $STDLIB_COMMIT"
+            exit 1
+          fi
+          manifest="$(cd "$dir" && { find src -type f -name '*.agda' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; sha256sum standard-library.agda-lib; } | sha256sum | cut -d' ' -f1)"
+          if [ "$manifest" != "$STDLIB_MANIFEST_SHA256" ]; then
+            echo "::error::agda-stdlib source manifest is $manifest; the pin is $STDLIB_MANIFEST_SHA256"
+            exit 1
+          fi
+          mkdir -p "$HOME/.agda"
+          echo "$dir/standard-library.agda-lib" > "$HOME/.agda/libraries"
+          echo "AGDA_DIR=$HOME/.agda" >> "$GITHUB_ENV"
+
+      # Only the library's interface files are cached, keyed on the checker
+      # and the library commit; this repository's modules are always checked
+      # from source. Agda rechecks any interface whose source hash differs.
+      - name: Cache agda-stdlib interfaces
+        id: stdlib-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/agda-stdlib/_build
+          key: agda-stdlib-${{ env.STDLIB_COMMIT }}-agda-${{ env.AGDA_VERSION }}
+
+      - name: Check NeuralConvergence (strict profile)
+        working-directory: verification/proofs/agda/NeuralConvergence
+        run: |
+          set -euo pipefail
+          agda --version
+          rm -rf _build
+          rows="$(jq -r 'select(.lane == "agda-neural") | .file' "$GITHUB_WORKSPACE/verification/proof-ledger.jsonl")"
+          status=0
+          for f in *.agda; do
+            sha256sum "$f"
+            path="verification/proofs/agda/NeuralConvergence/$f"
+            # shellcheck disable=SC2086 # AGDA_FLAGS is a fixed word list
+            if agda $AGDA_FLAGS "$f"; then result=pass; else result=fail; status=1; fi
+            # Receipts for the files a ledger row names; Reals.agda's import
+            # cone holds the others, and each is still checked on its own.
+            if grep -qxF -- "$path" <<<"$rows"; then
+              bash "$GITHUB_WORKSPACE/scripts/proof-ledger.sh" receipt agda-neural "$result" "$path" -- \
+                checker="Agda $AGDA_VERSION" stdlib="$STDLIB_TAG@$STDLIB_COMMIT" flags="$AGDA_FLAGS"
+            fi
+          done
+          exit "$status"
+
+      - name: Import cone of Reals.agda
+        working-directory: verification/proofs/agda/NeuralConvergence
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          agda $AGDA_FLAGS --dependency-graph=/tmp/cone.dot Reals.agda > /dev/null
+          grep -o 'label="[^"]*"' /tmp/cone.dot | sed 's/^label="//; s/"$//' | LC_ALL=C sort -u > /tmp/cone.txt
+          cat /tmp/cone.txt
+
+      - name: Ledger statuses agree with this run (agda-neural)
+        if: always()
+        run: bash scripts/proof-ledger.sh derive agda-neural "$PROOF_RECEIPTS"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Agda neural-convergence proofs (lane agda-neural)"
+            echo ""
+            echo "- Invocation: \`agda $AGDA_FLAGS FILE.agda\`, each file in \`verification/proofs/agda/NeuralConvergence/\`"
+            if command -v agda >/dev/null 2>&1; then
+              echo "- Checker: \`$(agda --version | head -1)\`"
+            fi
+            echo "- agda-stdlib: \`$STDLIB_TAG\` at \`$STDLIB_COMMIT\`, source manifest SHA-256 \`$STDLIB_MANIFEST_SHA256\`"
+            echo "- Library interface cache hit: \`${{ steps.stdlib-cache.outputs.cache-hit || 'false' }}\`"
+            if [ -s /tmp/cone.txt ]; then
+              echo "- Import cone of \`Reals.agda\`: $(wc -l < /tmp/cone.txt) modules, of which local: $(for f in verification/proofs/agda/NeuralConvergence/*.agda; do basename "$f" .agda; done | grep -xF -f - /tmp/cone.txt | tr "\n" " ")"
+            fi
+            echo "- Source SHA-256:"
+            for f in verification/proofs/agda/NeuralConvergence/*.agda; do
+              echo "  - \`$f\`: \`$(sha256sum "$f" | cut -d' ' -f1)\`"
+            done
           } >> "$GITHUB_STEP_SUMMARY"
 
   tlc:

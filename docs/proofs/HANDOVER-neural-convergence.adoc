@@ -55,6 +55,12 @@ Bishop regular sequences: `+x : ℕ → ℚ+` with
 `+∣ x n - y n ∣ ≤ 2/(n+1)+` for all `+n+` (a setoid, not `+_≡_+`). Order,
 `+_+_+`, multiplication by a rational, `+∣_∣+`, `+max+`, the triangle
 inequality. Everything the theorems use carries an explicit modulus.
++
+Status (2026-12-07): checked, ledger row `+constructive-reals+` (lane
+`+agda-neural+`, `+PWG-3+`). Supporting modules: `+UnitFraction.agda+`
+(1/(n+1), halving and the Archimedean lemma) and `+QLemmas.agda+` (distance on
+the rationals). Multiplication by `+q+` reads its argument at index
+`+hⁱ B n+`, with `+B+` the absolute value of the numerator of `+q+`.
 
 M1 — completeness (`+Complete.agda+`)::
 A sequence of reals that is Cauchy with an explicit modulus has a limit

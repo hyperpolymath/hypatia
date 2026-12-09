@@ -165,6 +165,9 @@ expect "a proof-lane row that is not proven is refused" 1 env PROOF_LEDGER="$wor
 mutate lane-orphan '.lane = "none"' safety-triangle
 expect "a row with a checker but no lane is refused" 1 env PROOF_LEDGER="$work/lane-orphan.jsonl" bash "$script" check
 
+mutate neural-tested '.status = "tested-only" | .bounds = "one run"' constructive-reals
+expect "agda-neural is a proof lane: its row is not tested-only" 1 env PROOF_LEDGER="$work/neural-tested.jsonl" bash "$script" check
+
 # derive: statuses come from receipts. A synthetic all-pass run is built
 # from the ledger itself (TLC with the bounds the ledger states), then each
 # defect is planted in either the receipts or the ledger.
@@ -173,7 +176,7 @@ jq -cS 'select(.lane != "none") | {lane, file, result: "pass"}
         + (if .lane == "tlc" then {distinct_states: (.bounds | capture("(?<n>[0-9]+) distinct states").n),
                                    depth: (.bounds | capture("depth (?<d>[0-9]+)").d)} else {} end)' \
   verification/proof-ledger.jsonl | sort -u > "$all_pass"
-lanes=idris2,verdicts,leanhole,agda,tlc,exunit
+lanes=idris2,verdicts,leanhole,agda,agda-neural,tlc,exunit
 expect "derive: every row agrees with an all-pass run" 0 bash "$script" derive "$lanes" "$all_pass"
 
 jq -cS 'if .file == "verification/proofs/idris2/SafetyTriangle.idr" then .result = "fail" else . end' "$all_pass" > "$work/r-fail.jsonl"
