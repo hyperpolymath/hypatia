@@ -29,7 +29,8 @@ workflows:
         - 'haskell-actions/hlint-setup@fe9cd1cd1af94a23900c06738e73f6ddb092966a'
         - 'haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d'
         - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
-        - 'taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960'
+        - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
+        - 'taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814'
     '.github/workflows/cicd-squabbler.yml': []
     '.github/workflows/clusterfuzzlite.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -101,6 +102,7 @@ workflows:
         - 'docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1'
         - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
         - 'softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60'
+        - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/roadmap-sync.yml':
         - 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
         - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
@@ -110,6 +112,7 @@ workflows:
     '.github/workflows/rust.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
+        - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
     '.github/workflows/scorecard.yml':
         - 'metadatastician/standards@75d38f80b6cb41e9785cf6f0c6ecf60846db7519'
     '.github/workflows/secret-scanner.yml':
@@ -136,7 +139,8 @@ workflows:
         - 'docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069'
         - 'dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc'
         - 'erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124'
-        - 'taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960'
+        - 'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0'
+        - 'taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814'
     '.github/workflows/verify-proofs.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -395,16 +399,16 @@ dependencies:
         commit: 'sha1-a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
         owner_id: 88700172
         repo_id: 422287306
-    'taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960':
-        ref: 'v2.90.13'
-        commit: 'sha1-b581dad4aab2de49d9f6c9a8dfadeeef765c8960'
-        owner_id: 43724913
-        repo_id: 442947557
     'trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71':
         ref: 'v3.100.1'
         commit: 'sha1-4ef51f69ca6347aaa76a5e64a87eac9c0c909f71'
         owner_id: 79229934
         repo_id: 77726177
+    'swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0':
+        ref: 'v2.9.3'
+        commit: 'sha1-d1527c8f67ef9af357290475d4af4b0fab8f12e0'
+        owner_id: 580492
+        repo_id: 298565987
     'taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814':
         ref: 'v2.90.14'
         commit: 'sha1-b5eb9569a29786d1a546d194cfecdb4cb75a3814'
