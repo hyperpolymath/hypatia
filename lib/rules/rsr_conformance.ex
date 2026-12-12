@@ -28,7 +28,7 @@ defmodule Hypatia.Rules.RsrConformance do
        live scanner run once per score (`delegated_index/1` →
        `Hypatia.CLI.collect_findings/2`): the language bans (carve-out-aware,
        via `cicd_rules/banned_language_file`) and SHA-pinning (via
-       `workflow_audit/{unpinned_action,wrong_sha_pin}`). Mapping is keyed on
+       `workflow_audit/{unpinned_action,invalid_actions_lock,actions_lock_stale}`). Mapping is keyed on
        *observed* `(module,type)` finding keys, which deliberately do NOT match
        the SSOT's aspirational `detect` strings.
     2. **File-presence/parse tranche** — a built-in table for community-health
@@ -449,7 +449,7 @@ defmodule Hypatia.Rules.RsrConformance do
   # aspirational `detect` strings — drive the mapping (the two disagree):
   #   * language bans  -> cicd_rules/banned_language_file, keyed by file ext,
   #     already carve-out-filtered by the scanner;
-  #   * SHA pinning    -> workflow_audit/{unpinned_action,wrong_sha_pin}.
+  #   * SHA pinning    -> workflow_audit/{unpinned_action,invalid_actions_lock,actions_lock_stale}.
   # An unavailable scan cannot establish a clean result.
   defp delegated_index(repo) do
     if File.dir?(repo) do
@@ -478,7 +478,6 @@ defmodule Hypatia.Rules.RsrConformance do
         f.rule_module == "workflow_audit" and
           f.type in [
             "unpinned_action",
-            "wrong_sha_pin",
             "invalid_actions_lock",
             "actions_lock_stale"
           ]

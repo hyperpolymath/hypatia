@@ -767,6 +767,24 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert verdicts["4.1.3"] == :fail
     end
 
+    test "a pinned action outside the estate catalogue satisfies 4.1.3", %{tmp_dir: tmp} do
+      mk!(tmp, ".github/workflows/w.yml", """
+      name: pinned
+      jobs:
+        audit:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5
+      """)
+
+      findings = Hypatia.CLI.collect_findings(tmp, [:workflow_audit])
+      assert Enum.any?(findings, &(&1.type == "wrong_sha_pin" and &1.severity == "info"))
+
+      {:ok, catalogue} = RsrCriteria.load(@ssot)
+      {:ok, sc} = RsrConformance.score(catalogue, tmp)
+      assert Enum.find(sc.results, &(&1.id == "4.1.3")).verdict == :pass
+    end
+
     test "a clean tree passes the delegated language bans", %{tmp_dir: tmp} do
       mk!(tmp, "README.adoc")
       {:ok, catalogue} = RsrCriteria.load(@ssot)
