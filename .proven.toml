@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MPL-2.0
+# Manifest for the proven umbrella gate (schema proven/manifest/v1).
+# Adopted 2026-12-13 against metadatastician/standards TESTING-TAXONOMY.adoc.
+# Hypatia already has broader CI than most estate repos (39 workflows); this
+# manifest declares sweep 1 honestly and records the taxonomy census in
+# docs/PROVEN-TAXONOMY-CENSUS.adoc. Planned = no honest gate yet.
+schema = "proven/manifest/v1"
+
+[categories.unit.elixir]
+command = "mix test"
+
+[categories.smoke.elixir]
+na = "smoke coverage is via dogfood-gate and ci.yml jobs; no separate umbrella smoke suite declared yet"
+
+[categories.build.elixir]
+command = "mix compile --warnings-as-errors"
+
+[categories.fuzz.elixir]
+command = "mix test test/fuzz/kyaml_fuzz_test.exs"
+
+[categories.p2p.elixir]
+na = "cross-repo seams are exercised by standards-integration and estate-rescan workflows, not an umbrella p2p pair"
+
+[languages.ignore.rust]
+reason = "Rust CLI tests run in rust.yml; umbrella declaration follows once crate layout is mapped"
+[languages.ignore.zig]
+reason = "Zig tests run in zig.yml; umbrella zig runner does not yet cover this layout"
+[languages.ignore.idris2]
+reason = "Idris2 ABI proofs checked by verify-proofs.yml; umbrella 0.1 provisions no Idris2"
+
+[taxonomy]
+unit = "enforced"
+p2p = "enforced"
+build = "enforced"
+smoke = "enforced"
+proof-regression = "enforced"
+e2e = { planned = "2027-01-31" }
+reflexive = { planned = "2027-01-31" }
+regression = "enforced"
+drift = { planned = "2027-02-28" }
+contract = { planned = "2027-02-28" }
+lifecycle = { planned = "2027-02-28" }
+property = "enforced"
+mutation = { planned = "2027-03-31" }
+fuzz = "enforced"
+compatibility = { planned = "2027-03-31" }
+type-safe = { planned = "2027-03-31" }
+execution-runtime = { na = "batch scanner/gate tooling; no interpreter/VM runtime surface" }
+chaos = { planned = "2027-03-31" }
