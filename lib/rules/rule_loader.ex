@@ -35,6 +35,13 @@ defmodule Hypatia.Rules.RuleLoader do
   YAML-flavoured `key: value` and `- ` list items), distinct from the record
   dialect used by descriptile/criteria files. This parser is deliberately narrow
   to that block shape rather than a general YAML engine.
+
+  A2ML is fully retired for repository carriers (13/12/2026). This loader
+  remains only because `metadatastician/standards` still publishes its
+  SSOT in the A2ML dialect (`hypatia-rules/*.a2ml`,
+  `0-canon/rsr/rsr-criteria-v2.a2ml`); renaming the extension here would
+  load nothing. Switch to the deed SSOT when standards publishes it;
+  create no new `.a2ml`.
   """
 
   defmodule RuleDef do
