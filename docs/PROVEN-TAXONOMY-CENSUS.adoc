@@ -5,7 +5,7 @@
 Assessed 2026-12-13 against standards TESTING-TAXONOMY.adoc v1.0.0,
 proven-tests-and-benches and proven-cicd-and-workflows. Hypatia's coverage is
 already better than valence-shell's and comparable to echidna's in breadth
-(39 workflows, large Elixir test tree, benches, ClusterFuzzLite, dogfood,
+(39 workflows, large Elixir test tree, benches, dogfood,
 standards-integration, estate rescan), but it had no `.proven.toml`, no proven
 umbrella caller, no proven-lock gate (despite `.github/workflows/actions.lock`
 existing) and no proven-coverage-collect. This PR adds the manifest + census;
@@ -30,6 +30,12 @@ workflow callers are a maintainer step (workflow-file permission).
 * Aspects weak/missing: accessibility (ADJUST) and privacy evidence not
   declared; observability partial (ci-health sweep, no doctor receipt).
 
-Enforced today (evidence on main): unit, build, proof-regression
-(verify-proofs), regression, property (partial), fuzz (ClusterFuzzLite),
-contract (deed conformance), e2e pipeline tests.
+Enforced today: unit, build, proof-regression (verify-proofs), regression,
+property (partial), contract (deed conformance), e2e pipeline tests, and fuzz
+via `test/fuzz/kyaml_fuzz_test.exs` — a deterministic, bounded (2,000
+iterations by default, capped at 20,000) mutation-fuzz regression gate over
+the KYAML reader and workflow model, run by the normal Elixir test suite.
+The Rust ClusterFuzzLite workflow is dormant (no `fuzz/Cargo.toml` or
+`.clusterfuzzlite/build.sh` harness, so its jobs skip) and is explicitly
+*not* claimed as fuzz evidence; language-native Elixir fuzzing is the right
+stack for Hypatia's main parser surface, with no duplicate fuzz stack.
