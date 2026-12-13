@@ -237,8 +237,8 @@ defmodule Mix.Tasks.Hypatia.TriageIssues do
 
       :honest_completion_namespaced in classes and matches_namespaced_state?(text) ->
         {:close, :honest_completion_namespaced,
-         "PR #314: STATE.a2ml in a namespaced subdir (e.g. .machine_readable/6a2/) " <>
-           "now satisfies the check."}
+         "PR #314: state in a namespaced subdir satisfied the check then; " <>
+           "A2ML is now fully retired, so the carrier is STATE.deed / the (status) clause."}
 
       true ->
         :keep
@@ -277,7 +277,8 @@ defmodule Mix.Tasks.Hypatia.TriageIssues do
   defp matches_namespaced_state?(text) do
     String.contains?(text, "no_state_file") and
       (String.contains?(text, ".machine_readable") or
-         String.contains?(text, "no STATE.a2ml"))
+         String.contains?(text, "no STATE.a2ml") or
+         String.contains?(text, "no STATE.deed"))
   end
 
   # ─── Output ────────────────────────────────────────────────────────────
