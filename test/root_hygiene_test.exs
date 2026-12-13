@@ -190,7 +190,7 @@ defmodule Hypatia.Rules.RootHygieneTest do
           "LICENSE.txt",
           "SECURITY.md",
           ".editorconfig",
-          "0-AI-MANIFEST.a2ml"
+          "0-AI-MANIFEST.deed"
         ])
 
       assert findings == []
@@ -282,11 +282,19 @@ defmodule Hypatia.Rules.RootHygieneTest do
       assert findings == []
     end
 
-    test "still accepts the legacy 0-AI-MANIFEST.a2ml" do
+    test "the retired 0-AI-MANIFEST.a2ml no longer satisfies the manifest" do
       findings =
         RootHygiene.scan_required_missing(["LICENSE", ".editorconfig", "0-AI-MANIFEST.a2ml"])
 
-      assert findings == []
+      assert [%{file: "repo_chora.deed", type: :missing}] = findings
+    end
+
+    test "the retired .a2ml manifests are banned root files" do
+      findings = RootHygiene.scan_banned(["0-AI-MANIFEST.a2ml", "AI.a2ml"])
+      assert Enum.map(findings, & &1.file) == ["0-AI-MANIFEST.a2ml", "AI.a2ml"]
+      assert Enum.all?(findings, &(&1.action == :delete))
+      refute "0-AI-MANIFEST.a2ml" in RootHygiene.allowed_root_files()
+      assert "0-AI-MANIFEST.deed" in RootHygiene.allowed_root_files()
     end
 
     test "a non-deed `*_chora.*` file is not the manifest" do

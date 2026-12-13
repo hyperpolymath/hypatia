@@ -100,9 +100,14 @@ defmodule Hypatia.Rules.RsrConformanceTest do
     end
 
     test "declared capabilities activate gated criteria", %{tmp_dir: tmp} do
-      mk!(tmp, ".machine_readable/rsr-profile.a2ml", """
-      [rsr-profile]
-      capabilities = ["container", "rust"]
+      mk!(tmp, "x_chora.deed", """
+      ;; SPDX-License-Identifier: MPL-2.0
+      (repo-deed
+        :schema-version "1.0.0"
+        :canonical-name "x"
+        :repo-uuid #u8"chora-registry:github.com/o/x"
+        :beholding-chora #uuid"00000000-0000-8000-8000-0000000000b1"
+        (rsr-profile :version "1.0.0" :capabilities ("container" "rust")))
       """)
 
       {:ok, sc} = RsrConformance.score(synthetic_catalogue(), tmp)
@@ -142,7 +147,7 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert verdicts["1.2.3"] == :unverified
     end
 
-    test "the deed clause wins over a legacy .a2ml beside it", %{tmp_dir: tmp} do
+    test "the deed clause is read and a legacy .a2ml beside it is ignored", %{tmp_dir: tmp} do
       mk!(tmp, ".machine_readable/rsr-profile.a2ml", """
       [rsr-profile]
       capabilities = ["container"]
@@ -217,14 +222,19 @@ defmodule Hypatia.Rules.RsrConformanceTest do
     end
 
     test "the canon's governance districts, anchor and publishing roots count", %{tmp_dir: tmp} do
-      mk!(
-        tmp,
-        ".machine_readable/rsr-profile.a2ml",
-        "[rsr-profile]\ncapabilities = [\"governance-tier\"]"
-      )
+      mk!(tmp, "x_chora.deed", """
+      ;; SPDX-License-Identifier: MPL-2.0
+      (repo-deed
+        :schema-version "1.0.0"
+        :canonical-name "x"
+        :repo-uuid #u8"chora-registry:github.com/o/x"
+        :beholding-chora #uuid"00000000-0000-8000-8000-0000000000b1"
+        (rsr-profile :version "1.0.0" :capabilities ("governance-tier"))
+        (anchor :schema "hyperpolymath.anchor/2" :authority "upstream-canonical"))
+      """)
 
       for path <-
-            ~w(3-practice/MAINTAINERS.adoc 0-canon/GOVERNANCE.adoc .machine_readable/anchors/ANCHOR.a2ml
+            ~w(3-practice/MAINTAINERS.adoc 0-canon/GOVERNANCE.adoc
                      www/.well-known/security.txt www/.well-known/humans.txt .well-known/ai.txt) do
         mk!(tmp, path)
       end
@@ -275,7 +285,7 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       tmp_dir: tmp
     } do
       for f <-
-            ~w(README.adoc SECURITY.md CODE_OF_CONDUCT.md CONTRIBUTING.md CHANGELOG.md MAINTAINERS.adoc GOVERNANCE.adoc LICENSE Justfile .editorconfig .tool-versions .pre-commit-config.yaml .gitignore .gitattributes 0-AI-MANIFEST.a2ml FUNDING.yml) do
+            ~w(README.adoc SECURITY.md CODE_OF_CONDUCT.md CONTRIBUTING.md CHANGELOG.md MAINTAINERS.adoc GOVERNANCE.adoc LICENSE Justfile .editorconfig .tool-versions .pre-commit-config.yaml .gitignore .gitattributes 0-AI-MANIFEST.deed FUNDING.yml) do
         mk!(tmp, f)
       end
 
@@ -284,10 +294,10 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       mk!(tmp, ".github/workflows/governance.yml")
       mk!(tmp, ".github/workflows/hypatia-scan.yml")
 
-      for d <- ~w(STATE META ECOSYSTEM AGENTIC NEUROSYM PLAYBOOK ANCHOR CLADE) do
-        mk!(tmp, ".machine_readable/descriptiles/#{d}.a2ml", """
-        [metadata]
-        version = "0.1.0"
+      for d <- ~w(STATE META ECOSYSTEM AGENTIC NEUROSYM PLAYBOOK CLADE) do
+        mk!(tmp, ".machine_readable/descriptiles/#{d}.deed", """
+        ;; SPDX-License-Identifier: MPL-2.0
+        (descriptile-deed :schema-version "1.0.0")
         """)
       end
 
@@ -298,9 +308,9 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert verdicts["2.1.1"] == :pass
       assert verdicts["3.1.1"] == :pass
       assert verdicts["3.1.2"] == :pass
-      # all descriptiles parse as record dialect
+      # all descriptile deeds parse
       assert verdicts["3.2.1"] == :pass
-      # no rsr-profile.a2ml in this tree -> that universal criterion fails
+      # no (rsr-profile …) clause in this tree -> that universal criterion fails
       assert verdicts["3.2.2"] == :fail
 
       assert sc.score > 50.0
@@ -354,18 +364,17 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       end
     end
 
-    # With no deed clause, the legacy .a2ml counts only if the reader gets a
-    # capabilities list from it. This case used to pass 3.2.2 on the file's
-    # presence while the scorecard reported no profile (RsrProfile.idr: the
-    # former `residualDivergence`; now `emptyA2mlFails`).
-    test "3.2.2 agrees with profile_present on an rsr-profile.a2ml with no list", %{
+    # A2ML is fully retired: with no deed clause, an rsr-profile.a2ml
+    # declares nothing however well-formed, so 3.2.2 fails and the
+    # scorecard reports no profile (RsrProfile.idr: `noDeedFails`).
+    test "3.2.2 fails on an rsr-profile.a2ml, with or without a list", %{
       tmp_dir: tmp
     } do
       {:ok, catalogue} = RsrCriteria.load(@ssot)
       path = ".machine_readable/rsr-profile.a2ml"
 
       for {text, want} <- [
-            {"[rsr-profile]\ncapabilities = [\"bash\"]\n", {:pass, true}},
+            {"[rsr-profile]\ncapabilities = [\"bash\"]\n", {:fail, false}},
             {"[rsr-profile]\nversion = \"1.0.0\"\n", {:fail, false}},
             {"[unrelated]\ncapabilities = [\"bash\"]\n", {:fail, false}},
             {"this is not a record [[[\n", {:fail, false}}
@@ -377,12 +386,12 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       end
     end
 
-    test "a malformed descriptile fails 3.2.1 (parse gate, not just presence)", %{
+    test "a malformed descriptile deed fails 3.2.1 (parse gate, not just presence)", %{
       tmp_dir: tmp
     } do
-      mk!(tmp, ".machine_readable/descriptiles/STATE.a2ml", """
-      [metadata]
-      version = unquoted-bare-scalar
+      mk!(tmp, ".machine_readable/descriptiles/STATE.deed", """
+      ;; SPDX-License-Identifier: MPL-2.0
+      (descriptile-deed :schema-version "1.0.0"
       """)
 
       {:ok, catalogue} = RsrCriteria.load(@ssot)
@@ -391,29 +400,39 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert verdicts["3.2.1"] == :fail
     end
 
-    test "3.2.1 ignores a markup-dialect manifest — only record files are validated", %{
+    test "3.2.1 passes on a descriptile deed and ignores retired .a2ml beside it", %{
       tmp_dir: tmp
     } do
-      # A well-formed record-dialect descriptile ...
-      mk!(tmp, ".machine_readable/descriptiles/STATE.a2ml", """
-      [metadata]
-      version = "0.1.0"
+      mk!(tmp, ".machine_readable/descriptiles/STATE.deed", """
+      ;; SPDX-License-Identifier: MPL-2.0
+      (descriptile-deed :schema-version "1.0.0")
       """)
 
-      # ... alongside a MARKUP-dialect manifest (opens with @directive + prose),
-      # which the record-dialect reader cannot parse. It must NOT fail 3.2.1 —
-      # it is a different A2ML surface, not malformed record dialect.
-      mk!(tmp, ".machine_readable/descriptiles/0-AI-MANIFEST.a2ml", """
-      # 0-AI-MANIFEST.a2ml
-      @manifest(version="2.0.0"):
-      This manifest declares the AI-assistant context for the repo.
-      @end
+      # A retired .a2ml is not a carrier: it is neither validated here
+      # (SD004 flags it for conversion) nor able to satisfy 3.2.1 alone.
+      mk!(tmp, ".machine_readable/descriptiles/META.a2ml", """
+      [metadata]
+      version = unquoted-bare-scalar
       """)
 
       {:ok, catalogue} = RsrCriteria.load(@ssot)
       {:ok, sc} = RsrConformance.score(catalogue, tmp)
       verdicts = Map.new(sc.results, &{&1.id, &1.verdict})
       assert verdicts["3.2.1"] == :pass
+    end
+
+    test "3.2.1 fails when the only descriptiles are retired .a2ml", %{tmp_dir: tmp} do
+      mk!(tmp, ".machine_readable/descriptiles/STATE.a2ml", """
+      [metadata]
+      version = "0.1.0"
+      """)
+
+      {:ok, catalogue} = RsrCriteria.load(@ssot)
+      {:ok, sc} = RsrConformance.score(catalogue, tmp)
+      verdicts = Map.new(sc.results, &{&1.id, &1.verdict})
+      assert verdicts["3.2.1"] == :fail
+      assert verdicts["3.1.1"] == :fail
+      assert verdicts["3.1.2"] == :fail
     end
   end
 
@@ -452,12 +471,24 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert agentic_verdicts(tmp) == %{"3.1.5" => :pass, "3.1.6" => :pass, "3.1.7" => :pass}
     end
 
-    test "the legacy .a2ml still satisfies them without a deed", %{tmp_dir: tmp} do
+    test "descriptile deeds satisfy them without a chora deed", %{tmp_dir: tmp} do
+      for d <- ~w(AGENTIC NEUROSYM PLAYBOOK) do
+        mk!(
+          tmp,
+          ".machine_readable/descriptiles/#{d}.deed",
+          ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\")\n"
+        )
+      end
+
+      assert agentic_verdicts(tmp) == %{"3.1.5" => :pass, "3.1.6" => :pass, "3.1.7" => :pass}
+    end
+
+    test "the retired .a2ml no longer satisfies them", %{tmp_dir: tmp} do
       for d <- ~w(AGENTIC NEUROSYM PLAYBOOK) do
         mk!(tmp, ".machine_readable/descriptiles/#{d}.a2ml", "[metadata]\nversion = \"0.1.0\"\n")
       end
 
-      assert agentic_verdicts(tmp) == %{"3.1.5" => :pass, "3.1.6" => :pass, "3.1.7" => :pass}
+      assert agentic_verdicts(tmp) == %{"3.1.5" => :fail, "3.1.6" => :fail, "3.1.7" => :fail}
     end
 
     test "a deed without the clauses, or with them nested, does not", %{tmp_dir: tmp} do
@@ -531,15 +562,19 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert deed_era_verdicts(tmp)["3.2.1"] == :fail
     end
 
-    test "with neither a record-dialect .a2ml nor a deed, 3.2.1 fails", %{tmp_dir: tmp} do
+    test "with no deed carrier at all, 3.2.1 fails", %{tmp_dir: tmp} do
       assert deed_era_verdicts(tmp)["3.2.1"] == :fail
     end
 
     # The deed is read first: a broken chora deed fails 3.2.1 even when every
-    # record-dialect .a2ml left parses, and a valid deed does not excuse a
-    # malformed .a2ml.
+    # descriptile deed parses, and a valid deed does not excuse a malformed
+    # descriptile deed.
     test "3.2.1 needs every carrier to parse, the deed first", %{tmp_dir: tmp} do
-      mk!(tmp, ".machine_readable/descriptiles/STATE.a2ml", "[metadata]\nversion = \"0.1.0\"\n")
+      mk!(
+        tmp,
+        ".machine_readable/descriptiles/STATE.deed",
+        ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\")\n"
+      )
       mk!(tmp, "x_chora.deed", @deed_head <> "  (meta) ; )\n")
       assert deed_era_verdicts(tmp)["3.2.1"] == :fail
 
@@ -547,8 +582,8 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert deed_era_verdicts(tmp)["3.2.1"] == :pass
 
       File.write!(
-        Path.join(tmp, ".machine_readable/descriptiles/STATE.a2ml"),
-        "[metadata]\nversion = unquoted-bare-scalar\n"
+        Path.join(tmp, ".machine_readable/descriptiles/STATE.deed"),
+        ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\"\n"
       )
 
       assert deed_era_verdicts(tmp)["3.2.1"] == :fail
@@ -560,9 +595,9 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       sc.results |> Enum.find(&(&1.id == "3.1.1")) |> Map.fetch!(:verdict)
     end
 
-    # 3.1.1 names the descriptiles/ directory. A repo whose descriptiles moved
-    # into its chora deed has the substrate there (deed first); the directory
-    # still counts.
+    # 3.1.1: the substrate is a top-level descriptile clause in the chora
+    # deed, or a descriptile deed in the descriptiles/ directory. A
+    # directory holding only retired .a2ml is not the substrate.
     test "3.1.1: a chora deed with a top-level descriptile clause is the substrate", %{
       tmp_dir: tmp
     } do
@@ -572,7 +607,7 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       end
     end
 
-    test "3.1.1: a deed with none, or only nested, fails; the directory alone passes", %{
+    test "3.1.1: a deed with none, or only nested, fails; a descriptile deed passes", %{
       tmp_dir: tmp
     } do
       mk!(tmp, "x_chora.deed", @deed_head <> "  (identity :owner \"o\"))\n")
@@ -585,6 +620,14 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert substrate_verdict(tmp) == :fail
 
       File.mkdir_p!(Path.join(tmp, ".machine_readable/descriptiles"))
+      assert substrate_verdict(tmp) == :fail
+
+      mk!(
+        tmp,
+        ".machine_readable/descriptiles/STATE.deed",
+        ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\")\n"
+      )
+
       assert substrate_verdict(tmp) == :pass
     end
 
@@ -595,30 +638,57 @@ defmodule Hypatia.Rules.RsrConformanceTest do
     # 3.1.9 is gated on governance-tier, so each case declares it; without a
     # profile the criterion is :na and every assertion would pass vacuously.
     defp clade_verdict(tmp) do
-      mk!(tmp, ".machine_readable/rsr-profile.a2ml", """
-      [rsr-profile]
-      capabilities = ["governance-tier"]
-      """)
-
       {:ok, catalogue} = RsrCriteria.load(@ssot)
       {:ok, sc} = RsrConformance.score(catalogue, tmp)
       sc.results |> Enum.find(&(&1.id == "3.1.9")) |> Map.fetch!(:verdict)
     end
 
-    test "a top-level (clade) clause satisfies 3.1.9 with no CLADE.a2ml", %{tmp_dir: tmp} do
-      mk!(tmp, "x_chora.deed", @deed_head <> "  (clade :primary rm :secondary (gv)))\n")
+    test "a top-level (clade) clause satisfies 3.1.9 with no CLADE.deed", %{tmp_dir: tmp} do
+      mk!(
+        tmp,
+        "x_chora.deed",
+        @deed_head <>
+          "  (rsr-profile :capabilities (\"governance-tier\")) (clade :primary rm :secondary (gv)))\n"
+      )
+
       assert clade_verdict(tmp) == :pass
     end
 
-    test "the legacy descriptiles/CLADE.a2ml still satisfies 3.1.9", %{tmp_dir: tmp} do
+    test "a descriptiles/CLADE.deed satisfies 3.1.9; the retired CLADE.a2ml does not", %{
+      tmp_dir: tmp
+    } do
+      mk!(
+        tmp,
+        "x_chora.deed",
+        @deed_head <> "  (rsr-profile :capabilities (\"governance-tier\")))\n"
+      )
+
       mk!(tmp, ".machine_readable/descriptiles/CLADE.a2ml", "[clade]\nprimary = \"rm\"\n")
+      assert clade_verdict(tmp) == :fail
+
+      mk!(
+        tmp,
+        ".machine_readable/descriptiles/CLADE.deed",
+        ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\")\n"
+      )
+
       assert clade_verdict(tmp) == :pass
     end
 
     test "in-repo clade organisation is not the estate clade", %{tmp_dir: tmp} do
-      # a nested (clade) clause and a CLADE.a2ml inside a content subtree
-      mk!(tmp, "x_chora.deed", @deed_head <> "  (notes (clade :primary rm)))\n")
-      mk!(tmp, "cartridges/sample/.machine_readable/descriptiles/CLADE.a2ml", "[clade]\n")
+      # a nested (clade) clause and a CLADE.deed inside a content subtree
+      mk!(
+        tmp,
+        "x_chora.deed",
+        @deed_head <>
+          "  (rsr-profile :capabilities (\"governance-tier\")) (notes (clade :primary rm)))\n"
+      )
+
+      mk!(
+        tmp,
+        "cartridges/sample/.machine_readable/descriptiles/CLADE.deed",
+        ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\")\n"
+      )
       assert clade_verdict(tmp) == :fail
     end
   end

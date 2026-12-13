@@ -3,53 +3,42 @@
 --
 -- Hypatia ABI — RSR capability-profile resolution (engineering property)
 --
--- A repository declares its RSR capability profile in one of two carriers:
--- a top-level `(rsr-profile …)` clause of its chora deed, or the legacy
--- `<machine tree>/rsr-profile.a2ml`.  This module is a model of how
--- lib/rules/rsr_conformance.ex resolves the two, and of the two places that
--- read the result: the scorecard's `profile_present` field and the detector
--- for criterion 3.2.2 (profile present).
+-- A repository declares its RSR capability profile in one carrier: a
+-- top-level `(rsr-profile …)` clause of its chora deed.  A2ML is fully
+-- retired (13/12/2026), so the legacy `<machine tree>/rsr-profile.a2ml`
+-- is not a carrier and is not read.  This module is a model of how
+-- lib/rules/rsr_conformance.ex resolves the clause, and of the two
+-- places that read the result: the scorecard's `profile_present` field
+-- and the detector for criterion 3.2.2 (profile present).
 --
--- Mirrored Elixir (Hypatia.Rules.RsrConformance, on main after bffd76a):
+-- Mirrored Elixir (Hypatia.Rules.RsrConformance):
 --   `declared_capabilities/1`      ~ `declaredCapabilities`
 --   `deed_profile_capabilities/1`  ~ `resolve` (with `profileBodies`,
 --                                    `readBodies`)
 --   `clause_capabilities/1`        ~ `readClause` (with `capLists`,
 --                                    `keepCaps`)
---   `a2ml_capabilities/1`          ~ `a2mlCapabilities`
 --   `profile_present/0` (3.2.2)    ~ `criterion322` (= `verdictOf` of
 --                                    `declaredCapabilities`)
---   `deed_clause?/2`               ~ not used by 3.2.2 since bffd76a; before
---                                    it, 3.2.2 passed on any clause, which is
---                                    the defect `deedDecidedAgrees` excludes
 --   `Scorecard.profile_present`    ~ `scorecardProfilePresent`
 --                                    (`caps != :none`)
 --
--- What the model abstracts: a deed that is missing, unreadable or does not
--- parse as a `repo-deed` is `Nothing` (all give `:absent`); a parsed deed
--- is its list of top-level items, so a clause nested inside another one is an
--- `OtherClause` and is never read; a field key is only "capabilities or
--- not"; an a2ml carrier is missing, present but declaring no list (does not
--- parse, has no `[rsr-profile]`/`[profile]` section, or has no
--- `capabilities` list), or present with its string list.
+-- What the model abstracts: a deed that is missing, unreadable or does
+-- not parse as a `repo-deed` is `Nothing` (all give `:absent`); a parsed
+-- deed is its list of top-level items, so a clause nested inside another
+-- one is an `OtherClause` and is never read; a field key is only
+-- "capabilities or not".
 --
 -- What is proved here (Idris2, %default total, no proof-bypass primitives):
---   * deed precedence: exactly one well-formed clause decides, whatever the
---     a2ml says (`deedPrecedence`, `a2mlIgnoredUnlessAbsent`);
+--   * deed-only: exactly one well-formed clause decides (`deedDecides`);
+--     with no clause, or no deed, nothing is declared (`noClauseDeclares
+--     Nothing`, `noDeedDeclaresNothing`, `noDeedFails`);
 --   * fail-closed: two or more clauses, or one clause without a
---     capabilities list, declare nothing and fail 3.2.2, whatever the a2ml
---     says (`duplicateDeclaresNothing`, `listlessDeclaresNothing`,
+--     capabilities list, declare nothing and fail 3.2.2
+--     (`duplicateDeclaresNothing`, `listlessDeclaresNothing`,
 --     `duplicateFailsCriterion`, `listlessFailsCriterion`);
---   * fallback: with no clause the result is the a2ml reading
---     (`fallbackNoDeed`, `fallbackNoClause`, `fallbackCriterionNoClause`);
 --   * consistency: 3.2.2 passes iff the scorecard says `profile_present`,
 --     for every source (`profilePresentAgrees`).  It holds by construction:
---     3.2.2 is the verdict of the same capability reader.  The bffd76a fix
---     is the deed-decided instance (`deedDecidedAgrees`).  The case that
---     diverged before the 3.2.2 fix (no deed clause; an rsr-profile.a2ml
---     that exists but yields no capabilities list, which passed 3.2.2 on its
---     presence while the scorecard reported no profile) now fails
---     (`emptyA2mlFails`).
+--     3.2.2 is the verdict of the same capability reader.
 --
 -- What is NOT proved here: that the Elixir behaves as this model.  The
 -- Elixir is not extracted from this module; the correspondence is by review
@@ -62,7 +51,7 @@ module Hypatia.ABI.RsrProfile
 %unbound_implicits off
 
 ------------------------------------------------------------------------
--- Section 1: The two carriers
+-- Section 1: The carrier
 ------------------------------------------------------------------------
 
 ||| A capability name.  The deed reader keeps strings and symbols alike by
@@ -93,17 +82,12 @@ data BodyItem = BodyField Key Value | BodyClause
 public export
 data TopItem = ProfileClause (List BodyItem) | OtherClause | OtherTopField
 
-||| The legacy `rsr-profile.a2ml`, as the two Elixir readers of it see it.
-public export
-data A2mlState = A2mlMissing | A2mlDeclaresNothing | A2mlDeclares (List Capability)
-
 ||| What a repository offers: its deed (`Nothing` when there is no
-||| parseable repo deed) and its legacy a2ml.
+||| parseable repo deed).  There is no second carrier.
 public export
 record ProfileSource where
   constructor MkProfileSource
   deed : Maybe (List TopItem)
-  a2ml : A2mlState
 
 ------------------------------------------------------------------------
 -- Section 2: Reading the deed (`deed_profile_capabilities/1`)
@@ -168,24 +152,18 @@ resolve (Just items) = readBodies (profileBodies items)
 public export
 data Caps = CapsNone | CapsList (List Capability)
 
-||| `a2ml_capabilities/1`.
+||| The `case` of `declared_capabilities/1`: absent and declares-nothing
+||| both give `:none`; there is no fallback carrier.
 public export
-a2mlCapabilities : A2mlState -> Caps
-a2mlCapabilities A2mlMissing = CapsNone
-a2mlCapabilities A2mlDeclaresNothing = CapsNone
-a2mlCapabilities (A2mlDeclares cs) = CapsList cs
-
-||| The `case` of `declared_capabilities/1`.
-public export
-fromResolution : Resolution -> A2mlState -> Caps
-fromResolution Absent a = a2mlCapabilities a
-fromResolution (Declared cs) _ = CapsList cs
-fromResolution DeclaresNothing _ = CapsNone
+fromResolution : Resolution -> Caps
+fromResolution Absent = CapsNone
+fromResolution (Declared cs) = CapsList cs
+fromResolution DeclaresNothing = CapsNone
 
 ||| `declared_capabilities/1`.
 public export
 declaredCapabilities : ProfileSource -> Caps
-declaredCapabilities src = fromResolution (resolve (deed src)) (a2ml src)
+declaredCapabilities src = fromResolution (resolve (deed src))
 
 ||| The scorecard field: `profile_present: caps != :none`.
 public export
@@ -220,19 +198,19 @@ criterion322 src = verdictOf (declaredCapabilities src)
 ------------------------------------------------------------------------
 
 public export
-fromDeclared : (a : A2mlState) -> (r : Resolution) -> {cs : List Capability}
-            -> r = Declared cs -> fromResolution r a = CapsList cs
-fromDeclared _ _ Refl = Refl
+fromDeclared : (r : Resolution) -> {cs : List Capability}
+            -> r = Declared cs -> fromResolution r = CapsList cs
+fromDeclared _ Refl = Refl
 
 public export
-fromNothing : (a : A2mlState) -> (r : Resolution)
-           -> r = DeclaresNothing -> fromResolution r a = CapsNone
-fromNothing _ _ Refl = Refl
+fromNothing : (r : Resolution)
+           -> r = DeclaresNothing -> fromResolution r = CapsNone
+fromNothing _ Refl = Refl
 
 public export
-fromAbsent : (a : A2mlState) -> (r : Resolution)
-          -> r = Absent -> fromResolution r a = a2mlCapabilities a
-fromAbsent _ _ Refl = Refl
+fromAbsent : (r : Resolution)
+          -> r = Absent -> fromResolution r = CapsNone
+fromAbsent _ Refl = Refl
 
 ||| One clause: the reading is that clause's.
 public export
@@ -276,103 +254,89 @@ listlessClause : (body : List BodyItem) -> capLists body = []
 listlessClause body prf = firstNil (capLists body) prf
 
 ------------------------------------------------------------------------
--- Section 5: Deed precedence
+-- Section 5: The deed decides
 ------------------------------------------------------------------------
 
 ||| Exactly one top-level clause with a capabilities list: the deed's list
-||| is the profile, for every a2ml state.
+||| is the profile.
 public export
-deedPrecedence : (items : List TopItem) -> (a : A2mlState)
-              -> (body : List BodyItem) -> profileBodies items = [body]
-              -> (vs : List Atom) -> (more : List (List Atom))
-              -> capLists body = vs :: more
-              -> declaredCapabilities (MkProfileSource (Just items) a)
-                 = CapsList (keepCaps vs)
-deedPrecedence items a body one vs more listed =
-  fromDeclared a (readBodies (profileBodies items))
+deedDecides : (items : List TopItem)
+           -> (body : List BodyItem) -> profileBodies items = [body]
+           -> (vs : List Atom) -> (more : List (List Atom))
+           -> capLists body = vs :: more
+           -> declaredCapabilities (MkProfileSource (Just items))
+              = CapsList (keepCaps vs)
+deedDecides items body one vs more listed =
+  fromDeclared (readBodies (profileBodies items))
     (trans (oneClause (profileBodies items) body one)
            (listedClause body vs more listed))
-
-||| Whenever the deed decides (anything but `Absent`), the a2ml is not read.
-public export
-a2mlIgnoredUnlessAbsent : (r : Resolution) -> Not (r = Absent)
-                       -> (a, b : A2mlState)
-                       -> fromResolution r a = fromResolution r b
-a2mlIgnoredUnlessAbsent Absent notAbsent _ _ = void (notAbsent Refl)
-a2mlIgnoredUnlessAbsent (Declared _) _ _ _ = Refl
-a2mlIgnoredUnlessAbsent DeclaresNothing _ _ _ = Refl
 
 ------------------------------------------------------------------------
 -- Section 6: Fail-closed
 ------------------------------------------------------------------------
 
-||| Two or more top-level clauses declare nothing, for every a2ml state.
+||| Two or more top-level clauses declare nothing.
 public export
-duplicateDeclaresNothing : (items : List TopItem) -> (a : A2mlState)
+duplicateDeclaresNothing : (items : List TopItem)
                         -> {b1, b2 : List BodyItem} -> {rest : List (List BodyItem)}
                         -> profileBodies items = b1 :: b2 :: rest
-                        -> declaredCapabilities (MkProfileSource (Just items) a) = CapsNone
-duplicateDeclaresNothing items a dup =
-  fromNothing a (readBodies (profileBodies items))
+                        -> declaredCapabilities (MkProfileSource (Just items)) = CapsNone
+duplicateDeclaresNothing items dup =
+  fromNothing (readBodies (profileBodies items))
     (twoClauses (profileBodies items) dup)
 
-||| One clause without a capabilities list declares nothing, for every a2ml
-||| state.
+||| One clause without a capabilities list declares nothing.
 public export
-listlessDeclaresNothing : (items : List TopItem) -> (a : A2mlState)
+listlessDeclaresNothing : (items : List TopItem)
                        -> (body : List BodyItem) -> profileBodies items = [body]
                        -> capLists body = []
-                       -> declaredCapabilities (MkProfileSource (Just items) a) = CapsNone
-listlessDeclaresNothing items a body one listless =
-  fromNothing a (readBodies (profileBodies items))
+                       -> declaredCapabilities (MkProfileSource (Just items)) = CapsNone
+listlessDeclaresNothing items body one listless =
+  fromNothing (readBodies (profileBodies items))
     (trans (oneClause (profileBodies items) body one)
            (listlessClause body listless))
 
-||| Two or more top-level clauses fail 3.2.2, for every a2ml state.
+||| Two or more top-level clauses fail 3.2.2.
 public export
-duplicateFailsCriterion : (items : List TopItem) -> (a : A2mlState)
+duplicateFailsCriterion : (items : List TopItem)
                        -> {b1, b2 : List BodyItem} -> {rest : List (List BodyItem)}
                        -> profileBodies items = b1 :: b2 :: rest
-                       -> criterion322 (MkProfileSource (Just items) a) = Fail
-duplicateFailsCriterion items a dup = cong verdictOf (duplicateDeclaresNothing items a dup)
+                       -> criterion322 (MkProfileSource (Just items)) = Fail
+duplicateFailsCriterion items dup = cong verdictOf (duplicateDeclaresNothing items dup)
 
-||| One clause without a capabilities list fails 3.2.2, for every a2ml
-||| state.
+||| One clause without a capabilities list fails 3.2.2.
 public export
-listlessFailsCriterion : (items : List TopItem) -> (a : A2mlState)
+listlessFailsCriterion : (items : List TopItem)
                       -> (body : List BodyItem) -> profileBodies items = [body]
                       -> capLists body = []
-                      -> criterion322 (MkProfileSource (Just items) a) = Fail
-listlessFailsCriterion items a body one listless =
-  cong verdictOf (listlessDeclaresNothing items a body one listless)
+                      -> criterion322 (MkProfileSource (Just items)) = Fail
+listlessFailsCriterion items body one listless =
+  cong verdictOf (listlessDeclaresNothing items body one listless)
 
 ------------------------------------------------------------------------
--- Section 7: Fallback to the a2ml
+-- Section 7: No clause, no profile (no fallback carrier)
 ------------------------------------------------------------------------
 
-||| No parseable deed: the profile is the a2ml reading.
+||| No parseable deed: nothing is declared.
 public export
-fallbackNoDeed : (a : A2mlState)
-              -> declaredCapabilities (MkProfileSource Nothing a) = a2mlCapabilities a
-fallbackNoDeed _ = Refl
+noDeedDeclaresNothing : declaredCapabilities (MkProfileSource Nothing) = CapsNone
+noDeedDeclaresNothing = Refl
 
-||| A deed without a top-level clause: the profile is the a2ml reading.
+||| A deed without a top-level clause declares nothing.
 public export
-fallbackNoClause : (items : List TopItem) -> (a : A2mlState)
-                -> profileBodies items = []
-                -> declaredCapabilities (MkProfileSource (Just items) a) = a2mlCapabilities a
-fallbackNoClause items a none =
-  fromAbsent a (readBodies (profileBodies items)) (noClause (profileBodies items) none)
+noClauseDeclaresNothing : (items : List TopItem)
+                       -> profileBodies items = []
+                       -> declaredCapabilities (MkProfileSource (Just items)) = CapsNone
+noClauseDeclaresNothing items none =
+  fromAbsent (readBodies (profileBodies items)) (noClause (profileBodies items) none)
 
-||| A deed without a top-level clause: 3.2.2 is the verdict of the a2ml
-||| reading, so an .a2ml that exists but yields no list fails.
+||| A deed without a top-level clause fails 3.2.2.
 public export
-fallbackCriterionNoClause : (items : List TopItem) -> (a : A2mlState)
-                         -> profileBodies items = []
-                         -> criterion322 (MkProfileSource (Just items) a) = verdictOf (a2mlCapabilities a)
-fallbackCriterionNoClause items a none = cong verdictOf (fallbackNoClause items a none)
+noClauseFailsCriterion : (items : List TopItem)
+                      -> profileBodies items = []
+                      -> criterion322 (MkProfileSource (Just items)) = Fail
+noClauseFailsCriterion items none = cong verdictOf (noClauseDeclaresNothing items none)
 
-------------------------------------------------------------------------
 -- Section 8: 3.2.2 and the scorecard agree
 ------------------------------------------------------------------------
 
@@ -398,11 +362,9 @@ deedDecidedAgrees : (src : ProfileSource) -> Not (resolve (deed src) = Absent)
                  -> passes (criterion322 src) = scorecardProfilePresent (declaredCapabilities src)
 deedDecidedAgrees src _ = profilePresentAgrees src
 
-||| The case that diverged before the 3.2.2 fix: no deed, and an
-||| rsr-profile.a2ml that exists but yields no capabilities list.  It used
-||| to pass 3.2.2 on the file's presence while the scorecard reported no
-||| profile; it now fails 3.2.2 (tests/reject/EmptyA2mlPassesProfileCriterion
-||| is the regression guard).
+||| No deed at all fails 3.2.2 and reports no profile.  A legacy
+||| rsr-profile.a2ml beside the (missing) deed changes nothing: it is
+||| not a carrier and the model has no place to put it.
 public export
-emptyA2mlFails : criterion322 (MkProfileSource Nothing A2mlDeclaresNothing) = Fail
-emptyA2mlFails = Refl
+noDeedFails : criterion322 (MkProfileSource Nothing) = Fail
+noDeedFails = Refl

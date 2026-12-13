@@ -45,7 +45,7 @@ defmodule Hypatia.Rules.StructuralDriftTest do
 
       [finding] = StructuralDrift.sd001_legacy_scm(repo)
       assert finding.file == ".machine_readable/6a2/STATE.scm"
-      assert finding.reason =~ ".machine_readable/descriptiles/STATE.a2ml"
+      assert finding.reason =~ ".machine_readable/descriptiles/STATE.deed"
     end
 
     test "returns empty when no .scm files exist", %{repo: repo} do
@@ -109,18 +109,18 @@ defmodule Hypatia.Rules.StructuralDriftTest do
 
       [finding] = StructuralDrift.sd004_misplaced_a2ml(repo)
       assert finding.file == ".machine_readable/STATE.a2ml"
-      assert finding.target == ".machine_readable/descriptiles/STATE.a2ml"
+      assert finding.target == ".machine_readable/descriptiles/STATE.deed"
     end
 
-    test "flags a descriptile in retired 6a2/ and targets descriptiles/", %{repo: repo} do
+    test "flags a descriptile in retired 6a2/ and targets the descriptile deed", %{repo: repo} do
       legacy_dir = Path.join([repo, ".machine_readable", "6a2"])
       File.mkdir_p!(legacy_dir)
       File.write!(Path.join(legacy_dir, "STATE.a2ml"), "[metadata]\n")
 
       [finding] = StructuralDrift.sd004_misplaced_a2ml(repo)
       assert finding.file == ".machine_readable/6a2/STATE.a2ml"
-      assert finding.target == ".machine_readable/descriptiles/STATE.a2ml"
-      assert finding.reason =~ "retired location"
+      assert finding.target == ".machine_readable/descriptiles/STATE.deed"
+      assert finding.reason =~ "Retired A2ML descriptile"
       # Layout drift must not read as a blocking security finding.
       assert finding.severity == :medium
       assert finding.advisory == true
@@ -128,10 +128,23 @@ defmodule Hypatia.Rules.StructuralDriftTest do
       assert finding.reason =~ "deed"
     end
 
-    test "accepts a descriptile in canonical descriptiles/", %{repo: repo} do
+    test "flags a descriptile in descriptiles/ too — no location is canonical for .a2ml", %{
+      repo: repo
+    } do
       canonical_dir = Path.join([repo, ".machine_readable", "descriptiles"])
       File.mkdir_p!(canonical_dir)
       File.write!(Path.join(canonical_dir, "STATE.a2ml"), "[metadata]\n")
+
+      [finding] = StructuralDrift.sd004_misplaced_a2ml(repo)
+      assert finding.file == ".machine_readable/descriptiles/STATE.a2ml"
+      assert finding.target == ".machine_readable/descriptiles/STATE.deed"
+      assert finding.action == :convert_and_delete
+    end
+
+    test "accepts a descriptile deed in descriptiles/", %{repo: repo} do
+      canonical_dir = Path.join([repo, ".machine_readable", "descriptiles"])
+      File.mkdir_p!(canonical_dir)
+      File.write!(Path.join(canonical_dir, "STATE.deed"), "(descriptile-deed)\n")
 
       assert StructuralDrift.sd004_misplaced_a2ml(repo) == []
     end
@@ -144,9 +157,10 @@ defmodule Hypatia.Rules.StructuralDriftTest do
         "See .machine_readable/6a2/STATE.a2ml for current state."
       )
 
-      [finding] = StructuralDrift.sd007_stale_references(repo)
-      assert finding.file == "README.md"
-      assert finding.reason =~ ".machine_readable/descriptiles/"
+      findings = StructuralDrift.sd007_stale_references(repo)
+      assert Enum.all?(findings, &(&1.file == "README.md"))
+      assert Enum.any?(findings, &(&1.reason =~ "retired A2ML descriptile"))
+      assert Enum.any?(findings, &(&1.reason =~ ".machine_readable/descriptiles/"))
     end
   end
 
@@ -535,7 +549,7 @@ defmodule Hypatia.Rules.StructuralDriftTest do
   end
 
   describe "sd023_state_a2ml_divergence/1" do
-    test "flags divergent last-updated between canonical descriptiles/ and retired 6a2/", %{
+    test "flags divergent last-updated between the two retired STATE.a2ml copies", %{
       repo: repo
     } do
       File.mkdir_p!(Path.join([repo, ".machine_readable", "6a2"]))

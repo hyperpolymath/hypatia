@@ -183,6 +183,31 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
       assert WorkflowAudit.check_missing_timeout_minutes(%{"governance.yml" => content}) == []
     end
 
+    # KYAML is the estate's YAML subset: flow-style and quoted-key jobs
+    # are values, not lines, and must be read as such.
+    test "flow-style job with timeout-minutes is not flagged; without, it is" do
+      with_timeout = "jobs: {build: {runs-on: ubuntu-latest, timeout-minutes: 5}}\n"
+      assert WorkflowAudit.check_missing_timeout_minutes(%{"ci.yml" => with_timeout}) == []
+
+      without = "jobs: {build: {runs-on: ubuntu-latest}}\n"
+      findings = WorkflowAudit.check_missing_timeout_minutes(%{"ci.yml" => without})
+      assert [%{rule: "missing_timeout_minutes", job: "build"}] = findings
+    end
+
+    test "a step-level timeout-minutes does not satisfy the job" do
+      content = """
+      jobs:
+        build:
+          runs-on: ubuntu-latest
+          steps:
+            - run: echo hi
+              timeout-minutes: 5
+      """
+
+      findings = WorkflowAudit.check_missing_timeout_minutes(%{"ci.yml" => content})
+      assert [%{job: "build"}] = findings
+    end
+
     test "still flags a runner job alongside a reusable caller job" do
       content = """
       jobs:

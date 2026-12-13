@@ -26,6 +26,39 @@ defmodule Hypatia.NpxInWorkflowTest do
     assert [_] = findings(dir, "npx prettier --check .")
   end
 
+  # KYAML/flow style: .github/copilot/coding-agent.yml declares MCP
+  # servers as `command: "npx"` — a quoted command value, not a shell
+  # line. It must be reported (use `bunx`), and the bunx form must not.
+  test "npx as a quoted command value in coding-agent.yml is reported", %{dir: dir} do
+    path = Path.join(dir, ".github/copilot/coding-agent.yml")
+    File.mkdir_p!(Path.dirname(path))
+
+    File.write!(path, """
+    {
+      mcp_servers: {
+        boj-server: {
+          command: "npx",
+          args: ["@hyperpolymath/boj-server@latest"],
+        },
+      },
+    }
+    """)
+
+    found =
+      dir
+      |> CLI.collect_findings([:content_patterns])
+      |> Enum.filter(&(&1.type == "npx_in_workflow"))
+
+    assert [_] = found
+
+    File.write!(path, String.replace(File.read!(path), ~s("npx"), ~s("bunx")))
+
+    assert [] =
+             dir
+             |> CLI.collect_findings([:content_patterns])
+             |> Enum.filter(&(&1.type == "npx_in_workflow"))
+  end
+
   test "npx after a quoted echo on the same line is still reported", %{dir: dir} do
     assert [_] = findings(dir, ~s|echo "formatting" && npx prettier .|)
   end

@@ -23,7 +23,7 @@ listlessDeed : List TopItem
 listlessDeed = [ProfileClause [BodyField KOther ScalarValue]]
 
 source : ProfileSource
-source = MkProfileSource (Just ListlessClauseFallsBack.listlessDeed) (A2mlDeclares ["bash"])
+source = MkProfileSource (Just ListlessClauseFallsBack.listlessDeed)
 
 invalid : declaredCapabilities ListlessClauseFallsBack.source = CapsList ["bash"]
 invalid = Refl
