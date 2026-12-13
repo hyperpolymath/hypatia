@@ -85,4 +85,41 @@ defmodule Hypatia.NpxInWorkflowTest do
       assert [] = findings(dir, unquote(line))
     end
   end
+
+  # YAML metadata is not execution: a step merely named for npx/eval must
+  # not fire either rule, while the run-block lines still do.
+  test "npx and eval in YAML names are not reported; run-block eval is", %{dir: dir} do
+    path = Path.join(dir, ".github/workflows/ci.yml")
+    File.mkdir_p!(Path.dirname(path))
+
+    File.write!(path, """
+    jobs:
+      check:
+        runs-on: ubuntu-latest
+        steps:
+          - name: "npx checks"
+            run: echo ok
+          - name: Check eval is banned
+            run: echo ok
+    """)
+
+    found = CLI.collect_findings(dir, [:content_patterns])
+    assert [] = Enum.filter(found, &(&1.type == "npx_in_workflow"))
+    assert [] = Enum.filter(found, &(&1.type == "eval_in_shell"))
+
+    File.write!(path, """
+    jobs:
+      check:
+        runs-on: ubuntu-latest
+        steps:
+          - name: Run it
+            run: |
+              eval "$INPUT"
+              npx prettier .
+    """)
+
+    found = CLI.collect_findings(dir, [:content_patterns])
+    assert [_] = Enum.filter(found, &(&1.type == "eval_in_shell"))
+    assert [_] = Enum.filter(found, &(&1.type == "npx_in_workflow"))
+  end
 end

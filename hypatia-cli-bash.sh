@@ -763,10 +763,13 @@ scan_clade_identity() {
     done
     [[ -n "$clade" ]] || return 0
 
-    local owner name preimage
-    owner=$(grep -oP '\(identity[^)]*:owner\s+"\K[^"]+' "$clade" 2>/dev/null | head -1 || true)
-    name=$(grep -oP ':canonical-name\s+"\K[^"]+' "$clade" 2>/dev/null | head -1 || true)
-    preimage=$(grep -oP 'gv-clade-index:github\.com/\K[a-zA-Z0-9._/-]+' "$clade" 2>/dev/null | head -1 || true)
+    local owner name preimage flat
+    # Deed clauses may break across lines ((identity on one line, :owner
+    # on the next is the template layout), so read a flattened copy.
+    flat=$(tr '\n' ' ' < "$clade" 2>/dev/null || true)
+    owner=$(printf '%s' "$flat" | grep -oP '\(identity[^)]*:owner\s+"\K[^"]+' | head -1 || true)
+    name=$(printf '%s' "$flat" | grep -oP ':canonical-name\s+"\K[^"]+' | head -1 || true)
+    preimage=$(printf '%s' "$flat" | grep -oP 'gv-clade-index:github\.com/\K[a-zA-Z0-9._/-]+' | head -1 || true)
 
     # Template residue: the identity block declares the template.
     if [[ "$name" == "rsr-template-repo" ]]; then
