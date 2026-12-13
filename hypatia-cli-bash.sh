@@ -583,8 +583,9 @@ scan_repo_structure() {
             "Migrate to .machine_readable/bot_directives/"
     fi
 
-    # AI manifest: the deed is the front door; the legacy A2ML names still count
-    if [[ ! -f "$dir/0-AI-MANIFEST.deed" && ! -f "$dir/0-AI-MANIFEST.a2ml" && ! -f "$dir/AI.a2ml" ]]; then
+    # AI manifest: the deed is the front door. A2ML is fully retired
+    # (13/12/2026): a legacy .a2ml manifest does not satisfy this check.
+    if [[ ! -f "$dir/0-AI-MANIFEST.deed" ]] && ! compgen -G "$dir/*_chora.deed" > /dev/null; then
         emit_finding "high" "repo_structure" "missing_ai_manifest" \
             "$dir" 0 "No AI gateway manifest found" "CWE-1021" \
             "Add 0-AI-MANIFEST.deed (A2ML is retired)"
@@ -742,26 +743,30 @@ scan_workflows() {
 
 # ─────────────────────────────────────────────────────────────────────
 # HYP-S010: CLADE identity coherence.
-# Check $1/.machine_readable/descriptiles/CLADE.a2ml for template residue,
-# a UUIDv8 profile-C mismatch, and a recorded preimage that differs from
-# the declared owner/name (compared without case). Template residue is
-# exempt when the directory path or origin URL contains rsr-template-repo.
-# UUID minting lowercases the owner but preserves the repository name;
-# skip this check if python3 is unavailable or minting fails.
-# Append severity-filtered findings to the initialised findings accumulator.
-# A missing file returns success. Field extraction failures can terminate
-# the scan under errexit/pipefail; origin lookup failures are tolerated.
+# Check the repo chora deed (<repo>_chora.deed) for template residue and
+# a recorded preimage that differs from the declared owner/name (compared
+# without case). The identity formerly lived in
+# .machine_readable/descriptiles/CLADE.a2ml; A2ML is fully retired
+# (13/12/2026) and that file no longer satisfies or feeds this check.
+# The deed carries :canonical-name, (identity :owner ...), and
+# :repo-uuid #u8"gv-clade-index:github.com/<owner>/<name>".
+# Template residue is exempt when the directory path or origin URL
+# contains rsr-template-repo. Append severity-filtered findings to the
+# initialised findings accumulator. A missing deed returns success.
 # ─────────────────────────────────────────────────────────────────────
 scan_clade_identity() {
     local dir="$1"
-    local clade="$dir/.machine_readable/descriptiles/CLADE.a2ml"
-    [[ -f "$clade" ]] || return 0
+    local clade=""
+    local candidate
+    for candidate in "$dir"/*_chora.deed; do
+        [[ -f "$candidate" ]] && clade="$candidate" && break
+    done
+    [[ -n "$clade" ]] || return 0
 
-    local owner name uuid preimage
-    owner=$(grep -oP '^primary-owner = "\K[^"]+' "$clade" 2>/dev/null | head -1)
-    name=$(grep -oP '^canonical-name = "\K[^"]+' "$clade" 2>/dev/null | head -1)
-    uuid=$(grep -oP '^uuid = "\K[^"]+' "$clade" 2>/dev/null | head -1)
-    preimage=$(grep -oP 'gv-clade-index:github\.com/\K[a-zA-Z0-9._/-]+' "$clade" 2>/dev/null | head -1)
+    local owner name preimage
+    owner=$(grep -oP '\(identity[^)]*:owner\s+"\K[^"]+' "$clade" 2>/dev/null | head -1 || true)
+    name=$(grep -oP ':canonical-name\s+"\K[^"]+' "$clade" 2>/dev/null | head -1 || true)
+    preimage=$(grep -oP 'gv-clade-index:github\.com/\K[a-zA-Z0-9._/-]+' "$clade" 2>/dev/null | head -1 || true)
 
     # Template residue: the identity block declares the template.
     if [[ "$name" == "rsr-template-repo" ]]; then
@@ -769,26 +774,8 @@ scan_clade_identity() {
         origin_url=$(git -C "$dir" remote get-url origin 2>/dev/null || true)
         if [[ "$origin_url" != *rsr-template-repo* && "$dir" != *rsr-template-repo* ]]; then
             emit_finding "high" "identity_integrity" "clade_template_residue" \
-                "$clade" 0 "CLADE identity block declares rsr-template-repo but this repository is not the template (HYP-S010)" "CWE-1057" \
-                "Declare THIS repository: primary-owner, canonical-name, prefixed-name, forges, born — then re-mint the uuid from that declaration (the fix direction is the owner's ruling, not the reviewer bot's)"
-        fi
-    fi
-
-    # uuid must be recomputable from the declared owner/name (profile C).
-    if command -v python3 >/dev/null 2>&1 && [[ -n "$owner" && -n "$name" && -n "$uuid" ]]; then
-        local expected
-        expected=$(python3 -c '
-import hashlib, sys
-pre = ("gv-clade-index:github.com/%s/%s" % (sys.argv[1].lower(), sys.argv[2])).encode()
-b = bytearray(hashlib.sha256(pre).digest()[:16])
-b[6] = (b[6] & 0x0F) | 0x80
-b[8] = (b[8] & 0x3F) | 0x80
-h = b.hex()
-print(f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}")' "$owner" "$name" 2>/dev/null || true)
-        if [[ -n "$expected" && "$expected" != "$uuid" ]]; then
-            emit_finding "high" "identity_integrity" "clade_uuid_not_recomputable" \
-                "$clade" 0 "CLADE uuid $uuid is not the profile-C mint for the declared $owner/$name (expected $expected) (HYP-S010)" "CWE-1057" \
-                "Either the declaration or the uuid is stale: re-mint from the registered gv-clade-index domain over the preimage the declaration names, and sync CLAUDE.md"
+                "$clade" 0 "Chora deed identity declares rsr-template-repo but this repository is not the template (HYP-S010)" "CWE-1057" \
+                "Declare THIS repository in the chora deed: :canonical-name, (identity :owner ...), :repo-uuid — then re-mint the uuid from that declaration (the fix direction is the owner's ruling, not the reviewer bot's)"
         fi
     fi
 
@@ -799,8 +786,8 @@ print(f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}")' "$owner" "$name" 
         repo_lc=$(printf '%s' "$preimage" | tr '[:upper:]' '[:lower:]')
         if [[ "$declared_lc" != "$repo_lc" ]]; then
             emit_finding "high" "identity_integrity" "clade_preimage_mismatch" \
-                "$clade" 0 "CLADE preimage identifies $repo_lc but the identity block declares $declared_lc (HYP-S010)" "CWE-1057" \
-                "Two true facts pointing at different repositories: the declaration is THIS repository's — re-mint the uuid from it, or correct the declaration by owner ruling"
+                "$clade" 0 "Chora deed preimage identifies $repo_lc but the identity declares $declared_lc (HYP-S010)" "CWE-1057" \
+                "Two true facts pointing at different repositories: the declaration is THIS repository's — re-mint :repo-uuid from it, or correct the declaration by owner ruling"
         fi
     fi
 }
