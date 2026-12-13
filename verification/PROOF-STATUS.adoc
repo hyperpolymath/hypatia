@@ -422,8 +422,8 @@ An *engineering* property (estate PROOF-POLICY §1: Idris2), so it is not
 graded on the Proof Witness Grade ladder (§8.1) and uses the §5 tokens only.
 `+src/Hypatia/ABI/RsrProfile.idr+` models how
 `+lib/rules/rsr_conformance.ex+` resolves a repository's capability profile:
-`+declared_capabilities/1+`, `+deed_profile_capabilities/1+`,
-`+clause_capabilities/1+` and `+a2ml_capabilities/1+` feed the scorecard's
+`+declared_capabilities/1+`, `+deed_profile_capabilities/1+` and
+`+clause_capabilities/1+` feed the scorecard's
 `+profile_present+`; `+profile_present/0+` is the criterion 3.2.2 detector.
 The Elixir is not extracted from the model. The theorems are properties of
 the model; the correspondence is by review and by ExUnit cases, and is
@@ -432,28 +432,33 @@ recorded separately below. `+scripts/check-verdicts.sh+` (CI: `idris2 --check` j
 [width="100%",cols="28%,14%,42%,16%",options="header",]
 |===
 |File |Language |Claim |Status
-|`+src/Hypatia/ABI/RsrProfile.idr+` |Idris2 |Model theorems. Deed
-precedence: exactly one top-level clause with a capabilities list decides,
-for every a2ml state (`+deedPrecedence+`, `+a2mlIgnoredUnlessAbsent+`).
-Fail-closed: two or more clauses, or one without a list, declare nothing
-and fail 3.2.2, for every a2ml state (`+duplicateDeclaresNothing+`,
-`+listlessDeclaresNothing+`, `+duplicateFailsCriterion+`,
-`+listlessFailsCriterion+`). Fallback: no clause, the a2ml reading
-(`+fallbackNoDeed+`, `+fallbackNoClause+`,
-`+fallbackCriterionNoClause+`). Consistency: 3.2.2 is the verdict of the
-capability reader (`+verdictOf+`), so it passes iff
+|`+src/Hypatia/ABI/RsrProfile.idr+` |Idris2 |Model theorems. A2ML is
+fully retired (13/12/2026), so the chora deed's top-level
+`(rsr-profile ...)` clause is the only carrier and the model has no legacy
+state. Deed decides: exactly one top-level clause with a capabilities list
+declares that list (`+deedDecides+`). Fail-closed: two or more clauses, or
+one without a list, declare nothing and fail 3.2.2
+(`+duplicateDeclaresNothing+`, `+listlessDeclaresNothing+`,
+`+duplicateFailsCriterion+`, `+listlessFailsCriterion+`). No carrier: no
+deed, or a deed with no top-level clause, declares nothing and fails 3.2.2
+(`+noDeedDeclaresNothing+`, `+noClauseDeclaresNothing+`,
+`+noClauseFailsCriterion+`, `+noDeedFails+`). Consistency: 3.2.2 is the
+verdict of the capability reader (`+verdictOf+`), so it passes iff
 `+scorecardProfilePresent+` for every source (`+verdictAgrees+`,
 `+profilePresentAgrees+`; the bffd76a fix is the instance
-`+deedDecidedAgrees+`); the case that diverged before the 3.2.2 fix now
-fails (`+emptyA2mlFails+`) |PROVEN — Verify Proofs run 43939522672, idris2 --check job 133552988403, at commit 99a40d6ab758d084f352e0bd2d43ba643041ee06 (Idris2 v0.7.0, ABI package build). The earlier receipt (run 42634000625 at 34c7bc7c) covered the pre-fix model
+`+deedDecidedAgrees+`) |PROVEN — deed-only model in this change; the
+previous receipt (Verify Proofs run 43939522672 at 99a40d6) covered the
+pre-retirement model with the a2ml fallback, and this row is re-proved by
+the Verify Proofs run on the change that removes it
 
 |`+tests/accept/RsrProfileResolution.idr+` |Idris2 |Positive control:
 the profile-reader cases of test/rules/rsr_conformance_test.exs stated
 against the model and accepted by evaluation (`+deedEraDeclares+`,
-`+deedWins+`, `+dupDeclaresNothing+`, `+dupFails+`,
-`+listlessNothing+`, `+listlessFails+`, `+nestedFallsBack+`,
-`+a2mlOnly+`, `+dupAgrees+`, `+emptyA2mlFailsHere+`, `+emptyA2mlNotPresent+`,
-`+emptyA2mlAgrees+`, `+a2mlListPasses+`) |TESTED — accepted in the same job
+`+deedDecidesHere+`, `+dupDeclaresNothing+`, `+dupFails+`,
+`+listlessNothing+`, `+listlessFails+`, `+scalarThenList+`,
+`+emptyListDeclared+`, `+nestedDeclaresNothing+`, `+emptyRepoFails+`,
+`+emptyRepoNotPresent+`, `+emptyRepoAgrees+`) |TESTED — accepted in the
+same job
 
 |`+tests/reject/DuplicatedClauseIsAProfile.idr+` |Idris2 |Expected
 rejection: a duplicated clause counted as a present profile is refused at
@@ -464,16 +469,18 @@ rejection: a duplicated clause counted as a present profile is refused at
 `+invalid+` |TESTED — refused at `invalid` in the same job
 
 |`+tests/reject/ListlessClauseFallsBack.idr+` |Idris2 |Expected
-rejection: a list-less clause falling back to the a2ml is refused at
-`+invalid+` |TESTED — refused at `invalid` in the same job
+rejection: a list-less clause declaring a profile (the old a2ml fallback
+claim, now with no fallback carrier) is refused at `+invalid+` |TESTED
+— refused at `invalid` in the same job
 
-|`+tests/reject/A2mlOverridesDeed.idr+` |Idris2 |Expected rejection: the
-a2ml overriding a well-formed deed clause is refused at `+invalid+` |TESTED
+|`+tests/reject/A2mlOverridesDeed.idr+` |Idris2 |Expected rejection: a
+legacy a2ml reading overriding a well-formed deed clause is refused at
+`+invalid+`; the model has no a2ml state to construct |TESTED
 — refused at `invalid` in the same job
 
 |`+tests/reject/EmptyA2mlPassesProfileCriterion.idr+` |Idris2 |Expected
-rejection: 3.2.2 passing with no deed and an a2ml that yields no
-capabilities list (the pre-fix behaviour) is refused at `+invalid+` |TESTED
+rejection: 3.2.2 passing with no deed (the pre-retirement empty-a2ml
+behaviour) is refused at `+invalid+` |TESTED
 — refused at `invalid` in the same job ("Mismatch between: Pass and Fail.")
 
 |Correspondence, lib/rules/rsr_conformance.ex |Elixir |The model's
@@ -482,10 +489,10 @@ review; no kernel checked it, and the Elixir is not extracted from the
 model |ASSUMED
 
 |Runtime behaviour, lib/rules/rsr_conformance.ex |Elixir |Deed era,
-deed beside a2ml, duplicated, list-less and nested clauses, and 3.2.2 on a
-duplicated or list-less clause, and 3.2.2 on an a2ml with and without a
-capabilities list: test/rules/rsr_conformance_test.exs (sampled cases)
-|TESTED
+a retired a2ml beside the deed ignored, duplicated, list-less and nested
+clauses, and 3.2.2 on a duplicated or list-less clause and on a repo with
+no deed carrier at all: test/rules/rsr_conformance_test.exs (sampled
+cases) |TESTED
 |===
 
 ==== secret-alerts line contract (HYP-01, 2026-11-09)
@@ -900,15 +907,15 @@ still owed (PROOF-POLICY §8.4).
 Engineering property; §5 tokens only, no PWG grade. Status: as in the
 inventory row above. These are properties of the model, not of the Elixir.
 
-* *P9.1* Deed precedence: `+deedPrecedence+`, `+a2mlIgnoredUnlessAbsent+`
+* *P9.1* Deed decides (only carrier; A2ML retired 13/12/2026):
+  `+deedDecides+`
 * *P9.2* Fail-closed: `+duplicateDeclaresNothing+`,
   `+listlessDeclaresNothing+`, `+duplicateFailsCriterion+`,
   `+listlessFailsCriterion+`
-* *P9.3* Fallback: `+fallbackNoDeed+`, `+fallbackNoClause+`,
-  `+fallbackCriterionNoClause+`
+* *P9.3* No carrier, no profile: `+noDeedDeclaresNothing+`,
+  `+noClauseDeclaresNothing+`, `+noClauseFailsCriterion+`, `+noDeedFails+`
 * *P9.4* Consistency of 3.2.2 with the scorecard, for every source:
-  `+verdictAgrees+`, `+profilePresentAgrees+`, `+deedDecidedAgrees+`; the
-  formerly divergent case now fails: `+emptyA2mlFails+`
+  `+verdictAgrees+`, `+profilePresentAgrees+`, `+deedDecidedAgrees+`
 
 === Dangerous Pattern Audit
 

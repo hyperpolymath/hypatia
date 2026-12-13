@@ -1655,7 +1655,7 @@
     ;; defaulted: class excusable-at scope-form
     (rule-def
       :id "hypatia/content_patterns/eval_in_shell"
-      :text "eval banned in shell scripts -- use direct expansion or arrays"
+      :text "eval banned in shell scripts and workflow run-blocks -- use direct expansion or arrays; a shell command built from environment values is an injection risk"
       :class gate
       :severity medium
       :excusable-at repo
@@ -2858,7 +2858,7 @@
     ;; defaulted: class excusable-at scope-form
     (rule-def
       :id "hypatia/structural_drift/SD003"
-      :text "AI.djot (superseded by 0-AI-MANIFEST.a2ml)"
+      :text "AI.djot (superseded by 0-AI-MANIFEST.deed)"
       :class gate
       :severity high
       :excusable-at repo
@@ -2894,7 +2894,7 @@
     ;; defaulted: class excusable-at scope-form
     (rule-def
       :id "hypatia/structural_drift/SD007"
-      :text "Stale references in 0-AI-MANIFEST.a2ml"
+      :text "Stale references in 0-AI-MANIFEST.deed"
       :class gate
       :severity medium
       :excusable-at repo
