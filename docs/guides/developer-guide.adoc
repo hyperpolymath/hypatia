@@ -166,7 +166,7 @@ Do not fork shared tables into a new module:
   Observation counts inform confidence; they are never by themselves a
   soundness claim.
 * Standards-authored rule *data* (`.a2ml`) is loaded via
-  `+Hypatia.Rules.RuleLoader+` — data, never dynamically evaluated code.
+  `+Hypatia.Rules.RuleLoader+` — data, never dynamically evaluated code. (A2ML is fully retired for repo carriers; this loader remains only because `metadatastician/standards` still publishes its SSOT in that dialect — switch it when standards publishes the deed SSOT, and create no new `.a2ml`.)
 
 === Registering and documenting a rule
 
