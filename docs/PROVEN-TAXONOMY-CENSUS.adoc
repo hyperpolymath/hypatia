@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Proven taxonomy census: hypatia
+:toc:
+
+Assessed 2026-12-13 against standards TESTING-TAXONOMY.adoc v1.0.0,
+proven-tests-and-benches and proven-cicd-and-workflows. Hypatia's coverage is
+already better than valence-shell's and comparable to echidna's in breadth
+(39 workflows, large Elixir test tree, benches, ClusterFuzzLite, dogfood,
+standards-integration, estate rescan), but it had no `.proven.toml`, no proven
+umbrella caller, no proven-lock gate (despite `.github/workflows/actions.lock`
+existing) and no proven-coverage-collect. This PR adds the manifest + census;
+workflow callers are a maintainer step (workflow-file permission).
+
+== Category gaps (exact)
+
+* Mutation (10): no mutation gate found (search hits are domain code, not
+  cargo-mutants/mutation_testing runs).
+* Type-safe (17): no compile_fail/trybuild/failing-block negative witnesses.
+* Chaos (14): mentioned in docs/testing/audit.adoc and threat model; no
+  fault-injection harness evidenced.
+* Reflexive (6): dogfood-gate is adjacent; no declared self-test/doctor gate
+  in the umbrella manifest yet.
+* Compatibility (15): deed/a2ml migration tests exist; no version-matrix
+  receipt declared.
+* Drift (18): abi-codegen-drift and sq-map-source-check workflows are strong
+  partial evidence; mirror-enum/schema drift not declared as category 18.
+* Benchmarks: benches/hypatia_bench.rs exists; no versioned baselines or
+  Six-Sigma CI classification; FFI-overhead and energy classes missing
+  (energy N/A until measurable honestly).
+* Aspects weak/missing: accessibility (ADJUST) and privacy evidence not
+  declared; observability partial (ci-health sweep, no doctor receipt).
+
+Enforced today (evidence on main): unit, build, proof-regression
+(verify-proofs), regression, property (partial), fuzz (ClusterFuzzLite),
+contract (deed conformance), e2e pipeline tests.
