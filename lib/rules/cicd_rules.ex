@@ -476,11 +476,14 @@ defmodule Hypatia.Rules.CicdRules do
     # the package fresh each run; `npm run <script>` re-enters the npm
     # toolchain even on repos that don't ship a package-lock.json.
     # Both are npm-ban evasion. Match either at line start or after a
-    # shell separator, with a trailing space-or-end to avoid prefix
-    # collisions (`npxyz`, `npmrc`).
+    # shell separator, with a word boundary to avoid prefix collisions
+    # (`npxyz`, `npmrc`). Quoted/flow separators count too: KYAML is a
+    # YAML subset and `.github/copilot/coding-agent.yml` is written in
+    # flow style, so `command: "npx"` is an executable command value,
+    # not prose (quoted grep/echo arguments are masked below).
     %{
       id: :npx_in_workflow,
-      pattern: ~r/(?:^|[\s;&|])(?:npx|npm[[:space:]]+run)\b/m,
+      pattern: ~r/(?:^|[\s;&|"'\[{,:])(?:npx|npm[[:space:]]+run)\b/m,
       reason:
         "npx / `npm run` in CI -- use `bunx` or `bun run` instead. JS runtime preference order: bun, then deno, then pnpm; npm only as a last resort when bun, deno and pnpm are all impossible (standards LANGUAGE-POLICY §1.3)",
       applies_to: ["*.yml", "*.yaml", "*.sh", "Justfile", "Mustfile"],
@@ -488,7 +491,10 @@ defmodule Hypatia.Rules.CicdRules do
       # quoted grep pattern or an echo message; that is text, not execution.
       # Only those quoted arguments are masked before matching, never the whole
       # line: `echo "npx is banned" && npx foo` still fires on the real npx.
-      mask_quoted_args_of: ~w(grep egrep rg echo printf)
+      mask_quoted_args_of: ~w(grep egrep rg echo printf),
+      # In YAML only executable values count: a step named "npx checks"
+      # is metadata, while `command: "npx"` and run-block lines execute.
+      yaml_executable_only: true
     },
     %{id: :golang_detected, glob: "*.go", reason: "Go banned -- use Rust"},
     # Python ban is total — no exceptions (the former SaltStack carve-out
@@ -713,11 +719,16 @@ defmodule Hypatia.Rules.CicdRules do
     %{
       id: :eval_in_shell,
       pattern: ~r/\beval\b/,
-      reason: "eval banned in shell scripts -- use direct expansion or arrays",
-      applies_to: ["*.sh"],
+      reason:
+        "eval banned in shell scripts and workflow run-blocks -- use direct expansion or arrays; a shell command built from environment values is an injection risk",
+      applies_to: ["*.sh", "*.yml", "*.yaml"],
+      strip_yaml_comments: true,
       # C4: comments describing a payload or a usage example are prose, not
       # execution (standards#936/#939: every comment-line hit was a false positive).
-      skip_comment_lines: true
+      skip_comment_lines: true,
+      # In YAML only run/command values and run-block lines are shell;
+      # a step named "Check eval is banned" must not fire.
+      yaml_executable_only: true
     },
     # --- Scanner-derived rule (2026-09-01) -----------------------------
     #
@@ -887,6 +898,9 @@ defmodule Hypatia.Rules.CicdRules do
       use elsewhere on the same line still is.
     * `strip_yaml_comments: true` — removes unquoted YAML comments before
       matching while preserving the original line numbers and finding text.
+    * `yaml_executable_only: true` — in `.yml`/`.yaml` files, only
+      `run:`/`command:` scalar values and the lines of a `run:` block
+      scalar are matched; names and other metadata are not shell.
     * Inline pragma — `hypatia:ignore <rule_id>` on a matching line or the
       immediately preceding line suppresses that finding.
 
@@ -1007,11 +1021,15 @@ defmodule Hypatia.Rules.CicdRules do
   defp line_findings(rule, rel, content, matching_content) do
     lines = String.split(content, "\n")
     matching_lines = String.split(matching_content, "\n")
+    executable = yaml_executable_lines(rule, rel, matching_lines)
 
     Enum.zip(lines, matching_lines)
     |> Enum.with_index(1)
     |> Enum.flat_map(fn {{line, matching_line}, n} ->
       cond do
+        executable != nil and not MapSet.member?(executable, n) ->
+          []
+
         not Regex.match?(rule.pattern, mask_quoted_args(rule, matching_line)) ->
           []
 
@@ -1042,6 +1060,71 @@ defmodule Hypatia.Rules.CicdRules do
           ]
       end
     end)
+  end
+
+
+  # Line numbers (1-based) of a YAML file that carry executable shell for
+  # a `yaml_executable_only` rule: `run:`/`command:` scalar values (block
+  # or flow style, quoted keys included) and the content lines of a
+  # `run:` block scalar. nil when the rule does not opt in or the file is
+  # not YAML, meaning every line is eligible as before.
+  defp yaml_executable_lines(rule, rel, lines) do
+    if Map.get(rule, :yaml_executable_only, false) and
+         (String.ends_with?(rel, ".yml") or String.ends_with?(rel, ".yaml")) do
+      {executable, _block} =
+        lines
+        |> Enum.with_index(1)
+        |> Enum.reduce({MapSet.new(), nil}, fn {line, n}, {acc, block_indent} ->
+          indent = line_indent(line)
+          trimmed = String.trim(line)
+
+          cond do
+            block_indent != nil and (trimmed == "" or indent > block_indent) ->
+              {MapSet.put(acc, n), block_indent}
+
+            true ->
+              case executable_key(line) do
+                {:block, key_indent} -> {acc, key_indent}
+                :scalar -> {MapSet.put(acc, n), nil}
+                :none -> {acc, nil}
+              end
+          end
+        end)
+
+      executable
+    end
+  end
+
+  defp line_indent(line) do
+    case Regex.run(~r/^ */, line) do
+      [spaces] -> String.length(spaces)
+      _ -> 0
+    end
+  end
+
+  # Classify a YAML line: a `run:`/`command:` key opening a block scalar,
+  # one carrying a scalar value on the same line, or neither. The key may
+  # sit after a sequence dash or inside a flow mapping, and may be quoted
+  # (`.github/copilot/coding-agent.yml` is JSON-shaped KYAML).
+  defp executable_key(line) do
+    case Regex.run(~r/^(\s*(?:-\s+)?|[{,]\s*)"?(?:run|command)"?\s*:\s*(.*)$/, line) do
+      [_, prefix, value] ->
+        value = String.trim(value)
+
+        cond do
+          Regex.match?(~r/^[|>][+-]?\s*(#.*)?$/, value) ->
+            {:block, String.length(prefix)}
+
+          value == "" ->
+            :none
+
+          true ->
+            :scalar
+        end
+
+      _ ->
+        :none
+    end
   end
 
   defp skip_line_match?(%{skip_if_line_matches: %Regex{} = re}, line), do: Regex.match?(re, line)

@@ -26,9 +26,18 @@ defmodule Hypatia.RetiredDescriptilePolicyTest do
     assert normalized.fix_script == "fix-retired-descriptile-policy.sh"
     assert normalized.line == 2
 
+    # A2ML is fully retired: descriptiles/STATE.a2ml is just as retired
+    # a requirement as the older paths.
     File.write!(
       file,
       "run: |\n  if [ ! -f .machine_readable/descriptiles/STATE.a2ml ]; then exit 1; fi\n"
+    )
+
+    assert [%{rule: "SD024"}] = StructuralDrift.sd024_retired_descriptile_policy(repo)
+
+    File.write!(
+      file,
+      "run: |\n  if [ ! -f .machine_readable/descriptiles/STATE.deed ]; then exit 1; fi\n"
     )
 
     assert StructuralDrift.sd024_retired_descriptile_policy(repo) == []

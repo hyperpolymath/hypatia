@@ -22,7 +22,7 @@ import Hypatia.ABI.RsrProfile
 %unbound_implicits off
 
 source : ProfileSource
-source = MkProfileSource Nothing A2mlDeclaresNothing
+source = MkProfileSource Nothing
 
 invalid : criterion322 EmptyA2mlPassesProfileCriterion.source = Pass
 invalid = Refl

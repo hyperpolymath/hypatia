@@ -9,7 +9,8 @@ defmodule Hypatia.Workflow do
   (YAML 1.2 Core Schema, block and flow), and read into three records:
 
       %Hypatia.Workflow{path, doc, triggers, env, permissions, jobs}
-      %Hypatia.Workflow.Job{id, line, node, runs_on, uses, if, env, permissions, steps}
+      %Hypatia.Workflow.Job{id, line, node, runs_on, uses, if, env, permissions,
+                            timeout_minutes, steps}
       %Hypatia.Workflow.Step{line, node, uses, run, run_style, with, env, if}
 
   Scalars a rule compares (`uses`, `run`, `if`) are their YAML *values*: a
@@ -45,6 +46,7 @@ defmodule Hypatia.Workflow do
       :if,
       :env,
       :permissions,
+      :timeout_minutes,
       steps: []
     ]
   end
@@ -121,6 +123,7 @@ defmodule Hypatia.Workflow do
       if: text(child(value, "if")),
       env: child(value, "env"),
       permissions: child(value, "permissions"),
+      timeout_minutes: text(child(value, "timeout-minutes")),
       steps: for(item <- items(child(value, "steps")), do: step(item))
     }
   end

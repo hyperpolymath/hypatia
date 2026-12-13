@@ -18,8 +18,7 @@ defmodule Hypatia.Rules.RootHygiene do
   # ─── Allowed root files (RSR template standard) ────────────────────────
 
   @allowed_root_files [
-    "0-AI-MANIFEST.a2ml",
-    "AI.a2ml",
+    "0-AI-MANIFEST.deed",
     # Estate governance/philosophy chrome. Added 2026-08-07: these four are
     # authored, referenced from README and docs/README.adoc, and were making
     # hypatia fail its own root-hygiene rule.
@@ -74,7 +73,7 @@ defmodule Hypatia.Rules.RootHygiene do
   @banned_root_files [
     %{
       pattern: "AI.djot",
-      reason: "Superseded by 0-AI-MANIFEST.a2ml",
+      reason: "Superseded by 0-AI-MANIFEST.deed (the repo deed front door)",
       severity: :high,
       action: :delete
     },
@@ -182,19 +181,25 @@ defmodule Hypatia.Rules.RootHygiene do
     %{pattern: "go.sum", reason: "Go banned -- use Rust", severity: :high, action: :flag},
     %{
       pattern: "AI.a2ml",
-      reason: "Stray AI.a2ml in root -- use 0-AI-MANIFEST.a2ml only",
+      reason: "A2ML is retired -- use 0-AI-MANIFEST.deed / the repo chora deed",
+      severity: :high,
+      action: :delete
+    },
+    %{
+      pattern: "0-AI-MANIFEST.a2ml",
+      reason: "A2ML is retired -- use 0-AI-MANIFEST.deed / the repo chora deed",
       severity: :high,
       action: :delete
     },
     %{
       pattern: "Trustfile.hs",
-      reason: "Legacy Haskell Trustfile -- use Trustfile.a2ml",
+      reason: "Legacy Haskell Trustfile -- use Trustfile.deed",
       severity: :high,
       action: :convert
     },
     %{
       pattern: "AI.djot",
-      reason: "Superseded by 0-AI-MANIFEST.a2ml",
+      reason: "Superseded by 0-AI-MANIFEST.deed (the repo deed front door)",
       severity: :high,
       action: :delete
     }
@@ -465,12 +470,12 @@ defmodule Hypatia.Rules.RootHygiene do
       # The AI manifest. A2ML is retired (D312): the repo's facts now live in
       # one `<repo>_chora.deed` at the root, and the estate template ships no
       # 0-AI-MANIFEST at all. Any `*_chora.deed` satisfies this, because the
-      # deed is named for the repo, not for the checkout directory. The legacy
-      # spellings still satisfy it until their repos migrate; `.deed` is the
-      # DEED-manifest spelling panoply ships.
+      # deed is named for the repo, not for the checkout directory. A2ML
+      # spellings no longer satisfy it (13/12/2026 ruling: A2ML is fully
+      # replaced by `.deed`); they are banned above instead.
       %{
         file: "#{repo_name}_chora.deed",
-        alternatives: ["0-AI-MANIFEST.deed", "0-AI-MANIFEST.a2ml", "AI.a2ml"],
+        alternatives: ["0-AI-MANIFEST.deed"],
         pattern: ~r/\A[^\/]+_chora\.deed\z/,
         reason: "Required file missing: the repo deed `<repo>_chora.deed` (D312)",
         severity: :high

@@ -27,7 +27,7 @@ dupDeed =
   ]
 
 source : ProfileSource
-source = MkProfileSource (Just DuplicatedClauseIsAProfile.dupDeed) (A2mlDeclares ["bash"])
+source = MkProfileSource (Just DuplicatedClauseIsAProfile.dupDeed)
 
 invalid : scorecardProfilePresent (declaredCapabilities DuplicatedClauseIsAProfile.source) = True
 invalid = Refl

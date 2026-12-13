@@ -412,7 +412,7 @@ defmodule Hypatia.Rules.Dogfooding do
   # ─── HYP-DOG-010: Unfilled manifest placeholders ────────────────────
 
   defp check_manifest_placeholders(findings, repo_path) do
-    manifest_path = Path.join(repo_path, "0-AI-MANIFEST.a2ml")
+    manifest_path = Path.join(repo_path, "0-AI-MANIFEST.deed")
 
     if File.exists?(manifest_path) do
       content = File.read!(manifest_path)

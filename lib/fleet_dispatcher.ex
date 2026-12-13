@@ -385,7 +385,7 @@ defmodule Hypatia.FleetDispatcher do
   - :accessibility_violation -> accessibilitybot
   - :seam_finding -> seambot
   - :crypto_finding -> cipherbot
-  - :panic_finding -> panicbot (fixable → auto-fix pipeline, unfixable → A2ML debt register)
+  - :panic_finding -> panicbot (fixable → auto-fix pipeline, unfixable → deed debt register)
   - :auto_fix_request -> robot-repo-automaton
   - :completeness_finding -> finishbot
   - :fix_outcome -> learning engine
@@ -582,7 +582,7 @@ defmodule Hypatia.FleetDispatcher do
 
   defp dispatch_to_panicbot(finding) do
     # Route fixable findings to robot-repo-automaton via standard auto-fix pipeline.
-    # Route unfixable findings back to panicbot for A2ML debt register documentation.
+    # Route unfixable findings back to panicbot for deed debt register documentation.
     fixable = finding_field(finding, :fixable, false)
     confidence = finding_field(finding, :confidence, 0.0)
 
@@ -626,7 +626,7 @@ defmodule Hypatia.FleetDispatcher do
         repo: finding_field(finding, :repo),
         score: Map.get(finding, :severity_score, 0.5),
         details:
-          "Unfixable (panicbot): #{finding_field(finding, :issue, "")} -- documented in .panicbot/PANICBOT-FINDINGS.a2ml"
+          "Unfixable (panicbot): #{finding_field(finding, :issue, "")} -- documented in .panicbot/PANICBOT-FINDINGS.deed"
       })
     end
   end

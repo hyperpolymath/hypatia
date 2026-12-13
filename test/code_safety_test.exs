@@ -492,11 +492,11 @@ defmodule Hypatia.Rules.CodeSafetyTest do
   end
 
   describe "check_scm_locations/1" do
-    test "flags SCM files outside .machine_readable/" do
+    test "flags descriptile deeds outside .machine_readable/descriptiles/" do
       findings =
         CodeSafety.check_scm_locations([
-          "repo/STATE.a2ml",
-          "repo/.machine_readable/STATE.a2ml"
+          "repo/STATE.deed",
+          "repo/.machine_readable/descriptiles/STATE.deed"
         ])
 
       # Only the root one should be flagged
@@ -504,10 +504,10 @@ defmodule Hypatia.Rules.CodeSafetyTest do
       assert hd(findings).rule == :scm_wrong_location
     end
 
-    test "passes when SCM files are in correct location" do
+    test "passes when descriptile deeds are in correct location" do
       findings =
         CodeSafety.check_scm_locations([
-          "repo/.machine_readable/STATE.a2ml"
+          "repo/.machine_readable/descriptiles/STATE.deed"
         ])
 
       assert findings == []

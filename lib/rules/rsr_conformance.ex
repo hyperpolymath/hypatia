@@ -14,9 +14,9 @@ defmodule Hypatia.Rules.RsrConformance do
   oracle. This module implements the **scoring engine** faithfully:
 
     * applicable set = universal criteria ∪ criteria whose `gate` capability
-      the repo declares in its deed's `(rsr-profile …)` clause, or in the
-      legacy `machine-readable/rsr-profile.a2ml` (`.machine_readable/` also
-      accepted); the deed wins when both exist;
+      the repo declares in its deed's `(rsr-profile …)` clause. A2ML is
+      fully retired (13/12/2026): a legacy `rsr-profile.a2ml` declares
+      nothing and is not read;
       non-applicable criteria are `:na` and excluded from the denominator;
     * verdicts `:pass` / `:partial` (half weight) / `:fail`;
     * score = passed weight / applicable **verified** weight;
@@ -51,7 +51,6 @@ defmodule Hypatia.Rules.RsrConformance do
   clarification for RSR v2.0.x).
   """
 
-  alias Hypatia.A2ml.RecordDialect
   alias Hypatia.Rules.RsrCriteria.Criterion
 
   defmodule Scorecard do
@@ -298,26 +297,25 @@ defmodule Hypatia.Rules.RsrConformance do
 
   # --- applicability ---------------------------------------------------------
 
-  # The profile is read from the repo deed's top-level `(rsr-profile …)` clause
-  # when there is one, else from `<machine tree>/rsr-profile.a2ml` (record
-  # dialect, capability list under `[rsr-profile]` or `[profile]`). The deed
-  # wins over a legacy .a2ml beside it, as in metadatastician/standards
-  # scripts/check-rsr-profile.sh. Either way only the `capabilities` list is
-  # read. Returns `:none` when neither carrier declares one, or the deed
-  # carries the clause more than once (it then declares nothing): only
-  # universal criteria are then applicable, and criterion 3.2.2 (profile
-  # presence, itself universal) fails, which is exactly the intended signal.
+  # The profile is read only from the repo deed's top-level
+  # `(rsr-profile …)` clause. A2ML is fully retired (13/12/2026), so the
+  # legacy `<machine tree>/rsr-profile.a2ml` is not consulted: a repo
+  # that still declares its profile there declares nothing here, only
+  # universal criteria are applicable, and criterion 3.2.2 fails, which
+  # is exactly the intended signal. Returns `:none` when the deed has no
+  # such clause, carries it more than once, or carries it without a
+  # capabilities list.
   defp declared_capabilities(repo_path) do
     case deed_profile_capabilities(repo_path) do
-      :absent -> a2ml_capabilities(repo_path)
+      :absent -> :none
       caps -> caps
     end
   end
 
   # `:absent` when the repo deed carries no top-level (rsr-profile …) clause
-  # (or there is no parseable deed), so the .a2ml is consulted. One clause:
-  # its `:capabilities` list, strings and symbols alike. Two or more, or a
-  # clause without the list: `:none`.
+  # (or there is no parseable deed). One clause: its `:capabilities` list,
+  # strings and symbols alike. Two or more, or a clause without the list:
+  # `:none`.
   defp deed_profile_capabilities(repo_path) do
     with {:ok, path} <- Hypatia.Deed.repo_deed_path(repo_path),
          {:ok, text} <- File.read(path),
@@ -336,20 +334,6 @@ defmodule Hypatia.Rules.RsrConformance do
     case for({:field, "capabilities", {:list, vs}} <- body, do: vs) do
       [vs | _] -> for {kind, s} <- vs, kind in [:string, :symbol], do: s
       [] -> :none
-    end
-  end
-
-  defp a2ml_capabilities(repo_path) do
-    path = Hypatia.Paths.machine_tree_join(repo_path, ["rsr-profile.a2ml"])
-
-    with {:ok, text} <- File.read(path),
-         {:ok, tree} <- RecordDialect.parse(text),
-         section when is_map(section) <-
-           Map.get(tree, "rsr-profile") || Map.get(tree, "profile"),
-         caps when is_list(caps) <- Map.get(section, "capabilities") do
-      Enum.filter(caps, &is_binary/1)
-    else
-      _ -> :none
     end
   end
 
@@ -537,7 +521,7 @@ defmodule Hypatia.Rules.RsrConformance do
       "2.1.9" => any_of(["FUNDING.yml", ".github/FUNDING.yml"]),
       "2.1.10" => all_graded([".gitignore", ".gitattributes"]),
       "2.2.1" => &wellknown_core/1,
-      "2.3.1" => any_of(["0-AI-MANIFEST.a2ml", "0-AI-MANIFEST.deed"]),
+      "2.3.1" => any_of(["0-AI-MANIFEST.deed"]),
       "3.1.1" => descriptile_carrier(),
       "3.1.2" => descriptile("STATE", "status"),
       "3.1.3" => descriptile("META", "meta"),
@@ -646,14 +630,6 @@ defmodule Hypatia.Rules.RsrConformance do
     fn repo -> if Enum.any?(rels, &exists?(repo, &1)), do: :pass, else: :fail end
   end
 
-  # any_of within the repo's machine tree, whichever name that tree uses.
-  defp any_of_mr(rels) do
-    fn repo ->
-      mr = Hypatia.Paths.machine_tree(repo)
-      if Enum.any?(rels, &exists?(repo, Path.join(mr, &1))), do: :pass, else: :fail
-    end
-  end
-
   # All present -> :pass, some -> :partial, none -> :fail.
   defp all_graded(rels) do
     fn repo ->
@@ -665,13 +641,10 @@ defmodule Hypatia.Rules.RsrConformance do
     end
   end
 
-  defp descriptile(name),
-    do: present_mr(Path.join(["descriptiles", name <> ".a2ml"]))
-
-  # A descriptile whose family has a mapping spec into the repo deed
-  # (metadatastician/standards 1-formats/deed/mappings/) is satisfied by either
-  # carrier: the legacy .a2ml, or that clause at the top level of the repo's
-  # one `<repo>_chora.deed`. The families and their clauses:
+  # A descriptile family is satisfied by its clause at the top level of
+  # the repo's one `<repo>_chora.deed`, or by its descriptile deed
+  # `.machine_readable/descriptiles/<NAME>.deed` (standards A7 7.1/J14).
+  # The families and their clauses:
   #
   #   AGENTIC / NEUROSYM / PLAYBOOK -> (agentic) (neurosym) (playbook), and
   #   CLADE -> (clade), the estate clade the chora deed carries (ruled
@@ -680,17 +653,17 @@ defmodule Hypatia.Rules.RsrConformance do
   #   (state-v1-decision.adoc, option B, ruled 2026-11-10: the one lifecycle
   #   claim is the (status) clause, and the journal is not translated).
   #
-  # A2ML is retired, so the deed is the successor and is read first; the
-  # .a2ml is the fallback a shared reader keeps until its callers migrate
-  # (standards A7 M5 to M7, "new input first"); 2.3.1 accepts its two
-  # carriers the same way. The deed must parse (Hypatia.Deed is the reader
-  # that agrees with the standards gate): a deed that does not parse declares
-  # nothing, and a clause nested inside another clause is not the descriptile.
+  # A2ML is fully retired (13/12/2026): the legacy
+  # `descriptiles/<NAME>.a2ml` no longer satisfies any of these, and
+  # 2.3.1 likewise accepts only `0-AI-MANIFEST.deed`. The chora deed must
+  # parse (Hypatia.Deed is the reader that agrees with the standards
+  # gate): a deed that does not parse declares nothing, and a clause
+  # nested inside another clause is not the descriptile.
   defp descriptile(name, clause) do
-    a2ml = descriptile(name)
+    deed_file = present_mr(Path.join(["descriptiles", name <> ".deed"]))
 
     fn repo ->
-      if deed_clause?(repo, clause), do: :pass, else: a2ml.(repo)
+      if deed_clause?(repo, clause), do: :pass, else: deed_file.(repo)
     end
   end
 
@@ -698,19 +671,23 @@ defmodule Hypatia.Rules.RsrConformance do
   # criterion 3.1.2-3.1.9 (the mapping specs above; (anchor) by A7 ruling S1).
   @descriptile_clauses ~w(status meta ecosystem agentic neurosym playbook anchor clade)
 
-  # 3.1.1: the descriptile substrate. The criterion names the directory
-  # `.machine_readable/descriptiles/`, which was the only carrier while the
-  # descriptiles were .a2ml files. A repo that has moved them into its chora
-  # deed has the substrate there: deed first, the chora deed parses and
-  # carries at least one top-level descriptile clause; then the directory,
-  # which still counts (the legacy .a2ml home, and where standards A7 7.1 puts
-  # the ALL-CAPS descriptile deeds). A deed with none of the clauses, or with
-  # them only nested, is not the substrate, and nothing at all is :fail.
+  # 3.1.1: the descriptile substrate. It is the chora deed carrying at
+  # least one top-level descriptile clause, or a descriptile deed under
+  # `.machine_readable/descriptiles/` (where standards A7 7.1 puts the
+  # ALL-CAPS descriptile deeds). A directory holding only retired `.a2ml`
+  # files is not the substrate, and nothing at all is :fail.
   defp descriptile_carrier do
-    dir = present_mr("descriptiles")
-
     fn repo ->
-      if Enum.any?(@descriptile_clauses, &deed_clause?(repo, &1)), do: :pass, else: dir.(repo)
+      cond do
+        Enum.any?(@descriptile_clauses, &deed_clause?(repo, &1)) ->
+          :pass
+
+        Path.wildcard(Hypatia.Paths.machine_tree_join(repo, ["descriptiles", "*.deed"])) != [] ->
+          :pass
+
+        true ->
+          :fail
+      end
     end
   end
 
@@ -719,31 +696,19 @@ defmodule Hypatia.Rules.RsrConformance do
   # and the scorecard's `profile_present` (`caps != :none`) judge the same
   # value and agree by construction, even if the profile changes mid-scan
   # (src/Hypatia/ABI/RsrProfile.idr, `profilePresentAgrees`, which models
-  # that single read). The deed's top-level (rsr-profile …) clause
-  # decides when present: a duplicated or list-less clause fails, as it
-  # declares nothing. With no such clause, the legacy
-  # <machine tree>/rsr-profile.a2ml counts only if it yields a capabilities
-  # list; a file that exists but does not parse, or has none, no longer
-  # passes on its presence alone (that case once passed 3.2.2 while the
-  # scorecard reported no profile).
+  # that single read). Only the deed's top-level (rsr-profile …) clause
+  # declares a profile: a duplicated or list-less clause fails, and a
+  # legacy rsr-profile.a2ml beside it is not read at all.
   defp profile_present do
     fn _repo, caps -> if caps == :none, do: :fail, else: :pass end
   end
 
-  # 3.1.8: the anchor. The legacy ANCHOR.a2ml still counts; its successor is
-  # the (anchor …) clause at the top level of the chora deed (standards A7
-  # ruling S1; grammar clauses/anchor.abnf). There is no ANCHOR.deed file.
+  # 3.1.8: the anchor. Its carrier is the (anchor …) clause at the top
+  # level of the chora deed (standards A7 ruling S1; grammar
+  # clauses/anchor.abnf). There is no ANCHOR.deed file, and the retired
+  # ANCHOR.a2ml no longer counts.
   defp anchor_present do
-    legacy =
-      any_of_mr([
-        "descriptiles/ANCHOR.a2ml",
-        "descriptiles/anchors/ANCHOR.a2ml",
-        "anchors/ANCHOR.a2ml"
-      ])
-
-    fn repo ->
-      if deed_clause?(repo, "anchor"), do: :pass, else: legacy.(repo)
-    end
+    fn repo -> if deed_clause?(repo, "anchor"), do: :pass, else: :fail end
   end
 
   # The chora deed's state: :absent (no deed file), :ok (it parses as a
@@ -777,65 +742,38 @@ defmodule Hypatia.Rules.RsrConformance do
     end
   end
 
-  # 3.2.1: every RECORD-DIALECT .a2ml under the substrate parses. Markup-dialect
-  # files (the 0-AI-MANIFEST manifest and friends, which open with `@directive`
-  # / prose rather than a `[section]` header) are a DIFFERENT A2ML surface and
-  # are not validated by the record-dialect reader — requiring them to parse as
-  # record dialect would false-fail every conformant repo.
-  #
-  # The chora deed is read first, as the successor carrier: when the repo has
-  # one it must parse (Hypatia.Deed, the reader that agrees with the standards
-  # gate), whatever .a2ml remains, because a broken deed declares nothing and
-  # "all carriers valid" cannot pass over it. Then every record-dialect file
-  # left must parse too. A repo whose descriptiles all moved into its deed
-  # passes on the deed alone. Neither a record-dialect file nor a deed is
-  # :fail: nothing to validate is not valid.
+  # 3.2.1: every deed carrier of the descriptile substrate parses. The
+  # chora deed, when present, must parse (Hypatia.Deed, the reader that
+  # agrees with the standards gate), because a broken deed declares
+  # nothing and "all carriers valid" cannot pass over it. Every
+  # descriptile deed under `.machine_readable/descriptiles/` must parse
+  # as a descriptile-deed too. Retired `.a2ml` files are not carriers:
+  # they neither satisfy this criterion nor are validated by it (SD004
+  # flags them for conversion). No deed carrier at all is :fail:
+  # nothing to validate is not valid.
   defp descriptiles_parse(repo) do
-    candidates =
-      Path.wildcard(Hypatia.Paths.machine_tree_join(repo, ["descriptiles", "*.a2ml"])) ++
-        Enum.filter(
-          [Hypatia.Paths.machine_tree_join(repo, ["rsr-profile.a2ml"])],
-          &File.exists?/1
-        )
+    deed_files =
+      Path.wildcard(Hypatia.Paths.machine_tree_join(repo, ["descriptiles", "*.deed"]))
 
-    record_files = Enum.filter(candidates, &record_dialect?/1)
     deed = deed_state(repo)
 
     cond do
-      # The deed first: a broken chora deed fails 3.2.1 even when the
-      # remaining .a2ml files parse (#1117).
       deed == :broken ->
         :fail
 
-      record_files == [] ->
-        if deed == :ok, do: :pass, else: :fail
+      deed == :absent and deed_files == [] ->
+        :fail
 
-      Enum.all?(record_files, fn f ->
-        match?({:ok, _}, with({:ok, t} <- File.read(f), do: RecordDialect.parse(t)))
+      Enum.all?(deed_files, fn f ->
+        match?(
+          {:ok, _},
+          with({:ok, text} <- File.read(f), do: Hypatia.Deed.parse(text, Path.basename(f)))
+        )
       end) ->
         :pass
 
       true ->
         :fail
-    end
-  end
-
-  # A record-dialect file's first non-comment, non-blank line is a `[section]`
-  # header. Markup-dialect files open with `@` or prose. Cheap classifier that
-  # avoids validating one surface with the other's reader.
-  defp record_dialect?(path) do
-    with {:ok, content} <- File.read(path) do
-      content
-      |> String.split("
-")
-      |> Stream.map(&String.trim/1)
-      |> Enum.find(&(&1 != "" and not String.starts_with?(&1, "#")))
-      |> case do
-        line when is_binary(line) -> String.starts_with?(line, "[")
-        _ -> false
-      end
-    else
-      _ -> false
     end
   end
 

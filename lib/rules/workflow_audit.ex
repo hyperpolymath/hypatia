@@ -202,13 +202,18 @@ defmodule Hypatia.Rules.WorkflowAudit do
   job should declare an explicit timeout proportionate to its expected
   runtime; governance / lint jobs typically settle in 1-10 minutes.
 
-  Detection is regex-based: scan for top-level `jobs:` keys, then
-  verify the next ~20 lines after each job header carry a
-  `timeout-minutes:` line before another top-level key (`runs-on`,
-  `permissions`, `if`, `needs`, `outputs`, `name`, `steps`,
-  `concurrency`, `services`, `environment`, `strategy`,
-  `continue-on-error`, `defaults`, `container`). Emits one finding
-  per job that lacks one.
+  Detection parses the workflow as KYAML (`Hypatia.Workflow`, the
+  estate's YAML subset — standards YAML-POLICY D280/D307), not by
+  regex over lines: flow-style jobs (`build: {runs-on: ..., timeout-
+  minutes: 5}`), quoted keys and aliased jobs are read as the values
+  they are, and a `timeout-minutes:` inside a step or a comment does
+  not count. A workflow that does not parse as KYAML yields no
+  timeout findings here; the KYAML error is reported by the rules
+  that own it, and guessing at its jobs would be worse.
+
+  Reusable-workflow caller jobs (a job-level `uses:`) are EXEMPT: a
+  workflow_call job cannot carry a job-level `timeout-minutes:` — the
+  timeout lives in the called workflow's own jobs.
 
   Recipe: `recipe-add-workflow-timeout-minutes` (gitbot-fleet script
   `fix-workflow-timeout-minutes.sh` — auto-fixable; default 10m for
@@ -216,60 +221,28 @@ defmodule Hypatia.Rules.WorkflowAudit do
   """
   def check_missing_timeout_minutes(workflow_contents) when is_map(workflow_contents) do
     Enum.flat_map(workflow_contents, fn {filename, content} ->
-      # Naïve YAML scan: any `^  <key>:$` under top-level `jobs:`
-      # without a subsequent `^    timeout-minutes:` line before the
-      # next sibling block.
-      # Reusable-workflow caller jobs (a job-level `^    uses:` calling
-      # `org/repo/.github/workflows/x.yml@ref`) are EXEMPT: a workflow_call
-      # job cannot carry a job-level `timeout-minutes:` — the timeout lives
-      # in the called workflow's own jobs. Flagging them is a false positive.
-      lines = String.split(content, "\n")
-      acc0 = {MapSet.new(), MapSet.new(), MapSet.new(), false, nil}
+      case Hypatia.Workflow.parse(content, filename) do
+        {:ok, %Hypatia.Workflow{jobs: jobs}} ->
+          jobs
+          |> Enum.reject(&(&1.timeout_minutes != nil or &1.uses != nil))
+          |> Enum.map(fn job ->
+            %{
+              rule: "missing_timeout_minutes",
+              rule_id: "ERR-WF-013",
+              recipe_id: "recipe-add-workflow-timeout-minutes",
+              severity: :medium,
+              file: filename,
+              job: job.id,
+              description:
+                "Job `#{job.id}` in #{filename} has no `timeout-minutes:` declaration. " <>
+                  "Default is 6 hours — a stuck codeload fetch or runner hang can burn budget. " <>
+                  "Add `timeout-minutes: 10` (or proportional)."
+            }
+          end)
 
-      {jobs_seen, jobs_with_timeout, reusable_jobs} =
-        Enum.reduce(lines, acc0, fn line, {seen, with_to, reusable, in_j, curj} ->
-          cond do
-            String.match?(line, ~r/^jobs:\s*$/) ->
-              {seen, with_to, reusable, true, nil}
-
-            in_j and String.match?(line, ~r/^  [A-Za-z0-9_-]+:\s*$/) ->
-              [_, name] = Regex.run(~r/^  ([A-Za-z0-9_-]+):/, line)
-              {MapSet.put(seen, name), with_to, reusable, in_j, name}
-
-            (in_j and curj) && String.match?(line, ~r/^    timeout-minutes:\s*\d+/) ->
-              {seen, MapSet.put(with_to, curj), reusable, in_j, curj}
-
-            (in_j and curj) && String.match?(line, ~r/^    uses:\s*\S/) ->
-              {seen, with_to, MapSet.put(reusable, curj), in_j, curj}
-
-            String.match?(line, ~r/^[A-Za-z]/) ->
-              {seen, with_to, reusable, false, curj}
-
-            true ->
-              {seen, with_to, reusable, in_j, curj}
-          end
-        end)
-        |> then(fn {s, w, r, _, _} -> {s, w, r} end)
-
-      missing =
-        jobs_seen
-        |> MapSet.difference(jobs_with_timeout)
-        |> MapSet.difference(reusable_jobs)
-
-      Enum.map(missing, fn job_name ->
-        %{
-          rule: "missing_timeout_minutes",
-          rule_id: "ERR-WF-013",
-          recipe_id: "recipe-add-workflow-timeout-minutes",
-          severity: :medium,
-          file: filename,
-          job: job_name,
-          description:
-            "Job `#{job_name}` in #{filename} has no `timeout-minutes:` declaration. " <>
-              "Default is 6 hours — a stuck codeload fetch or runner hang can burn budget. " <>
-              "Add `timeout-minutes: 10` (or proportional)."
-        }
-      end)
+        _ ->
+          []
+      end
     end)
   end
 

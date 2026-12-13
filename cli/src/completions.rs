@@ -62,10 +62,7 @@ pub fn print_completion_instructions(shell: Shell) {
                 r#"# Bash completions for {bin_name}
 # Add to ~/.bashrc or ~/.bash_profile:
 
-# Option 1: Direct evaluation (slower startup)
-eval "$({bin_name} completions bash)"
-
-# Option 2: Pre-generate to file (recommended)
+# Pre-generate to file (recommended; no eval of generated output)
 {bin_name} completions bash > ~/.local/share/bash-completion/completions/{bin_name}
 
 # Or system-wide:
@@ -109,8 +106,9 @@ sudo {bin_name} completions fish > /usr/share/fish/vendor_completions.d/{bin_nam
         Shell::Elvish => {
             println!(
                 r#"# Elvish completions for {bin_name}
-# Add to ~/.elvish/rc.elv:
-eval ({bin_name} completions elvish | slurp)
+# Generate the completion file, then load it from ~/.elvish/rc.elv:
+#   {bin_name} completions elvish > ~/.config/elvish/lib/{bin_name}.elv
+#   use {bin_name}
 "#,
                 bin_name = bin_name
             );
@@ -118,10 +116,7 @@ eval ({bin_name} completions elvish | slurp)
         Shell::PowerShell => {
             println!(
                 r#"# PowerShell completions for {bin_name}
-# Add to $PROFILE:
-Invoke-Expression (& {bin_name} completions powershell | Out-String)
-
-# Or pre-generate:
+# Pre-generate (no Invoke-Expression of generated output):
 {bin_name} completions powershell > ~\Documents\PowerShell\Completions\_{bin_name}.ps1
 "#,
                 bin_name = bin_name
