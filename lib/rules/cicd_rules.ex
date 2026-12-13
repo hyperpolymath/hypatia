@@ -476,11 +476,14 @@ defmodule Hypatia.Rules.CicdRules do
     # the package fresh each run; `npm run <script>` re-enters the npm
     # toolchain even on repos that don't ship a package-lock.json.
     # Both are npm-ban evasion. Match either at line start or after a
-    # shell separator, with a trailing space-or-end to avoid prefix
-    # collisions (`npxyz`, `npmrc`).
+    # shell separator, with a word boundary to avoid prefix collisions
+    # (`npxyz`, `npmrc`). Quoted/flow separators count too: KYAML is a
+    # YAML subset and `.github/copilot/coding-agent.yml` is written in
+    # flow style, so `command: "npx"` is an executable command value,
+    # not prose (quoted grep/echo arguments are masked below).
     %{
       id: :npx_in_workflow,
-      pattern: ~r/(?:^|[\s;&|])(?:npx|npm[[:space:]]+run)\b/m,
+      pattern: ~r/(?:^|[\s;&|"'\[{,:])(?:npx|npm[[:space:]]+run)\b/m,
       reason:
         "npx / `npm run` in CI -- use `bunx` or `bun run` instead. JS runtime preference order: bun, then deno, then pnpm; npm only as a last resort when bun, deno and pnpm are all impossible (standards LANGUAGE-POLICY §1.3)",
       applies_to: ["*.yml", "*.yaml", "*.sh", "Justfile", "Mustfile"],
@@ -713,8 +716,10 @@ defmodule Hypatia.Rules.CicdRules do
     %{
       id: :eval_in_shell,
       pattern: ~r/\beval\b/,
-      reason: "eval banned in shell scripts -- use direct expansion or arrays",
-      applies_to: ["*.sh"],
+      reason:
+        "eval banned in shell scripts and workflow run-blocks -- use direct expansion or arrays; a shell command built from environment values is an injection risk",
+      applies_to: ["*.sh", "*.yml", "*.yaml"],
+      strip_yaml_comments: true,
       # C4: comments describing a payload or a usage example are prose, not
       # execution (standards#936/#939: every comment-line hit was a false positive).
       skip_comment_lines: true
