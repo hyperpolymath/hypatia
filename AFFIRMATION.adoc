@@ -4,8 +4,9 @@
 // RECONCILIATION (verified 2026-06-19 via public web): the hyperpolymath
 // `standards` repo defines NO AFFIRMATION format — only the seven A2ML files
 // (STATE/META/ECOSYSTEM/PLAYBOOK/AGENTIC/NEUROSYM/ANCHOR). This document is
-// therefore a NEW artifact following A2ML / RSR conventions; if the estate
-// wants it canonical, propose it upstream as an 8th A2ML format.
+// therefore a NEW artifact following RSR conventions. A2ML is fully retired
+// (13/12/2026), so if the estate wants it canonical, propose it upstream as
+// a deed clause, not as a new A2ML format.
 = AFFIRMATION — hypatia
 :affirmed-at: 2026-06-19T21:45Z
 :affirmed-by: Claude (Opus 4.8) on behalf of Jonathan D.A. Jewell (hyperpolymath)
@@ -99,5 +100,5 @@ realignment and are deliberately not re-attested in this document.
 Affirmation authored {affirmed-at} by {affirmed-by}. Reconciliation: as of
 2026-06-19, `hyperpolymath/standards` defines no AFFIRMATION format (verified
 via public web) — only the seven A2ML files; this document follows the
-A2ML / RSR conventions there and may be proposed upstream as a new (8th) A2ML
-format.
+RSR conventions there. A2ML is fully retired (13/12/2026), so any upstream
+proposal is a deed clause, not a new A2ML format.
