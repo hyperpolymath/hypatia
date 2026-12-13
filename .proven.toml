@@ -15,6 +15,9 @@ na = "smoke coverage is via dogfood-gate and ci.yml jobs; no separate umbrella s
 [categories.build.elixir]
 command = "mix compile --warnings-as-errors"
 
+[categories.fuzz.elixir]
+command = "mix test test/fuzz/kyaml_fuzz_test.exs"
+
 [categories.p2p.elixir]
 na = "cross-repo seams are exercised by standards-integration and estate-rescan workflows, not an umbrella p2p pair"
 
@@ -39,7 +42,7 @@ contract = { planned = "2027-02-28" }
 lifecycle = { planned = "2027-02-28" }
 property = "enforced"
 mutation = { planned = "2027-03-31" }
-fuzz = { planned = "2027-03-31" }
+fuzz = "enforced"
 compatibility = { planned = "2027-03-31" }
 type-safe = { planned = "2027-03-31" }
 execution-runtime = { na = "batch scanner/gate tooling; no interpreter/VM runtime surface" }
