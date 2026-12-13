@@ -62,7 +62,7 @@ defmodule Hypatia.Rules.DisambiguationRules do
     "docs/disambiguation/",
     "feedback_affinescript_ephapax_",
     "ECOSYSTEM.adoc",
-    "ECOSYSTEM.a2ml",
+    "ECOSYSTEM.deed",
     "CHANGELOG.md",
     "CHANGELOG.adoc",
     # The repos' own top-of-file admonitions:
@@ -70,8 +70,8 @@ defmodule Hypatia.Rules.DisambiguationRules do
     "/README.md",
     "CLAUDE.md",
     "AGENTS.md",
-    # AGENTIC.a2ml @disambiguation blocks:
-    "AGENTIC.a2ml",
+    # AGENTIC.deed @disambiguation blocks:
+    "AGENTIC.deed",
     # nextgen-languages itself:
     "/nextgen-languages/"
   ]
