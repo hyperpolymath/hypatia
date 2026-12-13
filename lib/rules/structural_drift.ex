@@ -35,10 +35,11 @@ defmodule Hypatia.Rules.StructuralDrift do
 
   @doc """
   SD001: Detect .scm state files anywhere in the repo.
-  These should have been migrated to .a2ml in
-  .machine_readable/descriptiles/.
+  These should have been migrated to descriptile deeds in
+  .machine_readable/descriptiles/ (or clauses of the repo chora deed);
+  A2ML is fully retired and is not a conversion target.
   Severity: critical (blocks compliance).
-  Action: convert to .a2ml, move to .machine_readable/descriptiles/, delete
+  Action: convert to .deed, move to .machine_readable/descriptiles/, delete
   .scm.
   Triggers: intensive scan of entire repo.
   """
@@ -61,7 +62,7 @@ defmodule Hypatia.Rules.StructuralDrift do
             file: Path.relative_to(path, repo_path),
             severity: :critical,
             reason:
-              "Legacy .scm state file -- must be converted to .machine_readable/descriptiles/#{String.replace_suffix(scm_file, ".scm", ".a2ml")}",
+              "Legacy .scm state file -- must be converted to .machine_readable/descriptiles/#{String.replace_suffix(scm_file, ".scm", ".deed")} (or a clause of the repo chora deed)",
             action: :convert_and_move,
             trigger_intensive: true
           }
@@ -75,9 +76,9 @@ defmodule Hypatia.Rules.StructuralDrift do
 
   @doc """
   SD002: Detect Trustfile.hs files anywhere in the repo.
-  These should be Trustfile.a2ml in .machine_readable/contractiles/trust/.
+  These should be Trustfile.deed in .machine_readable/contractiles/trust/.
   Severity: high.
-  Action: convert to a2ml, delete .hs.
+  Action: convert to deed, delete .hs.
   Triggers: intensive scan.
   """
   def sd002_trustfile_hs(repo_path) do
@@ -92,7 +93,7 @@ defmodule Hypatia.Rules.StructuralDrift do
             file: Path.relative_to(path, repo_path),
             severity: :high,
             reason:
-              "Legacy Trustfile.hs -- must be Trustfile.a2ml in .machine_readable/contractiles/trust/",
+              "Legacy Trustfile.hs -- must be Trustfile.deed in .machine_readable/contractiles/trust/",
             action: :convert_and_move,
             trigger_intensive: true
           }
@@ -100,13 +101,13 @@ defmodule Hypatia.Rules.StructuralDrift do
     end
   end
 
-  # ─── SD003: AI.djot (superseded by 0-AI-MANIFEST.a2ml) ────────────────
+  # ─── SD003: AI.djot (superseded by 0-AI-MANIFEST.deed) ────────────────
 
   @doc """
   SD003: Detect AI.djot files.
-  Superseded by 0-AI-MANIFEST.a2ml. Content should be merged into gatekeeper.
+  Superseded by 0-AI-MANIFEST.deed. Content should be merged into gatekeeper.
   Severity: high.
-  Action: merge into 0-AI-MANIFEST.a2ml, delete .djot.
+  Action: merge into 0-AI-MANIFEST.deed, delete .djot.
   """
   def sd003_ai_djot(repo_path) do
     case find_files(repo_path, "AI.djot") do
@@ -119,7 +120,7 @@ defmodule Hypatia.Rules.StructuralDrift do
             rule: "SD003",
             file: Path.relative_to(path, repo_path),
             severity: :high,
-            reason: "AI.djot superseded by 0-AI-MANIFEST.a2ml -- merge and delete",
+            reason: "AI.djot superseded by 0-AI-MANIFEST.deed -- merge and delete",
             action: :merge_and_delete,
             trigger_intensive: true
           }
@@ -136,30 +137,37 @@ defmodule Hypatia.Rules.StructuralDrift do
     "AGENTIC.a2ml",
     "NEUROSYM.a2ml",
     "PLAYBOOK.a2ml",
-    "ANCHOR.a2ml"
+    "ANCHOR.a2ml",
+    "CLADE.a2ml"
   ]
 
   @doc """
-  SD004: Detect descriptile files outside their canonical location.
-  Canonical location is .machine_readable/descriptiles/<file>.a2ml.
-  The old .machine_readable/6a2/<file>.a2ml directory is retired.
+  SD004: Detect retired A2ML descriptile files, wherever they sit.
+
+  A2ML is fully retired (13/12/2026): no location makes a
+  `descriptiles/<NAME>.a2ml` canonical any more, including
+  `.machine_readable/descriptiles/` itself. The carriers are the
+  descriptile deed `.machine_readable/descriptiles/<NAME>.deed` and the
+  corresponding clause of the repo chora deed ((anchor) has no deed
+  file; its clause is the only carrier).
   Severity: medium. This is layout drift, not a security finding, so it
   must not block a merge: a repository still on the old layout is not
   unsafe. The finding is `advisory: true`, so the CLI never counts it
-  towards exit 1 at any threshold (as WF026, WF027). The current canon keeps the descriptiles as clauses of the repo
-  deed, and the A2ML-to-deed conversion is kyX's (standards D312, D313).
-  Action: move to .machine_readable/descriptiles/ (unchanged for fixers).
+  towards exit 1 at any threshold (as WF026, WF027).
+  Action: convert to the descriptile deed / chora-deed clause and delete
+  the .a2ml (standards D312, D313).
   """
   def sd004_misplaced_a2ml(repo_path) do
     @a2ml_state_files
     |> Enum.flat_map(fn a2ml_file ->
-      wrong_locations = [
+      locations = [
         Path.join(repo_path, a2ml_file),
         Path.join([repo_path, ".machine_readable", a2ml_file]),
-        Path.join([repo_path, ".machine_readable", "6a2", a2ml_file])
+        Path.join([repo_path, ".machine_readable", "6a2", a2ml_file]),
+        Path.join([repo_path, ".machine_readable", "descriptiles", a2ml_file])
       ]
 
-      wrong_locations
+      locations
       |> Enum.filter(&File.exists?/1)
       |> Enum.map(fn path ->
         %{
@@ -168,11 +176,13 @@ defmodule Hypatia.Rules.StructuralDrift do
           severity: :medium,
           advisory: true,
           reason:
-            "Descriptile in retired location (layout drift, not a security issue); " <>
-              "the current canon keeps descriptiles as clauses of the repo deed, " <>
-              "converted by kyX (standards D312, D313)",
-          action: :move,
-          target: ".machine_readable/descriptiles/#{a2ml_file}"
+            "Retired A2ML descriptile (layout drift, not a security issue); " <>
+              "A2ML is fully retired -- convert to " <>
+              ".machine_readable/descriptiles/#{String.replace_suffix(a2ml_file, ".a2ml", ".deed")} " <>
+              "or the corresponding clause of the repo chora deed, and delete the .a2ml",
+          action: :convert_and_delete,
+          target:
+            ".machine_readable/descriptiles/#{String.replace_suffix(a2ml_file, ".a2ml", ".deed")}"
         }
       end)
     end)
@@ -301,26 +311,26 @@ defmodule Hypatia.Rules.StructuralDrift do
     end)
   end
 
-  # ─── SD007: Stale references in 0-AI-MANIFEST.a2ml ────────────────────
+  # ─── SD007: Stale references in 0-AI-MANIFEST.deed ────────────────────
 
   @stale_reference_patterns [
     {~r/STATE\.scm/,
-     "References STATE.scm -- should be .machine_readable/descriptiles/STATE.a2ml"},
-    {~r/META\.scm/, "References META.scm -- should be .machine_readable/descriptiles/META.a2ml"},
+     "References STATE.scm -- should be .machine_readable/descriptiles/STATE.deed or the (status) clause"},
+    {~r/META\.scm/, "References META.scm -- should be .machine_readable/descriptiles/META.deed"},
     {~r/ECOSYSTEM\.scm/,
-     "References ECOSYSTEM.scm -- should be .machine_readable/descriptiles/ECOSYSTEM.a2ml"},
+     "References ECOSYSTEM.scm -- should be .machine_readable/descriptiles/ECOSYSTEM.deed"},
     {~r/AGENTIC\.scm/,
-     "References AGENTIC.scm -- should be .machine_readable/descriptiles/AGENTIC.a2ml"},
+     "References AGENTIC.scm -- should be .machine_readable/descriptiles/AGENTIC.deed"},
     {~r/NEUROSYM\.scm/,
-     "References NEUROSYM.scm -- should be .machine_readable/descriptiles/NEUROSYM.a2ml"},
+     "References NEUROSYM.scm -- should be .machine_readable/descriptiles/NEUROSYM.deed"},
     {~r/PLAYBOOK\.scm/,
-     "References PLAYBOOK.scm -- should be .machine_readable/descriptiles/PLAYBOOK.a2ml"},
-    {~r/AI\.djot/, "References AI.djot -- file has been superseded by 0-AI-MANIFEST.a2ml"},
-    {~r/Trustfile\.hs/, "References Trustfile.hs -- should be Trustfile.a2ml"},
-    {~r/\.machine_readable\/STATE\.a2ml/,
-     "References .machine_readable/STATE.a2ml -- should be .machine_readable/descriptiles/STATE.a2ml"},
-    {~r/\.machine_readable\/META\.a2ml/,
-     "References .machine_readable/META.a2ml -- should be .machine_readable/descriptiles/META.a2ml"},
+     "References PLAYBOOK.scm -- should be .machine_readable/descriptiles/PLAYBOOK.deed"},
+    {~r/AI\.djot/, "References AI.djot -- file has been superseded by 0-AI-MANIFEST.deed"},
+    {~r/Trustfile\.hs/, "References Trustfile.hs -- should be Trustfile.deed"},
+    {~r/(?:STATE|META|ECOSYSTEM|AGENTIC|NEUROSYM|PLAYBOOK|ANCHOR|CLADE)\.a2ml/,
+     "References a retired A2ML descriptile -- should be the descriptile .deed or the corresponding chora-deed clause"},
+    {~r/0-AI-MANIFEST\.a2ml/,
+     "References 0-AI-MANIFEST.a2ml -- A2ML is retired; should be 0-AI-MANIFEST.deed"},
     {~r/\.machine_readable\/6a2\//,
      "References retired .machine_readable/6a2/ -- should be .machine_readable/descriptiles/"}
   ]
@@ -333,7 +343,7 @@ defmodule Hypatia.Rules.StructuralDrift do
   """
   def sd007_stale_references(repo_path) do
     files_to_check = [
-      Path.join(repo_path, "0-AI-MANIFEST.a2ml"),
+      Path.join(repo_path, "0-AI-MANIFEST.deed"),
       Path.join(repo_path, "README.adoc"),
       Path.join(repo_path, "README.md"),
       Path.join([repo_path, ".claude", "CLAUDE.md"])
@@ -772,9 +782,11 @@ defmodule Hypatia.Rules.StructuralDrift do
   # ─── Helpers ───────────────────────────────────────────────────────────
 
   @doc """
-  SD024: Detect executable policy that requires descriptiles in retired paths.
+  SD024: Detect executable policy that requires a retired A2ML descriptile.
 
-  A canonical tree can never satisfy such a check and SD004 simultaneously.
+  A2ML is fully retired, so a check for any `descriptiles/<NAME>.a2ml`
+  (or the older `.machine_readable/<NAME>.a2ml` / `6a2/` paths) can never
+  be satisfied by a canonical tree, and SD004 flags the file it demands.
   Report the policy file for reference repair; do not suggest recreating the
   retired file. Documentation and commented examples are outside this rule.
   """
@@ -793,7 +805,7 @@ defmodule Hypatia.Rules.StructuralDrift do
           |> Enum.with_index(1)
           |> Enum.flat_map(fn {line, number} ->
             legacy =
-              ~r/\.machine_readable\/(?:6a2\/)?(?:STATE|META|ECOSYSTEM|AGENTIC|NEUROSYM|PLAYBOOK|ANCHOR)\.a2ml/
+              ~r/\.machine_readable\/(?:descriptiles\/|6a2\/)?(?:STATE|META|ECOSYSTEM|AGENTIC|NEUROSYM|PLAYBOOK|ANCHOR|CLADE)\.a2ml/
 
             # Quoted examples are prose, but quoted literal paths and shell
             # command substitutions still participate in executable checks.
@@ -820,7 +832,7 @@ defmodule Hypatia.Rules.StructuralDrift do
                   line: number,
                   severity: :high,
                   reason:
-                    "CI policy requires a retired descriptile path; align the check with .machine_readable/descriptiles/",
+                    "CI policy requires a retired A2ML descriptile; align the check with the descriptile .deed or the chora-deed clause",
                   category: "RetiredDescriptilePolicy",
                   action: :update_reference,
                   recipe_id: "recipe-retired-descriptile-policy",
@@ -1074,7 +1086,7 @@ defmodule Hypatia.Rules.StructuralDrift do
         ".md",
         ".adoc",
         ".txt",
-        ".a2ml",
+        ".deed",
         ".contractile",
         ".toml",
         ".twasm"
@@ -1205,8 +1217,8 @@ defmodule Hypatia.Rules.StructuralDrift do
   defp strip_full_line_comments(content, ext) do
     leaders =
       case ext do
-        e when e in [".contractile", ".twasm"] -> [";"]
-        e when e in [".toml", ".a2ml"] -> ["#", ";"]
+        e when e in [".contractile", ".twasm", ".deed"] -> [";"]
+        e when e in [".toml"] -> ["#", ";"]
         _ -> []
       end
 
@@ -1284,22 +1296,24 @@ defmodule Hypatia.Rules.StructuralDrift do
 
   # ─── SD023: STATE.a2ml divergence (canonical vs retired) ───────────────
   #
-  # The canonical location is `.machine_readable/descriptiles/STATE.a2ml`.
-  # Some repos retain `.machine_readable/6a2/STATE.a2ml`; that directory is
-  # retired. When both exist, their `last-updated` fields must agree while the
-  # legacy copy is being removed, or consumers see the wrong reality.
+  # Both `.machine_readable/descriptiles/STATE.a2ml` and
+  # `.machine_readable/6a2/STATE.a2ml` are retired (A2ML is fully
+  # replaced by `.deed`). When both exist and their `last-updated`
+  # fields disagree, the conversion to STATE.deed / the (status) clause
+  # must take the freshest, or consumers see the wrong reality.
   #
   # Discovered on JoshuaJewell/paint-type 2026-06-02: two state files had
   # diverged. Caught by manual sweep; PR #49 unified them.
 
   @doc """
-  SD023: Detect divergence between canonical
-  `.machine_readable/descriptiles/STATE.a2ml` and retired
-  `.machine_readable/6a2/STATE.a2ml` when both exist.
+  SD023: Detect divergence between the two retired STATE.a2ml copies
+  (`.machine_readable/descriptiles/` and `.machine_readable/6a2/`)
+  when both exist.
 
-  Severity: medium (one is stale; consumers may read either).
-  Action: preserve the freshest canonical content and remove the retired
-  `6a2/` copy.
+  Severity: medium (one is stale; the deed conversion must take the
+  freshest).
+  Action: convert the freshest copy to STATE.deed / the (status)
+  clause and remove both .a2ml copies.
   """
   def sd023_state_a2ml_divergence(repo_path) do
     canonical = Path.join([repo_path, ".machine_readable", "descriptiles", "STATE.a2ml"])
@@ -1327,7 +1341,7 @@ defmodule Hypatia.Rules.StructuralDrift do
                 ".machine_readable/descriptiles/STATE.a2ml + .machine_readable/6a2/STATE.a2ml",
               severity: :medium,
               reason:
-                "STATE.a2ml divergence: canonical last-updated=#{canonical_date}, retired 6a2/ last-updated=#{legacy_date}. Preserve the canonical file and remove the retired copy.",
+                "STATE.a2ml divergence: descriptiles/ last-updated=#{canonical_date}, 6a2/ last-updated=#{legacy_date}. Convert the freshest copy to STATE.deed / the (status) clause and remove both retired .a2ml copies.",
               action: :retire_legacy_state,
               canonical_last_updated: canonical_date,
               legacy_last_updated: legacy_date,

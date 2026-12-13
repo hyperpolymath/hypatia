@@ -6,8 +6,8 @@ defmodule Hypatia.Rules.HonestCompletion do
   Honest completion audit -- cross-references claimed completion percentages
   against detectable evidence from the repository.
 
-  This is the antidote to inflated self-assessments. Parses STATE.a2ml
-  (or STATE.scm) from each repo and verifies claims against:
+  This is the antidote to inflated self-assessments. Parses STATE.deed
+  from each repo and verifies claims against:
   - Actual source file counts
   - Test file counts and test results
   - Build status (presence of build artifacts, CI green/red)
@@ -21,17 +21,18 @@ defmodule Hypatia.Rules.HonestCompletion do
   # ─── STATE file parsing ────────────────────────────────────────────────
 
   @doc """
-  Parse a STATE.a2ml file and extract claimed metrics.
+  Parse a STATE.deed file and extract claimed metrics.
   Returns a map of claimed values or {:error, reason}.
   """
   def parse_state_file(content) when is_binary(content) do
     claims = %{
-      completion_percentage: extract_number(content, ~r/completion[_-]percentage\s*=\s*(\d+)/i),
-      claimed_tests: extract_number(content, ~r/test[_-]count\s*=\s*(\d+)/i),
-      claimed_files: extract_number(content, ~r/total\s*=\s*(\d+)/i),
-      claimed_panels: extract_number(content, ~r/panels\s*=\s*(\d+)/i),
-      phase: extract_string(content, ~r/phase\s*=\s*"([^"]+)"/i),
-      status: extract_string(content, ~r/status\s*=\s*"([^"]+)"/i)
+      completion_percentage:
+        extract_number(content, ~r/:?completion[_-]percentage\s*=?\s*(\d+)/i),
+      claimed_tests: extract_number(content, ~r/:?test[_-]count\s*=?\s*(\d+)/i),
+      claimed_files: extract_number(content, ~r/:?total\s*=?\s*(\d+)/i),
+      claimed_panels: extract_number(content, ~r/:?panels\s*=?\s*(\d+)/i),
+      phase: extract_string(content, ~r/:?phase\s*=?\s*"([^"]+)"/i),
+      status: extract_string(content, ~r/:?status\s*=?\s*"([^"]+)"/i)
     }
 
     {:ok, claims}
@@ -64,12 +65,10 @@ defmodule Hypatia.Rules.HonestCompletion do
       has_tests_dir:
         File.dir?(Path.join(repo_path, "test")) or File.dir?(Path.join(repo_path, "tests")),
       has_proof_suite: proof_suite_checked_in_ci?(repo_path),
-      # State file location convention varies across the estate:
-      # most repos use .machine_readable/STATE.a2ml directly; some
-      # (including hypatia) namespace it under a profile dir like
-      # .machine_readable/6a2/STATE.a2ml. Check both — flagging
-      # the namespaced layout as "missing" produced a false positive
-      # on every repo that uses it.
+      # State carriers: a STATE.deed descriptile (directly under
+      # .machine_readable/ or in a subdirectory such as descriptiles/),
+      # or the (status) clause of the repo chora deed. A2ML is fully
+      # retired: STATE.a2ml / STATE.scm no longer count.
       has_state_file: state_file_exists?(repo_path)
     }
   end
@@ -94,15 +93,15 @@ defmodule Hypatia.Rules.HonestCompletion do
       end)
   end
 
-  # A2ML is retired. The deed-era carriers of state come first: a STATE.deed
-  # descriptile (A7 J15), or the top-level (status) clause of the repo's chora
-  # deed (state-v1-decision option B: the lifecycle claim is that clause). The
-  # legacy STATE.a2ml / STATE.scm still count for repos not yet migrated.
+  # A2ML is fully retired (13/12/2026). The carriers of state are a
+  # STATE.deed descriptile (A7 J15) or the top-level (status) clause of
+  # the repo's chora deed (state-v1-decision option B: the lifecycle
+  # claim is that clause). STATE.a2ml / STATE.scm do not count.
   defp state_file_exists?(repo_path) do
     chora_status_clause?(repo_path) or state_named_file_exists?(repo_path)
   end
 
-  @state_names ~w(STATE.deed STATE.a2ml STATE.scm)
+  @state_names ~w(STATE.deed)
 
   defp chora_status_clause?(repo_path) do
     with {:ok, path} <- Hypatia.Deed.repo_deed_path(repo_path),
@@ -122,7 +121,7 @@ defmodule Hypatia.Rules.HonestCompletion do
     if direct do
       true
     else
-      # Look for STATE.{deed,a2ml,scm} in any direct subdirectory of
+      # Look for STATE.deed in any direct subdirectory of
       # .machine_readable/. Bounded search (one level deep) so a
       # malicious repo can't tarpit us via deep nesting.
       case File.ls(mr) do
@@ -382,7 +381,7 @@ defmodule Hypatia.Rules.HonestCompletion do
           %{
             type: :no_state_file,
             detail:
-              "No state: no (status) clause in the repo deed, and no STATE.deed (or legacy STATE.a2ml or STATE.scm)",
+              "No state: no (status) clause in the repo deed, and no STATE.deed",
             severity: :low,
             deduction: 5
           }
@@ -422,16 +421,12 @@ defmodule Hypatia.Rules.HonestCompletion do
   # ─── Helpers ───────────────────────────────────────────────────────────
 
   defp find_state_file(repo_path) do
-    a2ml = Path.join(repo_path, ".machine_readable/STATE.a2ml")
-    # DEPRECATED: .scm fallback -- will be removed once all repos migrate to .a2ml
-    scm = Path.join(repo_path, ".machine_readable/STATE.scm")
+    candidates = [
+      Path.join(repo_path, ".machine_readable/descriptiles/STATE.deed"),
+      Path.join(repo_path, ".machine_readable/STATE.deed")
+    ]
 
-    cond do
-      File.exists?(a2ml) -> a2ml
-      # DEPRECATED: .scm fallback path
-      File.exists?(scm) -> scm
-      true -> nil
-    end
+    Enum.find(candidates, &File.exists?/1)
   end
 
   defp extract_number(content, regex) do

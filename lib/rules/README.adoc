@@ -19,7 +19,7 @@ any disagreement:
 
 * `Hypatia.Rules` (`rules.ex`) — facade over the rule modules.
 * `Hypatia.Rules.RuleLoader` + `Hypatia.Rules.RsrCriteria`
-  — standards-authored rule data (`.a2ml`) loaded as data, never as code.
+  — standards-authored rule data (`.a2ml`) loaded as data, never as code. (A2ML is fully retired for repo carriers; this loader remains only because `metadatastician/standards` still publishes its SSOT in that dialect — switch it when standards publishes the deed SSOT, and create no new `.a2ml`.)
 * `Hypatia.Rules.Learning` — outcome tracking, confidence, and pattern
   promotion (the live learning subsystem).
 

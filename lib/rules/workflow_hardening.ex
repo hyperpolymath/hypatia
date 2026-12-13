@@ -766,44 +766,45 @@ defmodule Hypatia.Rules.WorkflowHardening do
   @doc """
   WH006: A job has no `timeout-minutes:` declaration. The default is
   360 minutes (6h) — runaway jobs waste runner-minutes and mask hangs.
+
+  Parsed as KYAML (`Hypatia.Workflow`), not by regex: flow-style jobs,
+  quoted keys and aliased jobs are read as values, and a step-level
+  `timeout-minutes:` does not satisfy the job. A workflow that does
+  not parse as KYAML yields no WH006 findings. Reusable-workflow
+  caller jobs (job-level `uses:`) are exempt — GitHub rejects
+  `timeout-minutes:` there; the called workflow's jobs own theirs
+  (standards#943).
   """
   def wh006_missing_job_timeout(repo_path) do
     repo_path
     |> workflow_files()
     |> Enum.flat_map(fn path ->
-      content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
 
-      # Find every `jobs.<id>:` entry and check whether its block
-      # contains `timeout-minutes:` before the next job or end of file.
-      job_blocks = extract_job_blocks(content)
-
-      job_blocks
-      |> Enum.flat_map(fn {job_id, line_no, body} ->
-        # A reusable-workflow caller (`job: uses: ./.github/workflows/x.yml`)
-        # cannot carry `timeout-minutes:` — GitHub rejects the key there; the
-        # called workflow's own jobs own their timeouts (standards#943).
-        if Regex.match?(~r/^\s+timeout-minutes:/m, body) or reusable_caller_job?(body) do
-          []
-        else
-          [
+      case Workflow.parse(File.read!(path), rel) do
+        {:ok, %Workflow{jobs: jobs}} ->
+          jobs
+          |> Enum.reject(&(&1.timeout_minutes != nil or &1.uses != nil))
+          |> Enum.map(fn job ->
             %{
               rule: "WH006",
               file: rel,
               severity: :warn,
               reason:
-                "workflow #{rel}:#{line_no} job `#{job_id}` has no " <>
+                "workflow #{rel}:#{job.line} job `#{job.id}` has no " <>
                   "`timeout-minutes:` — defaults to 360 min on hang",
               action: :report,
               detail: %{
-                line: line_no,
-                job: job_id,
+                line: job.line,
+                job: job.id,
                 fix: "Add `timeout-minutes: <N>` (typical: 5-30) under the job."
               }
             }
-          ]
-        end
-      end)
+          end)
+
+        _ ->
+          []
+      end
     end)
   end
 
@@ -1556,80 +1557,6 @@ defmodule Hypatia.Rules.WorkflowHardening do
           indent_of(line) == key_indent and Regex.match?(~r/^\s*uses:\s*\S/, line)
         end)
     end
-  end
-
-  # Extract every job definition from the workflow content. Returns
-  # `[{job_id, line_no, body}]`. Approximate — assumes 2-space indent
-  # under `jobs:`.
-  defp extract_job_blocks(content) do
-    lines = String.split(content, "\n")
-    in_jobs? = false
-    jobs_indent = nil
-
-    # The final job is still in flight when the lines run out; it must be
-    # flushed too, or the last job of every workflow is never checked.
-    {acc, _, _, last} =
-      Enum.with_index(lines, 1)
-      |> Enum.reduce({[], in_jobs?, jobs_indent, nil}, fn
-        {line, _no}, {acc, false, _ji, _current} ->
-          if Regex.match?(~r/^jobs:\s*(?:#.*)?$/, line) do
-            {acc, true, nil, nil}
-          else
-            {acc, false, nil, nil}
-          end
-
-        {line, no}, {acc, true, nil, current} ->
-          case Regex.run(~r/^(\s+)([a-zA-Z0-9_-]+):\s*$/, line) do
-            [_, ws, job_id] ->
-              ji = String.length(ws)
-              acc2 = flush(acc, current)
-              {acc2, true, ji, {job_id, no, [line]}}
-
-            _ ->
-              {acc, true, nil, current}
-          end
-
-        {line, no}, {acc, true, jobs_indent, current} ->
-          case Regex.run(~r/^(\s+)([a-zA-Z0-9_-]+):\s*$/, line) do
-            [_, ws, job_id] ->
-              this_indent = String.length(ws)
-
-              if this_indent == jobs_indent do
-                acc2 = flush(acc, current)
-                {acc2, true, jobs_indent, {job_id, no, [line]}}
-              else
-                # Still in current job body
-                {acc, true, jobs_indent, append_line(current, line)}
-              end
-
-            _ ->
-              cond do
-                # A comment, at any indent, neither ends `jobs:` nor joins a
-                # job body: WH013 reads bodies as raw text, and
-                # `# the publisher used to git push` is not a write.
-                String.starts_with?(String.trim_leading(line), "#") ->
-                  {acc, true, jobs_indent, current}
-
-                line == "" or indent_of(line) >= jobs_indent + 1 ->
-                  {acc, true, jobs_indent, append_line(current, line)}
-
-                true ->
-                  acc2 = flush(acc, current)
-                  {acc2, false, nil, nil}
-              end
-          end
-      end)
-
-    acc |> flush(last) |> Enum.reverse()
-  end
-
-  defp append_line(nil, _), do: nil
-  defp append_line({id, no, body}, line), do: {id, no, [line | body]}
-
-  defp flush(acc, nil), do: acc
-
-  defp flush(acc, {id, no, body}) do
-    [{id, no, body |> Enum.reverse() |> Enum.join("\n")} | acc]
   end
 
   defp line_number_for_offset(content, offset) when offset >= 0 do

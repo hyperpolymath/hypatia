@@ -23,7 +23,7 @@ bashDeed : List TopItem
 bashDeed = [ProfileClause [BodyField KCapabilities (ListValue [StrAtom "bash"])]]
 
 source : ProfileSource
-source = MkProfileSource (Just A2mlOverridesDeed.bashDeed) (A2mlDeclares ["container"])
+source = MkProfileSource (Just A2mlOverridesDeed.bashDeed)
 
 invalid : declaredCapabilities A2mlOverridesDeed.source = CapsList ["container"]
 invalid = Refl

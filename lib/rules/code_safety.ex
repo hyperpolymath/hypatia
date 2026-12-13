@@ -1536,8 +1536,10 @@ defmodule Hypatia.Rules.CodeSafety do
     }
   ]
 
-  @scm_canonical_dir ".machine_readable"
-  @scm_file_names ~w(STATE.a2ml META.a2ml ECOSYSTEM.a2ml AGENTIC.a2ml NEUROSYM.a2ml PLAYBOOK.a2ml LANGUAGES.a2ml)
+  # Descriptile deeds (A2ML is fully retired, 13/12/2026): these belong
+  # in .machine_readable/descriptiles/, or as clauses of the chora deed.
+  @scm_canonical_dir ".machine_readable/descriptiles"
+  @scm_file_names ~w(STATE.deed META.deed ECOSYSTEM.deed AGENTIC.deed NEUROSYM.deed PLAYBOOK.deed LANGUAGES.deed)
 
   @doc """
   Returns the list of banned file extensions with severity and replacement suggestions.
@@ -1545,9 +1547,9 @@ defmodule Hypatia.Rules.CodeSafety do
   def banned_file_extensions, do: @banned_file_extensions
 
   @doc """
-  Returns the list of canonical SCM (Software Configuration Management) file names.
+  Returns the list of canonical descriptile deed file names.
 
-  These files should only appear in the `.machine_readable/` directory.
+  These files should only appear in `.machine_readable/descriptiles/`.
   """
   def scm_file_names, do: @scm_file_names
 
@@ -1577,7 +1579,7 @@ defmodule Hypatia.Rules.CodeSafety do
     end)
   end
 
-  @doc "Check if any SCM files exist outside .machine_readable/"
+  @doc "Check if any descriptile deeds exist outside .machine_readable/descriptiles/"
   def check_scm_locations(file_list) do
     Enum.flat_map(@scm_file_names, fn scm ->
       file_list

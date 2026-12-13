@@ -7,6 +7,10 @@
 -- by evaluation, plus the module's theorems applied to them.
 -- scripts/check-verdicts.sh requires Idris2 to ACCEPT this module; the
 -- RSR-profile cases in tests/reject/ are the other half.
+--
+-- A2ML is fully retired (13/12/2026): the chora deed's top-level
+-- (rsr-profile …) clause is the only carrier, so there is no legacy
+-- state to construct here at all.
 
 module RsrProfileResolution
 
@@ -25,7 +29,7 @@ deedEra =
   ]
 
 -- Strings and symbols alike, in order.
-deedEraDeclares : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.deedEra) A2mlMissing)
+deedEraDeclares : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.deedEra))
                   = CapsList ["container", "rust"]
 deedEraDeclares = Refl
 
@@ -35,24 +39,23 @@ bashBody = [BodyField KOther ScalarValue, BodyField KCapabilities (ListValue [St
 bashDeed : List TopItem
 bashDeed = [OtherTopField, ProfileClause RsrProfileResolution.bashBody]
 
--- The deed wins over a legacy .a2ml beside it.
-deedWins : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.bashDeed) (A2mlDeclares ["container"]))
+deedDecidesHere : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.bashDeed))
            = CapsList ["bash"]
-deedWins = deedPrecedence bashDeed (A2mlDeclares ["container"]) bashBody Refl [StrAtom "bash"] [] Refl
+deedDecidesHere = deedDecides bashDeed bashBody Refl [StrAtom "bash"] [] Refl
 
--- Two clauses declare nothing, and the .a2ml is not consulted.
+-- Two clauses declare nothing.
 dupDeed : List TopItem
 dupDeed =
   [ ProfileClause [BodyField KCapabilities (ListValue [StrAtom "bash"])]
   , ProfileClause [BodyField KCapabilities (ListValue [StrAtom "rust"])]
   ]
 
-dupDeclaresNothing : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.dupDeed) (A2mlDeclares ["bash"]))
+dupDeclaresNothing : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.dupDeed))
                      = CapsNone
-dupDeclaresNothing = duplicateDeclaresNothing dupDeed (A2mlDeclares ["bash"]) Refl
+dupDeclaresNothing = duplicateDeclaresNothing dupDeed Refl
 
-dupFails : criterion322 (MkProfileSource (Just RsrProfileResolution.dupDeed) (A2mlDeclares ["bash"])) = Fail
-dupFails = duplicateFailsCriterion dupDeed (A2mlDeclares ["bash"]) Refl
+dupFails : criterion322 (MkProfileSource (Just RsrProfileResolution.dupDeed)) = Fail
+dupFails = duplicateFailsCriterion dupDeed Refl
 
 -- `(rsr-profile :version "1.0.0")`: one clause, no list.
 listlessBody : List BodyItem
@@ -61,71 +64,45 @@ listlessBody = [BodyField KOther ScalarValue]
 listlessDeed : List TopItem
 listlessDeed = [ProfileClause RsrProfileResolution.listlessBody]
 
-listlessNothing : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.listlessDeed) (A2mlDeclares ["bash"]))
+listlessNothing : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.listlessDeed))
                   = CapsNone
-listlessNothing = listlessDeclaresNothing listlessDeed (A2mlDeclares ["bash"]) listlessBody Refl Refl
+listlessNothing = listlessDeclaresNothing listlessDeed listlessBody Refl Refl
 
-listlessFails : criterion322 (MkProfileSource (Just RsrProfileResolution.listlessDeed) (A2mlDeclares ["bash"])) = Fail
-listlessFails = listlessFailsCriterion listlessDeed (A2mlDeclares ["bash"]) listlessBody Refl Refl
+listlessFails : criterion322 (MkProfileSource (Just RsrProfileResolution.listlessDeed)) = Fail
+listlessFails = listlessFailsCriterion listlessDeed listlessBody Refl Refl
 
 -- A capabilities field that is not a list is skipped; a later list is read.
 scalarThenList : declaredCapabilities
                    (MkProfileSource
                      (Just [ProfileClause [ BodyField KCapabilities ScalarValue
-                                          , BodyField KCapabilities (ListValue [StrAtom "a"]) ]])
-                     A2mlMissing)
+                                          , BodyField KCapabilities (ListValue [StrAtom "a"]) ]]))
                  = CapsList ["a"]
 scalarThenList = Refl
 
 -- An empty list is a declared (empty) profile, not `:none`.
 emptyListDeclared : scorecardProfilePresent
                       (declaredCapabilities
-                        (MkProfileSource (Just [ProfileClause [BodyField KCapabilities (ListValue [])]])
-                                         A2mlMissing))
+                        (MkProfileSource (Just [ProfileClause [BodyField KCapabilities (ListValue [])]])))
                     = True
 emptyListDeclared = Refl
 
 -- `(notes (rsr-profile :capabilities ("container")))`: a nested clause is not
--- the profile, so the reader falls back to the (missing) .a2ml.
+-- the profile, and there is no fallback carrier.
 nestedDeed : List TopItem
 nestedDeed = [OtherTopField, OtherClause]
 
-nestedFallsBack : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.nestedDeed) A2mlMissing)
+nestedDeclaresNothing : declaredCapabilities (MkProfileSource (Just RsrProfileResolution.nestedDeed))
                   = CapsNone
-nestedFallsBack = fallbackNoClause nestedDeed A2mlMissing Refl
+nestedDeclaresNothing = noClauseDeclaresNothing nestedDeed Refl
 
--- The legacy carrier on its own.
-a2mlOnly : declaredCapabilities (MkProfileSource Nothing (A2mlDeclares ["container", "rust"]))
-           = CapsList ["container", "rust"]
-a2mlOnly = fallbackNoDeed (A2mlDeclares ["container", "rust"])
+-- Empty repo: no deed; 3.2.2 fails and no profile is present.
+emptyRepoFails : criterion322 (MkProfileSource Nothing) = Fail
+emptyRepoFails = noDeedFails
 
--- Empty repo: no deed, no .a2ml; 3.2.2 fails and no profile is present.
-emptyRepoFails : criterion322 (MkProfileSource Nothing A2mlMissing) = Fail
-emptyRepoFails = Refl
-
--- 3.2.2 agrees with the scorecard on the cases bffd76a fixed.
-nothingIsNotAbsent : Not (DeclaresNothing = Absent)
-nothingIsNotAbsent Refl impossible
-
-dupAgrees : passes (criterion322 (MkProfileSource (Just RsrProfileResolution.dupDeed) (A2mlDeclares ["bash"])))
-            = scorecardProfilePresent
-                (declaredCapabilities (MkProfileSource (Just RsrProfileResolution.dupDeed) (A2mlDeclares ["bash"])))
-dupAgrees = deedDecidedAgrees (MkProfileSource (Just dupDeed) (A2mlDeclares ["bash"])) nothingIsNotAbsent
-
--- The case that diverged before the 3.2.2 fix: no deed clause and an .a2ml
--- that exists but yields no capabilities list.  3.2.2 now fails, and agrees
--- with the scorecard, which reports no profile.
-emptyA2mlFailsHere : criterion322 (MkProfileSource Nothing A2mlDeclaresNothing) = Fail
-emptyA2mlFailsHere = emptyA2mlFails
-
-emptyA2mlNotPresent : scorecardProfilePresent (declaredCapabilities (MkProfileSource Nothing A2mlDeclaresNothing))
+emptyRepoNotPresent : scorecardProfilePresent (declaredCapabilities (MkProfileSource Nothing))
                       = False
-emptyA2mlNotPresent = Refl
+emptyRepoNotPresent = Refl
 
-emptyA2mlAgrees : passes (criterion322 (MkProfileSource Nothing A2mlDeclaresNothing))
-                  = scorecardProfilePresent (declaredCapabilities (MkProfileSource Nothing A2mlDeclaresNothing))
-emptyA2mlAgrees = profilePresentAgrees (MkProfileSource Nothing A2mlDeclaresNothing)
-
--- A2ML with a list and no deed: 3.2.2 passes.
-a2mlListPasses : criterion322 (MkProfileSource Nothing (A2mlDeclares ["bash"])) = Pass
-a2mlListPasses = Refl
+emptyRepoAgrees : passes (criterion322 (MkProfileSource Nothing))
+                  = scorecardProfilePresent (declaredCapabilities (MkProfileSource Nothing))
+emptyRepoAgrees = profilePresentAgrees (MkProfileSource Nothing)

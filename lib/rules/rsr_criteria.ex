@@ -13,7 +13,14 @@ defmodule Hypatia.Rules.RsrCriteria do
   in the A2ML record dialect; this module parses it via
   `Hypatia.A2ml.RecordDialect` and exposes the criteria as a queryable set.
 
-  It does NOT itself score repositories — that is a later increment. It provides
+  It does NOT itself score repositories — that is a later increment.
+  A2ML is fully retired for repository carriers (13/12/2026). This loader
+  remains only because `metadatastician/standards` still publishes its
+  SSOT in the A2ML dialect (`hypatia-rules/*.a2ml`,
+  `0-canon/rsr/rsr-criteria-v2.a2ml`); renaming the extension here would
+  load nothing. Switch to the deed SSOT when standards publishes it;
+  create no new `.a2ml`.
+  It provides
   the *catalogue*: every criterion with its id, tier, gating capability, and
   detection rule, plus the tier thresholds. A criterion's `detect` field is the
   hypatia rule id that checks it (or the literal `"manual"`), which is the join

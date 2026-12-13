@@ -61,7 +61,7 @@ let base = import "../_base.ncl" in
   # bust adds record_recovery_times for performance tier feeding.
   run = base.run_defaults & {
     on_any_fail = "exit-nonzero",         # missing or broken recovery blocks merge
-    report_format = "a2ml",
+    report_format = "deed",
     emit_summary = true,
     record_recovery_times = true,         # feeds the performance tier
   },

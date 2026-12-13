@@ -27,7 +27,7 @@ dupDeed =
   ]
 
 source : ProfileSource
-source = MkProfileSource (Just DuplicatedClausePassesProfileCriterion.dupDeed) (A2mlDeclares ["bash"])
+source = MkProfileSource (Just DuplicatedClausePassesProfileCriterion.dupDeed)
 
 invalid : criterion322 DuplicatedClausePassesProfileCriterion.source = Pass
 invalid = Refl
