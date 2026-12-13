@@ -39,3 +39,12 @@ defmodule Hypatia.KyamlSpecMutationTest do
     assert {:ok, [_]} = Kyaml.parse("a: before\tafter\n")
   end
 end
+
+# The deterministic KYAML/workflow mutation-fuzz gate lives in
+# test/fuzz/kyaml_fuzz_test.exs. It is loaded here because this file is
+# already in CI's targeted test list, whereas workflow files cannot be
+# updated by the connector (403); without this line the fuzz gate would
+# exist but never run, which is exactly the dormant-evidence failure the
+# proven census must not claim. Remove this require once ci.yml lists
+# test/fuzz/kyaml_fuzz_test.exs directly.
+Code.require_file("fuzz/kyaml_fuzz_test.exs", __DIR__)
