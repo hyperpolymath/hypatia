@@ -172,8 +172,9 @@ for required in "SECURITY.md" ".editorconfig" "LICENSE"; do
         ((missing_files++)) || true
     fi
 done
-# AI manifest check: the deed is the front door; the legacy A2ML names still count
-if [ ! -f "$TARGET_REPO/0-AI-MANIFEST.deed" ] && [ ! -f "$TARGET_REPO/0-AI-MANIFEST.a2ml" ] && [ ! -f "$TARGET_REPO/AI.a2ml" ]; then
+# AI manifest check: the deed is the front door. A2ML is fully retired
+# (13/12/2026): a legacy .a2ml manifest does not satisfy this check.
+if [ ! -f "$TARGET_REPO/0-AI-MANIFEST.deed" ] && ! compgen -G "$TARGET_REPO/*_chora.deed" > /dev/null; then
     echo -e "${RED}  ✗ MISSING: AI manifest (0-AI-MANIFEST.deed)${NC}"
     ((missing_files++)) || true
 fi
@@ -224,8 +225,8 @@ fi
 [ ! -f "$TARGET_REPO/guix.scm" ] && echo -e "${YELLOW}  [UX006] Missing guix.scm${NC}" && ISSUE_COUNT=$((ISSUE_COUNT + 1))
 [ ! -f "$TARGET_REPO/llm-warmup-user.md" ] && echo -e "${YELLOW}  [UX007] Missing llm-warmup-user.md${NC}" && ISSUE_COUNT=$((ISSUE_COUNT + 1))
 [ ! -f "$TARGET_REPO/EXPLAINME.adoc" ] && echo -e "${YELLOW}  [UX008] Missing EXPLAINME.adoc${NC}" && ISSUE_COUNT=$((ISSUE_COUNT + 1))
-if [ -f "$TARGET_REPO/0-AI-MANIFEST.a2ml" ]; then
-    MANIFEST_LINES=$(wc -l < "$TARGET_REPO/0-AI-MANIFEST.a2ml")
+if [ -f "$TARGET_REPO/0-AI-MANIFEST.deed" ]; then
+    MANIFEST_LINES=$(wc -l < "$TARGET_REPO/0-AI-MANIFEST.deed")
     [ "$MANIFEST_LINES" -gt 500 ] && echo -e "${YELLOW}  [UX009] AI manifest oversized ($MANIFEST_LINES lines > 500)${NC}" && ISSUE_COUNT=$((ISSUE_COUNT + 1))
 fi
 [ ! -f "$TARGET_REPO/.machine_readable/ADJUST.contractile" ] && echo -e "${YELLOW}  [UX010] Missing ADJUST.contractile (accessibility)${NC}" && ISSUE_COUNT=$((ISSUE_COUNT + 1))
