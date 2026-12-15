@@ -35,7 +35,7 @@ It combines:
 
 === Neural advice, symbolic gate, then the world
 
-image:docs/assets/kenneth-hypatia-flow.svg[Hypatia flow: symbolic rules and TriangleRouter route a finding; the neural blackboard as a neural workspace (RBF novelty, PageRank trust, MoE, ESN and LSM reservoirs, GNN placeholder, VAE placeholder and proposed TAE chosen between by a secondary router under separate routing rules, Sequence heuristic, and ProverRecommender outside the coordinator) advises and can only demote; a symbolic gate applies the DispatchGuard ceiling and outcome annealing; FleetDispatcher applies Kin.Gate review on the fleet side before acting in the world as a pull request, advisory or report. Verified E0 outcomes feed back. Kenneth the singing dog is a mascot, not a runtime component.,width=1000]
+image:docs/assets/kenneth-hypatia-flow.svg[Hypatia flow: symbolic rules and TriangleRouter route a finding; the neural blackboard as a neural workspace (RBF novelty, PageRank trust, MoE, ESN and LSM reservoirs, GNN placeholder, VAE placeholder and proposed TAE as an exclusive-or pair chosen by a secondary router under separate routing rules, Sequence heuristic, and ProverRecommender outside the coordinator) advises in parallel, hub-and-spoke, never in series, and can only demote; a symbolic gate checks identity and provenance against the VeriSim hub and applies the DispatchGuard ceiling and outcome annealing; FleetDispatcher applies Kin.Gate review on the fleet side before acting in the world as a pull request, advisory or report, and its arrow to verified E0 outcomes runs outside the blackboard. Kenneth the singing dog is a mascot, not a runtime component.,width=1000]
 
 The neural layer never acts directly. Novel or unavailable neural assessment
 demotes or holds; confidence can only be lowered by neural advice; and
@@ -64,9 +64,14 @@ executive: distinct subsystems coordinated through one workspace. It is an
 analogy, not an identity claim about Hypatia or about cognition.
 
 On the encoder slot, the decision is to keep both a VAE and a topological
-autoencoder (TAE), with a secondary router sending each interpretation task
-to the encoder that fits it: the VAE for soft, statistical cluster
-structure, the TAE where manifold or loop structure is worth preserving.
+autoencoder (TAE) as an *exclusive-or* pair: a secondary router sends each
+interpretation task to exactly one encoder — the VAE for soft, statistical
+cluster structure, or the TAE where manifold or loop structure is worth
+preserving. Not both in series (no VAE → TAE chaining, where the second
+encoder would inherit the first's distortions) and not split-and-remerge
+(no averaging two latent spaces into an unaccountable blend). One task, one
+encoder, one logged choice; comparison between encoders happens offline, by
+ablation, not inside a live interpretation.
 That router is governed by neurosymbolic rules, but by a _separate_ routing
 rule set: routing rules choose the encoder and log the choice with
 provenance; they do not authorise repair or thinking work. Repair and
@@ -79,16 +84,155 @@ clustering on E0-verified outcomes, with a topology-preservation metric for
 the TAE and a lift receipt, before the router's choice can affect
 confidence. Until then both slots stay labelled zero weight.
 
+Topology rules, so the diagram cannot be misread:
+
+* *Parallel, never series.* Findings fan out to the networks in parallel,
+  hub-and-spoke through the blackboard bus. No network consumes another
+  network's paraphrase as its input — no Chinese-whispers chain in which
+  each step quietly re-interprets the last. Each network sees the original
+  finding plus typed, provenance-carrying blackboard entries.
+* *The fleet arrow stays outside the blackboard.* Dispatch and verified
+  outcomes are world-side events; they do not flow through the neural
+  workspace. Outcomes re-enter only as E0 receipts.
+* *VeriSim is the integration and identity hub.* Canonical identities for
+  repositories, patterns, recipes, findings and events, and the provenance
+  receipts that tie them together, belong in VeriSim — today the
+  `verisim-data` flat-file store read through VCL (`lib/verisim_connector.ex`,
+  with file-I/O fallback), and `verisim-api` when it is deployed
+  (link:docs/operations/verisim-api-deployment.adoc[runbook]; the API is not
+  deployed yet, so no native graph/vector/temporal modality is claimed).
+  The symbolic gate is where that hub is consulted: before dispatch, the
+  gate checks that the finding, recipe and target identities resolve in
+  VeriSim and that their provenance chain is intact, failing closed to
+  report-only when they do not. Neural advice may lower confidence; it may
+  never mint, merge or rename an identity.
+
+.Data-flow diagram, level 0 — context
 [source,mermaid]
 -----
 flowchart LR
-  A[Symbolic rules: findings] --> B[TriangleRouter]
-  B --> C[Neural workspace: RBF, trust, MoE, ESN, LSM, GNN, VAE|TAE via secondary router, Sequence]
-  C --> D{Symbolic gate: DispatchGuard + annealing}
-  D --> E[FleetDispatcher + Kin.Gate review]
-  E --> F[World: PR / advisory / report]
-  F --> G[Verified outcomes: E0]
-  G --> C
+  SCAN[Scanners / estate repos] -->|scan results| VS[(VeriSim hub: verisim-data today, verisim-api proposed)]
+  VS -->|patterns, recipes, identities| RULES[Symbolic rules + TriangleRouter]
+  RULES -->|finding, in parallel| NW[Neural workspace: blackboard]
+  NW -->|advice, demote-only| GATE{Symbolic gate: identity/provenance + DispatchGuard + annealing}
+  VS -.->|canonical IDs, receipts| GATE
+  GATE --> FLEET[FleetDispatcher + Kin.Gate review]
+  FLEET --> WORLD[World: PR / advisory / report]
+  WORLD --> OUT[Verified outcomes: E0]
+  OUT -->|receipts| VS
+  OUT -->|feedback| NW
+-----
+
+.Data-flow diagram, level 1 — inside the neural workspace
+[source,mermaid]
+-----
+flowchart TB
+  FINDING[Original finding] --> BUS[Blackboard bus: typed, provenance-carrying entries]
+  BUS <--> RBF[RBF novelty]
+  BUS <--> TRUST[Trust / PageRank]
+  BUS <--> MOE[MoE]
+  BUS <--> ESN[ESN reservoir]
+  BUS <--> LSM[LSM reservoir]
+  BUS <--> GNN[GNN placeholder]
+  BUS <--> SEQ[Sequence heuristic]
+  ROUTER{Secondary router: routing rules only} -->|exclusive-or| VAE[VAE placeholder]
+  ROUTER -->|exclusive-or| TAE[TAE proposed]
+  VAE <--> BUS
+  TAE <--> BUS
+  RBF -.->|via bus, real read today| GNN
+  MOE -.->|via bus, real read today| ESN
+  BUS -->|advice, demote-only| GATE[Symbolic gate]
+-----
+
+Per-network rationale for users, platform maintainers, developers and
+theorists is in link:docs/wiki-pages/Neural-Workspace.md[the Neural Workspace
+wiki page source] (wiki sync needed after merge).
+
+=== A blackboard, not a black box
+
+The blackboard is inspectable state, not hidden state. Every neural entry
+must be readable, attributable and retractable: which network wrote it, in
+which round, from which finding identity, with what support, and whether it
+carried weight. A network whose entry cannot be inspected in that form does
+not get to influence dispatch. That is the difference between a blackboard
+(shared, legible workspace) and a black box (opaque aggregate score).
+
+Entry management belongs in the typed DSL, not in ad-hoc map writes. VCL —
+the VeriSim Consonance Language, in its VCL-total typed form — is the
+grammar for that: statements are propositions and epistemic requests to a
+consonance engine (`DECLARE`, `ASSERT`, `RETRACT`, `INSPECT`, `VERIFY`, plus
+`MERGE` / `SPLIT` / `NORMALISE`), not queries against a passive store.
+Design grammar for neural entries (not yet the running ETS blackboard in
+`lib/neural/blackboard.ex`, whose entries are source-qualified but untyped):
+
+[source,ebnf]
+-----
+neural-entry  = declare | assert | retract | inspect | verify ;
+declare       = "DECLARE" network-id "AS" entry-type [ "WEIGHT" weight ] ;
+assert        = "ASSERT" entry-id ":" entry-type
+                "FROM" network-id "ROUND" round-id
+                "ABOUT" finding-id "SUPPORT" support-set
+                "VALUE" typed-value ;
+retract       = "RETRACT" entry-id "BECAUSE" reason ;
+inspect       = "INSPECT" entry-id [ "PROVENANCE" | "SUPPORT" ] ;
+verify        = "VERIFY" entry-id "AGAINST" outcome-receipt-id ;
+entry-type    = "Novelty" | "Trust" | "DomainConfidence" | "Trajectory"
+              | "TemporalAnomaly" | "GraphCluster" | "InterpretationCluster"
+              | "Choreography" | "ProverChoice" | "RoutingChoice" ;
+weight        = "zero" | "advisory" | "demote-only" ;
+support-set   = "{" support { "," support } "}" ;
+-----
+
+Consonance is the check that the modalities agree: an entry whose finding
+identity, support set or provenance does not resolve in VeriSim, or whose
+declared type and value disagree, is not consonant and must not reach the
+symbolic gate as advice. Retraction is first-class: withdrawing a support
+retracts exactly the entries and verdicts that depended on it, and no
+others. The coordinator's six phases are a scheduling order, not a semantic
+series chain: phase order must never become Chinese whispers, where a later
+network's input is an earlier network's reinterpretation rather than the
+original finding plus typed entries.
+
+.Consonance database — entity-relationship diagram (design; verisim-data flat files today)
+[source,mermaid]
+-----
+erDiagram
+  IDENTITY ||--o{ FINDING : "identifies"
+  IDENTITY ||--o{ PATTERN : "identifies"
+  IDENTITY ||--o{ RECIPE : "identifies"
+  PATTERN ||--o{ FINDING : "instantiated as"
+  RECIPE ||--o{ GATE_VERDICT : "proposed in"
+  FINDING ||--o{ NEURAL_ENTRY : "about"
+  NETWORK ||--o{ NEURAL_ENTRY : "asserts"
+  NEURAL_ENTRY }o--o{ SUPPORT : "depends on"
+  ROUTING_CHOICE ||--o{ NEURAL_ENTRY : "selects encoder for"
+  GATE_VERDICT }o--o{ NEURAL_ENTRY : "advised by, demote-only"
+  GATE_VERDICT ||--o| DISPATCH : "authorises"
+  DISPATCH ||--o| OUTCOME_RECEIPT : "verified by"
+  OUTCOME_RECEIPT }o--o{ SUPPORT : "confirms or retracts"
+  IDENTITY {
+    string canonical_id
+    string kind
+    string provenance
+  }
+  NEURAL_ENTRY {
+    string entry_id
+    string entry_type
+    string network_id
+    string round_id
+    string weight "zero, advisory or demote-only"
+    string status "asserted, retracted or verified"
+  }
+  GATE_VERDICT {
+    string verdict_id
+    string ceiling
+    string support_set
+  }
+  OUTCOME_RECEIPT {
+    string receipt_id
+    string event_id
+    string result "E0 true outcome"
+  }
 -----
 
 === Core philosophy
