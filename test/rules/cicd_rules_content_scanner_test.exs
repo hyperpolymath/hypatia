@@ -49,8 +49,16 @@ defmodule Hypatia.Rules.CicdRules.ContentScannerTest do
       refute Enum.any?(findings, &(&1.rule == :innerhtml_usage))
     end
 
-    test "eval_in_shell does NOT fire on .yml", %{dir: dir} do
+    # #1272 widened applies_to from *.sh to *.sh/*.yml/*.yaml (workflow
+    # run-blocks), so the boundary is now a file outside those globs.
+    test "eval_in_shell fires on a .yml run-block", %{dir: dir} do
       File.write!(Path.join(dir, "ci.yml"), "steps:\n  - run: eval xyz\n")
+      findings = CicdRules.scan_content_patterns(dir)
+      assert Enum.any?(findings, &(&1.rule == :eval_in_shell))
+    end
+
+    test "eval_in_shell does NOT fire on .md (applies_to is *.sh/*.yml/*.yaml)", %{dir: dir} do
+      File.write!(Path.join(dir, "NOTES.md"), "Never run: eval xyz\n")
       findings = CicdRules.scan_content_patterns(dir)
       refute Enum.any?(findings, &(&1.rule == :eval_in_shell))
     end
