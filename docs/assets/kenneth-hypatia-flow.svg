@@ -1,61 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
-<title id="title">Kenneth the singing dog watches Hypatia's neural-to-symbolic gate</title>
-<desc id="desc">Findings pass through symbolic rules and the TriangleRouter, then the neural blackboard advises. A symbolic gate — DispatchGuard, outcome annealing and the Kin gate — can only demote or hold. Only then does the FleetDispatcher act in the world as a pull request, advisory or report. Verified outcomes feed back for learning.</desc>
-<style>
-  .box{fill:#fff;stroke:#334155;stroke-width:2.5;rx:14}
-  .sym{fill:#e0f2fe}.neu{fill:#fef3c7}.gate{fill:#dcfce7}.world{fill:#ede9fe}
-  text{font-family:Verdana,Geneva,sans-serif;fill:#0f172a}
-  .h{font-size:25px;font-weight:700}.s{font-size:18px}.xs{font-size:15px;fill:#475569}
-  .arr{stroke:#334155;stroke-width:3;fill:none;marker-end:url(#a)}
-</style>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" role="img" aria-labelledby="title desc">
+<title id="title">Hypatia neural-to-symbolic flow, with Kenneth the singing dog as mascot</title>
+<desc id="desc">Symbolic rules and TriangleRouter route findings. The neural blackboard contains RBF, trust, MoE, ESN, LSM, GNN, VAE, Sequence and an outside ProverRecommender; it advises and can only demote. A symbolic gate applies DispatchGuard and outcome annealing. FleetDispatcher then applies Kin.Gate review on the fleet side before acting in the world. Verified E0 outcomes feed back. Kenneth is a mascot, not a runtime component.</desc>
+<style>.box{fill:#fff;stroke:#334155;stroke-width:2.5}.sym{fill:#e0f2fe}.neu{fill:#fffbeb}.gate{fill:#dcfce7}.world{fill:#ede9fe}.sub{fill:#fff;stroke:#94a3b8;stroke-width:1.5}text{font-family:Verdana,Geneva,sans-serif;fill:#0f172a}.h{font-size:24px;font-weight:700}.s{font-size:17px}.xs{font-size:14px;fill:#475569}.arr{stroke:#334155;stroke-width:3;fill:none;marker-end:url(#a)}.dash{stroke-dasharray:7 6}</style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker></defs>
-<rect width="1200" height="560" fill="#f8fafc"/>
-<!-- Kenneth: simple singing dog -->
-<g aria-hidden="true">
-  <ellipse cx="105" cy="455" rx="58" ry="42" fill="#d97706"/>
-  <circle cx="155" cy="415" r="34" fill="#f59e0b"/>
-  <path d="M132 392 L118 350 L152 378 Z" fill="#92400e"/>
-  <path d="M168 390 L188 352 L196 396 Z" fill="#92400e"/>
-  <ellipse cx="182" cy="428" rx="20" ry="13" fill="#fde68a"/>
-  <circle cx="190" cy="424" r="5" fill="#111827"/><circle cx="160" cy="408" r="5" fill="#111827"/>
-  <path d="M52 445 Q15 420 28 385" stroke="#92400e" stroke-width="10" fill="none" stroke-linecap="round"/>
-  <text x="215" y="385" font-size="34" fill="#7c3aed">♪</text>
-  <text x="248" y="355" font-size="26" fill="#2563eb">♫</text>
-  <text x="60" y="530" class="s" font-weight="700">Kenneth sings; the gate decides.</text>
-</g>
-<g>
-  <rect class="box sym" x="40" y="70" width="200" height="130" rx="14"/>
-  <text x="140" y="112" text-anchor="middle" class="h">Symbolic rules</text>
-  <text x="140" y="142" text-anchor="middle" class="s">findings</text>
-  <text x="140" y="168" text-anchor="middle" class="xs">deterministic</text>
-  <rect class="box sym" x="290" y="70" width="200" height="130" rx="14"/>
-  <text x="390" y="112" text-anchor="middle" class="h">TriangleRouter</text>
-  <text x="390" y="142" text-anchor="middle" class="s">eliminate › substitute</text>
-  <text x="390" y="168" text-anchor="middle" class="s">› control</text>
-  <rect class="box neu" x="540" y="45" width="270" height="180" rx="14"/>
-  <text x="675" y="85" text-anchor="middle" class="h">Neural blackboard</text>
-  <text x="675" y="115" text-anchor="middle" class="s">RBF novelty · trust · MoE</text>
-  <text x="675" y="142" text-anchor="middle" class="s">ESN + LSM reservoirs</text>
-  <text x="675" y="169" text-anchor="middle" class="xs">GNN / VAE placeholder · sequence heuristic</text>
-  <text x="675" y="196" text-anchor="middle" class="s" font-weight="700">advises — demote only</text>
-  <rect class="box gate" x="860" y="45" width="290" height="180" rx="14"/>
-  <text x="1005" y="85" text-anchor="middle" class="h">Symbolic gate</text>
-  <text x="1005" y="115" text-anchor="middle" class="s">DispatchGuard ceiling</text>
-  <text x="1005" y="142" text-anchor="middle" class="s">outcome annealing</text>
-  <text x="1005" y="169" text-anchor="middle" class="s">Kin gate · novelty → control</text>
-  <text x="1005" y="196" text-anchor="middle" class="xs">unavailable ⇒ no auto-execute</text>
-  <rect class="box world" x="860" y="300" width="290" height="130" rx="14"/>
-  <text x="1005" y="342" text-anchor="middle" class="h">FleetDispatcher → world</text>
-  <text x="1005" y="372" text-anchor="middle" class="s">PR · advisory · report</text>
-  <text x="1005" y="398" text-anchor="middle" class="xs">never neural-direct</text>
-  <rect class="box" x="540" y="300" width="270" height="130" rx="14"/>
-  <text x="675" y="342" text-anchor="middle" class="h">Verified outcomes</text>
-  <text x="675" y="372" text-anchor="middle" class="s">E0 true outcomes first</text>
-  <text x="675" y="398" text-anchor="middle" class="xs">rescan / receipt, not exit 0</text>
-</g>
-<path class="arr" d="M240 135 H282"/><path class="arr" d="M490 135 H532"/>
-<path class="arr" d="M810 135 H852"/><path class="arr" d="M1005 225 V292"/>
-<path class="arr" d="M860 365 H818"/>
-<path class="arr" d="M675 300 V233"/>
-<text x="690" y="275" class="xs">feedback</text>
+<rect width="1400" height="920" fill="#f8fafc"/>
+<rect class="box sym" x="40" y="60" width="240" height="120" rx="14"/>
+<text x="160.0" y="102" text-anchor="middle" class="h">Symbolic rules</text>
+<text x="160.0" y="132" text-anchor="middle" class="s">findings</text>
+<text x="160.0" y="156" text-anchor="middle" class="s">deterministic</text>
+<rect class="box sym" x="340" y="60" width="240" height="120" rx="14"/>
+<text x="460.0" y="102" text-anchor="middle" class="h">TriangleRouter</text>
+<text x="460.0" y="132" text-anchor="middle" class="s">eliminate › substitute</text>
+<text x="460.0" y="156" text-anchor="middle" class="s">› control</text>
+<rect class="box gate" x="640" y="60" width="320" height="120" rx="14"/>
+<text x="800.0" y="102" text-anchor="middle" class="h">Symbolic gate</text>
+<text x="800.0" y="132" text-anchor="middle" class="s">DispatchGuard ceiling</text>
+<text x="800.0" y="156" text-anchor="middle" class="s">outcome annealing</text>
+<text x="800.0" y="180" text-anchor="middle" class="s">novelty → control</text>
+<rect class="box world" x="1020" y="60" width="340" height="120" rx="14"/>
+<text x="1190.0" y="102" text-anchor="middle" class="h">FleetDispatcher → world</text>
+<text x="1190.0" y="132" text-anchor="middle" class="s">Kin.Gate review (fleet-side)</text>
+<text x="1190.0" y="156" text-anchor="middle" class="s">PR · advisory · report</text>
+<path class="arr" d="M280 120 H332"/>
+<path class="arr" d="M460 180 V238"/>
+<path class="arr" d="M800 246 V188"/>
+<path class="arr" d="M960 120 H1012"/>
+<rect class="box neu" x="180" y="250" width="1040" height="430" rx="18"/>
+<text x="700" y="292" text-anchor="middle" class="h">Neural blackboard — advises, demote-only</text>
+<text x="700" y="318" text-anchor="middle" class="xs">typed reads/writes only · no peer training · provenance on every entry · symbolic ceiling always applies</text>
+<rect class="sub" x="215" y="340" width="310" height="88" rx="10"/>
+<text x="370" y="370" text-anchor="middle" class="s" font-weight="700">RBF</text>
+<text x="370" y="394" text-anchor="middle" class="xs">novelty / similarity</text>
+<text x="370" y="414" text-anchor="middle" class="xs">weight if trained</text>
+<rect class="sub" x="550" y="340" width="310" height="88" rx="10"/>
+<text x="705" y="370" text-anchor="middle" class="s" font-weight="700">Trust (PageRank)</text>
+<text x="705" y="394" text-anchor="middle" class="xs">routing preference</text>
+<text x="705" y="414" text-anchor="middle" class="xs">no confidence weight</text>
+<rect class="sub" x="885" y="340" width="310" height="88" rx="10"/>
+<text x="1040" y="370" text-anchor="middle" class="s" font-weight="700">MoE</text>
+<text x="1040" y="394" text-anchor="middle" class="xs">domain experts</text>
+<text x="1040" y="414" text-anchor="middle" class="xs">weight if trained</text>
+<rect class="sub" x="215" y="445" width="310" height="88" rx="10"/>
+<text x="370" y="475" text-anchor="middle" class="s" font-weight="700">ESN</text>
+<text x="370" y="499" text-anchor="middle" class="xs">confidence trajectory</text>
+<text x="370" y="519" text-anchor="middle" class="xs">reservoir · drift</text>
+<rect class="sub" x="550" y="445" width="310" height="88" rx="10"/>
+<text x="705" y="475" text-anchor="middle" class="s" font-weight="700">LSM</text>
+<text x="705" y="499" text-anchor="middle" class="xs">temporal anomaly</text>
+<text x="705" y="519" text-anchor="middle" class="xs">reservoir · untrained?</text>
+<rect class="sub" x="885" y="445" width="310" height="88" rx="10"/>
+<text x="1040" y="475" text-anchor="middle" class="s" font-weight="700">GNN</text>
+<text x="1040" y="499" text-anchor="middle" class="xs">graph structure</text>
+<text x="1040" y="519" text-anchor="middle" class="xs">placeholder · 0 weight</text>
+<rect class="sub" x="215" y="550" width="310" height="88" rx="10"/>
+<text x="370" y="580" text-anchor="middle" class="s" font-weight="700">VAE</text>
+<text x="370" y="604" text-anchor="middle" class="xs">interpretation clusters</text>
+<text x="370" y="624" text-anchor="middle" class="xs">placeholder · 0 weight</text>
+<rect class="sub" x="550" y="550" width="310" height="88" rx="10"/>
+<text x="705" y="580" text-anchor="middle" class="s" font-weight="700">Sequence</text>
+<text x="705" y="604" text-anchor="middle" class="xs">choreography</text>
+<text x="705" y="624" text-anchor="middle" class="xs">heuristic · unfed</text>
+<rect class="sub dash" x="885" y="550" width="310" height="88" rx="10"/>
+<text x="1040" y="580" text-anchor="middle" class="s" font-weight="700">ProverRecommender</text>
+<text x="1040" y="604" text-anchor="middle" class="xs">prover choice</text>
+<text x="1040" y="624" text-anchor="middle" class="xs">outside · unqueried</text>
+<text x="700" y="668" text-anchor="middle" class="xs">real inter-network reads today: RBF → GNN · MoE → ESN · all other entries isolated until wired with a receipt</text>
+<rect class="box" x="640" y="720" width="320" height="110" rx="14"/><text x="800" y="762" text-anchor="middle" class="h">Verified outcomes</text><text x="800" y="792" text-anchor="middle" class="s">E0 true outcomes first</text>
+<path class="arr" d="M1190 180 V775 H968"/><path class="arr" d="M700 720 V688"/>
+<g aria-hidden="true" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M90 790 L150 745 L235 745 L285 700 L330 705 L300 745 L320 790 L270 790 L250 760 L170 760 L150 790 Z" fill="#e2e8f0"/>
+<path d="M285 700 L270 655 L305 685 L330 650 L335 705"/>
+<circle cx="312" cy="715" r="4" fill="#334155" stroke="none"/>
+<path d="M90 790 Q45 760 55 715"/>
+<text x="360" y="690" font-size="28" fill="#64748b" stroke="none">♪</text></g>
+<text x="90" y="835" class="s" font-weight="700">Kenneth — mascot, not a runtime component.</text>
+<text x="90" y="862" class="xs">No Kenneth required to operate Hypatia.</text>
 </svg>
