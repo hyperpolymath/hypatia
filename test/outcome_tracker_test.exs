@@ -820,4 +820,80 @@ defmodule Hypatia.OutcomeTrackerTest do
       assert OutcomeTracker.qualified_outcome_counts(stored(root)).failures == 1
     end
   end
+
+  # ── E0-34: every outcome row has an id ────────────────────────────
+
+  describe "row_id/1 and find_row/2 (E0-34)" do
+    setup do
+      root =
+        System.tmp_dir!()
+        |> Path.join("hypatia_e0_34_#{:erlang.unique_integer([:positive])}")
+
+      outcomes = Path.join(root, "outcomes")
+      File.mkdir_p!(outcomes)
+      log = Path.join(outcomes, "2026-01.jsonl")
+
+      on_exit(fn -> File.rm_rf!(root) end)
+
+      %{root: root, log: log}
+    end
+
+    defp write_rows(log, rows) do
+      File.write!(log, Enum.map_join(rows, "\n", &Jason.encode!/1) <> "\n")
+    end
+
+    test "a row with an event_id has that id" do
+      event_id = Hypatia.EventId.generate()
+      row = %{"event_id" => event_id, "outcome" => "success"}
+
+      assert OutcomeTracker.row_id(row) == event_id
+    end
+
+    test "a row with none has a derived legacy id from its canonical JSON" do
+      row = %{"outcome" => "success", "recipe_id" => "r1", "nested" => %{"b" => 2, "a" => 1}}
+
+      canonical = ~s({"nested":{"a":1,"b":2},"outcome":"success","recipe_id":"r1"})
+      digest = :crypto.hash(:sha256, canonical) |> Base.encode16(case: :lower)
+
+      assert OutcomeTracker.row_id(row) == "legacy:" <> digest
+    end
+
+    test "a derived id never passes EventId.valid?/1" do
+      derived = OutcomeTracker.row_id(%{"outcome" => "failure"})
+
+      refute Hypatia.EventId.valid?(derived)
+    end
+
+    test "the id of a legacy row is the same read twice and after appends",
+         %{root: root, log: log} do
+      legacy = %{"outcome" => "success", "recipe_id" => "legacy-one"}
+      write_rows(log, [legacy])
+
+      id = OutcomeTracker.row_id(legacy)
+      assert {:ok, ^legacy} = OutcomeTracker.find_row(id, root)
+      assert {:ok, ^legacy} = OutcomeTracker.find_row(id, root)
+
+      File.write!(log, Jason.encode!(%{"outcome" => "failure", "recipe_id" => "other"}) <> "\n", [
+        :append
+      ])
+
+      assert OutcomeTracker.row_id(legacy) == id
+      assert {:ok, ^legacy} = OutcomeTracker.find_row(id, root)
+    end
+
+    test "identical legacy rows share an id and find_row answers ambiguous",
+         %{root: root, log: log} do
+      legacy = %{"outcome" => "success", "recipe_id" => "twice"}
+      write_rows(log, [legacy, legacy])
+
+      assert {:error, {:ambiguous, 2}} =
+               OutcomeTracker.find_row(OutcomeTracker.row_id(legacy), root)
+    end
+
+    test "find_row of an id no row has answers not_found", %{root: root, log: log} do
+      write_rows(log, [%{"outcome" => "success", "recipe_id" => "present"}])
+
+      assert {:error, :not_found} = OutcomeTracker.find_row("legacy:" <> String.duplicate("0", 64), root)
+    end
+  end
 end
