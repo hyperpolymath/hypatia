@@ -5,7 +5,8 @@
 :icons: font
 :website: https://hypatia.reposystem.dev
 
-image:https://img.shields.io/badge/license-MPL--2.0-blue.svg[MPL-2.0,link="https://www.mozilla.org/en-US/MPL/2.0/"]
+image:https://img.shields.io/badge/code-MPL--2.0-blue.svg[Code: MPL-2.0,link="https://www.mozilla.org/en-US/MPL/2.0/"]
+image:https://img.shields.io/badge/docs-CC--BY--SA--4.0-lightgrey.svg[Docs: CC-BY-SA-4.0,link="https://creativecommons.org/licenses/by-sa/4.0/"]
 image:https://img.shields.io/badge/Elixir-Rules-purple.svg[Elixir]
 image:https://img.shields.io/badge/verisim--data-Flat--file-green.svg[verisim-data]
 image:https://img.shields.io/badge/Ada_2022-TUI-blue.svg[Ada]
@@ -93,11 +94,17 @@ flowchart LR
 === Core philosophy
 
 [quote]
-"Dumb rules from smart learning"
+"Precise symbolic rules derived from heterogeneous neural capabilities"
 
-The system learns complex patterns through neural analysis, then *distils* them into simple,
-fast declarative rules that can be pre-emptively injected into new repositories, applied as
-cures to existing ones, and executed without ML inference overhead.
+_Heterogeneous_ is the operative word: the neural subsystems are different
+kinds of learner — novelty detection, trust routing, mixture-of-experts
+routing, reservoirs, graph and cluster structure — not interchangeable copies
+of one model. The design is for those integrated but distinct capabilities to
+learn complex patterns, then *distil* what they learn into precise, fast
+declarative symbolic rules that can be pre-emptively injected into new
+repositories, applied as cures to existing ones, and executed without ML
+inference overhead. The rules are the accountable artefact; the learning that
+proposed them stays visible in their provenance.
 
 That loop is the design, not yet the running code. Today the rules are hand-written, and the
 neural layer can only lower a recipe's confidence or demote a finding. The promotion code in
@@ -280,24 +287,44 @@ built but not yet invoked by any dispatch path.
 * link:https://github.com/hyperpolymath/palimpsest-license[palimpsest-license] — the Palimpsest licence
 * link:https://www.bestpractices.dev[OpenSSF Best Practices Badge] — security certification programme
 
+== OPSM registration
+
+link:opsm.toml[`opsm.toml`] is this repository's OPSM registration, and that
+is all it evidences: name `hypatia`, role `dogfood-wave-1`, policy `strict`,
+path-root resolution, automatic install with untrusted sources refused, and
+telemetry disabled. It does not by itself establish a runtime integration in
+which an "OPSM Core" calls Hypatia for policy or knowledge services, so no
+such diagram belongs here; if that integration lands, this section should
+name its interface and link its contract.
+
 == Licence
 
-Hypatia is licensed under the *Mozilla Public License 2.0*. Source files declare `MPL-2.0` and
-documentation declares `CC-BY-SA-4.0`, both via per-file SPDX headers; where a header and prose
-disagree, the header governs.
+Two licences apply, to different material — respectively:
 
-The *Palimpsest Licence* (PMPL) is a separate licence maintained at
-link:https://github.com/hyperpolymath/palimpsest-license[palimpsest-license]. It is not a
-variant or extension of MPL-2.0 and its text is not distributed here. See link:NOTICE[NOTICE].
+[cols="1,1,2"]
+|===
+| Material | Licence | Authoritative text
 
-image:https://img.shields.io/badge/License-MPL_2.0-blue.svg[MPL-2.0,link="https://opensource.org/licenses/MPL-2.0"]
+| Code — source files, workflows, scripts and machine-readable specification data
+| *MPL-2.0* (Mozilla Public License 2.0)
+| link:LICENSE[`LICENSE`] (root, for licence detectors) and link:LICENSES/MPL-2.0.txt[`LICENSES/MPL-2.0.txt`]
 
-== OPSM link
+| Prose — documentation and other written material (`.adoc`, `.md`)
+| *CC-BY-SA-4.0* (Creative Commons Attribution-ShareAlike 4.0 International)
+| link:LICENSES/CC-BY-SA-4.0.txt[`LICENSES/CC-BY-SA-4.0.txt`]
+|===
 
-[source]
-----
-OPSM Core
-  |
-  v
-hypatia (policy/knowledge services used by OPSM)
-----
+Per-file SPDX headers declare which licence governs each file; where a header
+and this prose disagree, the header governs that file. Files that cannot or
+deliberately do not carry a header are covered by link:.reuse/dep5[`.reuse/dep5`]
+(there is no `REUSE.toml` in this repository). See link:NOTICE[NOTICE] for the
+full notice.
+
+The *Palimpsest Licence* (PMPL) is neither of the above. It is a separate
+licence maintained at
+link:https://github.com/hyperpolymath/palimpsest-license[palimpsest-license] —
+not a variant, alias or extension of MPL-2.0, and its text is not distributed
+here. Earlier revisions of this repository were distributed under
+PMPL-1.0-or-later, and a small number of files may still carry a PMPL SPDX
+header pending migration; per `NOTICE`, any such header is a migration
+defect, not a statement that PMPL terms apply to the project as a whole.
