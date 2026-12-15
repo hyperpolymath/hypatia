@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-# ONE-OFF, scratch branch only, deleted after use. Regenerates main's
+# ONE-OFF, scratch branch only, deleted after use. Regenerates this branch's
 # actions.lock with the estate repair order (regen_lock in
 # standards/scripts/regen-dependabot-locks.sh), runs the governance gate's own
 # check against the result, and prints the lock base64-encoded. It has no
@@ -8,7 +8,7 @@
 name: one-off actions.lock regeneration
 on:
   push:
-    branches: [claude/blissful-hypatia-fgc71k]
+    branches: [claude/lucid-goldberg-rc0vma]
 permissions:
   contents: read
 jobs:
@@ -18,41 +18,35 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      STANDARDS_REGEN_SHA: 75d38f80b6cb41e9785cf6f0c6ecf60846db7519
-      STANDARDS_GATE_SHA: 75d38f80b6cb41e9785cf6f0c6ecf60846db7519
-      REPAIR_BRANCH: claude/blissful-hypatia-fgc71k
+      SHA: ${{ github.sha }}
+      STANDARDS_SHA: d465b1ad6db94a24ae76d97399cbce9a840b893b
     steps:
-      - name: Regenerate actions.lock two ways and check each with both gates
+      - name: Regenerate actions.lock (regen_lock order) and verify
         run: |
           set +e -uo pipefail
           git clone --quiet https://github.com/metadatastician/standards.git std
-          git -C std worktree add --quiet --detach ../std-regen "$STANDARDS_REGEN_SHA"
-          git -C std worktree add --quiet --detach ../std-gate "$STANDARDS_GATE_SHA"
+          git -C std checkout --quiet --detach "$STANDARDS_SHA"
           sudo apt-get install -y -qq gawk >/dev/null
           gh extension install github/gh-actions-lock --pin v0.2.0
           gh actions-lock --version
           export GH_BIN=gh
-          for v in C; do
-            echo "################ VARIANT $v"
-            rm -rf "pb$v"
-            git clone --quiet --branch "$REPAIR_BRANCH" "https://github.com/$REPO.git" "pb$v"
-            git -C "pb$v" log --oneline -1
-            git -C "pb$v" checkout --quiet origin/main -- .github/workflows/actions.lock
-            for s in relock-sha-keys complete-job-refs prune-stale check-lock-sync; do
-              (cd "pb$v" && bash ../std-regen/scripts/$s.sh .github/workflows; echo "$s RC=$?")
-            done
-            (cd "pb$v" && bash ../std-regen/scripts/close-lock.sh --check .github/workflows); echo "close-lock --check RC=$?"
-            echo "== files changed (workflow YAML must not change):"
-            git -C "pb$v" status --porcelain
-            (cd "pb$v" && ACTIONS_LOCK_VERIFIER="$PWD/../std-gate/scripts/update-actions-lock.sh" \
-              bash ../std-gate/scripts/check-actions-lock-gate.sh .github/workflows >/dev/null 2>&1); echo "VARIANT $v GATE_RC=$?"
-            (cd "pb$v" && bash scripts/standards-integration/check-standards-integration.sh --root . --verify-remote); echo "VARIANT $v CONTRACT_RC=$?"
-            echo "VARIANT $v LOCK-SHA256 $(sha256sum < "pb$v/.github/workflows/actions.lock" | cut -d' ' -f1)"
-            echo "VARIANT $v DIFF-BEGIN"
-            git -C "pb$v" diff origin/main -- .github/workflows/actions.lock
-            echo "VARIANT $v DIFF-END"
-            echo "VARIANT $v LOCK-B64-BEGIN"
-            base64 -w0 "pb$v/.github/workflows/actions.lock"
-            echo
-            echo "VARIANT $v LOCK-B64-END"
-          done
+          git clone --quiet "https://github.com/$REPO.git" r
+          git -C r checkout --quiet "$SHA"
+          git -C r checkout --quiet HEAD~1 -- .github/workflows/zz-one-off-lock-regen.yml
+          cd r
+          L=.github/workflows/actions.lock
+          cp "$L" ../prior.lock
+          gh actions-lock; echo "gh actions-lock RC=$?"
+          git checkout --quiet -- . ":(exclude)$L"; git clean -fdq
+          bash ../std/scripts/relock-sha-keys.sh; echo "relock-sha-keys RC=$?"
+          bash ../std/scripts/complete-job-refs.sh; echo "complete-job-refs RC=$?"
+          bash ../std/scripts/close-lock.sh --prior ../prior.lock; echo "close-lock RC=$?"
+          bash ../std/scripts/prune-stale.sh; echo "prune-stale RC=$?"
+          git status --porcelain
+          bash ../std/scripts/check-lock-sync.sh .github/workflows; echo "CHECK-LOCK-SYNC RC=$?"
+          bash ../std/scripts/close-lock.sh --check .github/workflows; echo "CLOSE-CHECK RC=$?"
+          ACTIONS_LOCK_VERIFIER="$PWD/../std/scripts/update-actions-lock.sh" \
+            bash ../std/scripts/check-actions-lock-gate.sh .github/workflows; echo "GATE RC=$?"
+          echo "LOCK-SHA256 $(sha256sum < "$L" | cut -d' ' -f1)"
+          echo DIFF-BEGIN; git diff -- "$L"; echo DIFF-END
+          echo "LOCK-B64-BEGIN"; base64 -w0 "$L"; echo; echo "LOCK-B64-END"
