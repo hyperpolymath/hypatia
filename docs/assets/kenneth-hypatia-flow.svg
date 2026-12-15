@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 920" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 990" role="img" aria-labelledby="title desc">
 <title id="title">Hypatia neural-to-symbolic flow, with Kenneth the singing dog as mascot</title>
-<desc id="desc">Symbolic rules and TriangleRouter route findings. The neural blackboard contains RBF, trust, MoE, ESN, LSM, GNN, VAE, Sequence and an outside ProverRecommender; it advises and can only demote. A symbolic gate applies DispatchGuard and outcome annealing. FleetDispatcher then applies Kin.Gate review on the fleet side before acting in the world. Verified E0 outcomes feed back. Kenneth is a mascot, not a runtime component.</desc>
+<desc id="desc">Symbolic rules and TriangleRouter route findings. The neural blackboard, drawn as a neural workspace in isotopic expansion of the small flow diagram (cf. Baddeley's central executive, by analogy), contains RBF, trust, MoE, ESN, LSM, GNN, a VAE and a proposed topological autoencoder (TAE) chosen between by a secondary router governed by separate neurosymbolic routing rules, Sequence and an outside ProverRecommender; it advises and can only demote. A symbolic gate applies DispatchGuard and outcome annealing. FleetDispatcher then applies Kin.Gate review on the fleet side before acting in the world. Verified E0 outcomes feed back. Kenneth is a mascot, not a runtime component.</desc>
 <style>.box{fill:#fff;stroke:#334155;stroke-width:2.5}.sym{fill:#e0f2fe}.neu{fill:#fffbeb}.gate{fill:#dcfce7}.world{fill:#ede9fe}.sub{fill:#fff;stroke:#94a3b8;stroke-width:1.5}text{font-family:Verdana,Geneva,sans-serif;fill:#0f172a}.h{font-size:24px;font-weight:700}.s{font-size:17px}.xs{font-size:14px;fill:#475569}.arr{stroke:#334155;stroke-width:3;fill:none;marker-end:url(#a)}.dash{stroke-dasharray:7 6}</style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker></defs>
-<rect width="1400" height="920" fill="#f8fafc"/>
+<rect width="1400" height="990" fill="#f8fafc"/>
 <rect class="box sym" x="40" y="60" width="240" height="120" rx="14"/>
 <text x="160.0" y="102" text-anchor="middle" class="h">Symbolic rules</text>
 <text x="160.0" y="132" text-anchor="middle" class="s">findings</text>
@@ -25,54 +25,67 @@
 <path class="arr" d="M460 180 V238"/>
 <path class="arr" d="M800 246 V188"/>
 <path class="arr" d="M960 120 H1012"/>
-<rect class="box neu" x="180" y="250" width="1040" height="430" rx="18"/>
-<text x="700" y="292" text-anchor="middle" class="h">Neural blackboard — advises, demote-only</text>
-<text x="700" y="318" text-anchor="middle" class="xs">typed reads/writes only · no peer training · provenance on every entry · symbolic ceiling always applies</text>
-<rect class="sub" x="215" y="340" width="310" height="88" rx="10"/>
-<text x="370" y="370" text-anchor="middle" class="s" font-weight="700">RBF</text>
-<text x="370" y="394" text-anchor="middle" class="xs">novelty / similarity</text>
-<text x="370" y="414" text-anchor="middle" class="xs">weight if trained</text>
-<rect class="sub" x="550" y="340" width="310" height="88" rx="10"/>
-<text x="705" y="370" text-anchor="middle" class="s" font-weight="700">Trust (PageRank)</text>
-<text x="705" y="394" text-anchor="middle" class="xs">routing preference</text>
-<text x="705" y="414" text-anchor="middle" class="xs">no confidence weight</text>
-<rect class="sub" x="885" y="340" width="310" height="88" rx="10"/>
-<text x="1040" y="370" text-anchor="middle" class="s" font-weight="700">MoE</text>
-<text x="1040" y="394" text-anchor="middle" class="xs">domain experts</text>
-<text x="1040" y="414" text-anchor="middle" class="xs">weight if trained</text>
-<rect class="sub" x="215" y="445" width="310" height="88" rx="10"/>
-<text x="370" y="475" text-anchor="middle" class="s" font-weight="700">ESN</text>
-<text x="370" y="499" text-anchor="middle" class="xs">confidence trajectory</text>
-<text x="370" y="519" text-anchor="middle" class="xs">reservoir · drift</text>
-<rect class="sub" x="550" y="445" width="310" height="88" rx="10"/>
-<text x="705" y="475" text-anchor="middle" class="s" font-weight="700">LSM</text>
-<text x="705" y="499" text-anchor="middle" class="xs">temporal anomaly</text>
-<text x="705" y="519" text-anchor="middle" class="xs">reservoir · untrained?</text>
-<rect class="sub" x="885" y="445" width="310" height="88" rx="10"/>
-<text x="1040" y="475" text-anchor="middle" class="s" font-weight="700">GNN</text>
-<text x="1040" y="499" text-anchor="middle" class="xs">graph structure</text>
-<text x="1040" y="519" text-anchor="middle" class="xs">placeholder · 0 weight</text>
-<rect class="sub" x="215" y="550" width="310" height="88" rx="10"/>
-<text x="370" y="580" text-anchor="middle" class="s" font-weight="700">VAE</text>
-<text x="370" y="604" text-anchor="middle" class="xs">interpretation clusters</text>
-<text x="370" y="624" text-anchor="middle" class="xs">placeholder · 0 weight</text>
-<rect class="sub" x="550" y="550" width="310" height="88" rx="10"/>
-<text x="705" y="580" text-anchor="middle" class="s" font-weight="700">Sequence</text>
-<text x="705" y="604" text-anchor="middle" class="xs">choreography</text>
-<text x="705" y="624" text-anchor="middle" class="xs">heuristic · unfed</text>
-<rect class="sub dash" x="885" y="550" width="310" height="88" rx="10"/>
-<text x="1040" y="580" text-anchor="middle" class="s" font-weight="700">ProverRecommender</text>
-<text x="1040" y="604" text-anchor="middle" class="xs">prover choice</text>
-<text x="1040" y="624" text-anchor="middle" class="xs">outside · unqueried</text>
-<text x="700" y="668" text-anchor="middle" class="xs">real inter-network reads today: RBF → GNN · MoE → ESN · all other entries isolated until wired with a receipt</text>
-<rect class="box" x="640" y="720" width="320" height="110" rx="14"/><text x="800" y="762" text-anchor="middle" class="h">Verified outcomes</text><text x="800" y="792" text-anchor="middle" class="s">E0 true outcomes first</text>
-<path class="arr" d="M1190 180 V775 H968"/><path class="arr" d="M700 720 V688"/>
+<rect class="box neu" x="180" y="250" width="1040" height="520" rx="18"/>
+<text x="700" y="288" text-anchor="middle" class="h">Neural blackboard — a neural workspace</text>
+<text x="700" y="313" text-anchor="middle" class="xs">isotopic expansion of the small flow diagram · advises, demote-only · symbolic ceiling always applies</text>
+<text x="700" y="335" text-anchor="middle" class="xs">cf. Baddeley’s central executive: distinct subsystems, one coordinating workspace (analogy, not identity)</text>
+<rect class="sub" x="210" y="355" width="230" height="88" rx="10"/>
+<text x="325" y="385" text-anchor="middle" class="s" font-weight="700">RBF</text>
+<text x="325" y="409" text-anchor="middle" class="xs">novelty / similarity</text>
+<text x="325" y="429" text-anchor="middle" class="xs">weight if trained</text>
+<rect class="sub" x="455" y="355" width="230" height="88" rx="10"/>
+<text x="570" y="385" text-anchor="middle" class="s" font-weight="700">Trust (PageRank)</text>
+<text x="570" y="409" text-anchor="middle" class="xs">routing preference</text>
+<text x="570" y="429" text-anchor="middle" class="xs">no confidence weight</text>
+<rect class="sub" x="700" y="355" width="230" height="88" rx="10"/>
+<text x="815" y="385" text-anchor="middle" class="s" font-weight="700">MoE</text>
+<text x="815" y="409" text-anchor="middle" class="xs">domain experts</text>
+<text x="815" y="429" text-anchor="middle" class="xs">weight if trained</text>
+<rect class="sub" x="945" y="355" width="230" height="88" rx="10"/>
+<text x="1060" y="385" text-anchor="middle" class="s" font-weight="700">ESN</text>
+<text x="1060" y="409" text-anchor="middle" class="xs">confidence trajectory</text>
+<text x="1060" y="429" text-anchor="middle" class="xs">reservoir · drift</text>
+<rect class="sub" x="210" y="455" width="230" height="88" rx="10"/>
+<text x="325" y="485" text-anchor="middle" class="s" font-weight="700">LSM</text>
+<text x="325" y="509" text-anchor="middle" class="xs">temporal anomaly</text>
+<text x="325" y="529" text-anchor="middle" class="xs">reservoir · untrained?</text>
+<rect class="sub" x="455" y="455" width="230" height="88" rx="10"/>
+<text x="570" y="485" text-anchor="middle" class="s" font-weight="700">GNN</text>
+<text x="570" y="509" text-anchor="middle" class="xs">graph structure</text>
+<text x="570" y="529" text-anchor="middle" class="xs">placeholder · 0 weight</text>
+<rect class="sub" x="700" y="455" width="230" height="88" rx="10"/>
+<text x="815" y="485" text-anchor="middle" class="s" font-weight="700">VAE</text>
+<text x="815" y="509" text-anchor="middle" class="xs">soft / statistical clusters</text>
+<text x="815" y="529" text-anchor="middle" class="xs">placeholder · 0 weight</text>
+<rect class="sub" x="945" y="455" width="230" height="88" rx="10"/>
+<text x="1060" y="485" text-anchor="middle" class="s" font-weight="700">TAE</text>
+<text x="1060" y="509" text-anchor="middle" class="xs">topology-preserving clusters</text>
+<text x="1060" y="529" text-anchor="middle" class="xs">proposed · 0 weight</text>
+<rect class="sub" x="210" y="640" width="230" height="88" rx="10"/>
+<text x="325" y="670" text-anchor="middle" class="s" font-weight="700">Sequence</text>
+<text x="325" y="694" text-anchor="middle" class="xs">choreography</text>
+<text x="325" y="714" text-anchor="middle" class="xs">heuristic · unfed</text>
+<rect class="sub dash" x="455" y="640" width="230" height="88" rx="10"/>
+<text x="570" y="670" text-anchor="middle" class="s" font-weight="700">ProverRecommender</text>
+<text x="570" y="694" text-anchor="middle" class="xs">prover choice</text>
+<text x="570" y="714" text-anchor="middle" class="xs">outside · unqueried</text>
+<rect class="sub" x="700" y="555" width="475" height="62" rx="10"/>
+<text x="937" y="580" text-anchor="middle" class="s" font-weight="700">Secondary router → VAE | TAE</text>
+<text x="937" y="603" text-anchor="middle" class="xs">neurosymbolic routing rules only · choice logged with provenance</text>
+<path class="arr" d="M815 555 V550"/><path class="arr" d="M1060 555 V550"/>
+<rect class="sub" x="700" y="640" width="475" height="88" rx="10"/>
+<text x="937" y="670" text-anchor="middle" class="s" font-weight="700">Routing ≠ repair / thinking</text>
+<text x="937" y="694" text-anchor="middle" class="xs">separate rule sets: routing chooses the encoder;</text>
+<text x="937" y="714" text-anchor="middle" class="xs">repair/thinking rules cannot silently reroute</text>
+<text x="700" y="755" text-anchor="middle" class="xs">typed reads/writes only · no peer training · real reads today: RBF → GNN · MoE → ESN · others isolated until wired with a receipt</text>
+<rect class="box" x="640" y="810" width="320" height="110" rx="14"/><text x="800" y="852" text-anchor="middle" class="h">Verified outcomes</text><text x="800" y="882" text-anchor="middle" class="s">E0 true outcomes first</text>
+<path class="arr" d="M1190 180 V865 H968"/><path class="arr" d="M700 810 V778"/>
 <g aria-hidden="true" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
-<path d="M90 790 L150 745 L235 745 L285 700 L330 705 L300 745 L320 790 L270 790 L250 760 L170 760 L150 790 Z" fill="#e2e8f0"/>
-<path d="M285 700 L270 655 L305 685 L330 650 L335 705"/>
-<circle cx="312" cy="715" r="4" fill="#334155" stroke="none"/>
-<path d="M90 790 Q45 760 55 715"/>
-<text x="360" y="690" font-size="28" fill="#64748b" stroke="none">♪</text></g>
-<text x="90" y="835" class="s" font-weight="700">Kenneth — mascot, not a runtime component.</text>
-<text x="90" y="862" class="xs">No Kenneth required to operate Hypatia.</text>
+<path d="M90 880 L150 835 L235 835 L285 790 L330 795 L300 835 L320 880 L270 880 L250 850 L170 850 L150 880 Z" fill="#e2e8f0"/>
+<path d="M285 790 L270 745 L305 775 L330 740 L335 795"/>
+<circle cx="312" cy="805" r="4" fill="#334155" stroke="none"/>
+<path d="M90 880 Q45 760 55 715"/>
+<text x="360" y="780" font-size="28" fill="#64748b" stroke="none">♪</text></g>
+<text x="90" y="925" class="s" font-weight="700">Kenneth — mascot, not a runtime component.</text>
+<text x="90" y="952" class="xs">No Kenneth required to operate Hypatia.</text>
 </svg>
