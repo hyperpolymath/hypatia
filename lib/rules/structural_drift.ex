@@ -393,11 +393,12 @@ defmodule Hypatia.Rules.StructuralDrift do
   # The 1-based number of the first line on which `pattern` names a stale
   # path as a live reference, or nil.
   defp sd007_first_live_line(lines, pattern) do
+    # Pair each line with the one before it in one pass: indexing the list
+    # for the previous line made a long file quadratic in its line count.
     lines
+    |> Enum.zip([nil | lines])
     |> Enum.with_index()
-    |> Enum.find_value(fn {line, idx} ->
-      prev = if idx > 0, do: Enum.at(lines, idx - 1), else: nil
-
+    |> Enum.find_value(fn {{line, prev}, idx} ->
       if sd007_live_mention?(line, pattern) and
            not Hypatia.ScannerSuppression.inline_allowed?(
              line,
