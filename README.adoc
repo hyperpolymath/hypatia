@@ -34,7 +34,7 @@ It combines:
 
 === Neural advice, symbolic gate, then the world
 
-image:docs/assets/kenneth-hypatia-flow.svg[Hypatia flow: symbolic rules and TriangleRouter route a finding; the neural blackboard (RBF novelty, PageRank trust, MoE, ESN and LSM reservoirs, GNN and VAE placeholders, Sequence heuristic, and ProverRecommender outside the coordinator) advises and can only demote; a symbolic gate applies the DispatchGuard ceiling and outcome annealing; FleetDispatcher applies Kin.Gate review on the fleet side before acting in the world as a pull request, advisory or report. Verified E0 outcomes feed back. Kenneth the singing dog is a mascot, not a runtime component.,width=1000]
+image:docs/assets/kenneth-hypatia-flow.svg[Hypatia flow: symbolic rules and TriangleRouter route a finding; the neural blackboard as a neural workspace (RBF novelty, PageRank trust, MoE, ESN and LSM reservoirs, GNN placeholder, VAE placeholder and proposed TAE chosen between by a secondary router under separate routing rules, Sequence heuristic, and ProverRecommender outside the coordinator) advises and can only demote; a symbolic gate applies the DispatchGuard ceiling and outcome annealing; FleetDispatcher applies Kin.Gate review on the fleet side before acting in the world as a pull request, advisory or report. Verified E0 outcomes feed back. Kenneth the singing dog is a mascot, not a runtime component.,width=1000]
 
 The neural layer never acts directly. Novel or unavailable neural assessment
 demotes or holds; confidence can only be lowered by neural advice; and
@@ -54,20 +54,35 @@ conflict, confidence floor, rate guard, neural consensus) immediately before
 a bot action reaches the world. It is distinct from
 `Hypatia.MergeOrchestration.KinGate`, the coordination-lease authority.
 
-On the VAE slot: the present VAE is a placeholder returning an all-zero
-latent, so it is not sufficient as evidence of anything today — and renaming
-it would not fix that. A topological autoencoder (TAE) is a plausible
-challenger only if interpretation clusters turn out to have manifold or
-loop structure worth preserving; it should earn the slot by ablation against
-a real VAE, RBF novelty and GNN clustering on E0-verified outcomes, with a
-topology-preservation metric and a lift receipt, before either carries
-weight. Until then the slot stays labelled placeholder, zero weight.
+The small flow diagram below is the anchor: it has most of the topology in
+the right place, with Kin shown on the fleet side. The Kenneth diagram
+above is its isotopic expansion — the same flow, with the neural blackboard
+opened up as a neural workspace so each subsystem keeps its own distinct
+job. The analogy that may prompt psychologists is Alan Baddeley's central
+executive: distinct subsystems coordinated through one workspace. It is an
+analogy, not an identity claim about Hypatia or about cognition.
+
+On the encoder slot, the decision is to keep both a VAE and a topological
+autoencoder (TAE), with a secondary router sending each interpretation task
+to the encoder that fits it: the VAE for soft, statistical cluster
+structure, the TAE where manifold or loop structure is worth preserving.
+That router is governed by neurosymbolic rules, but by a _separate_ routing
+rule set: routing rules choose the encoder and log the choice with
+provenance; they do not authorise repair or thinking work. Repair and
+thinking rules, in turn, cannot silently reroute — so the two jobs cannot
+get into a mess about which of them is deciding what. This is a design
+decision, not yet running code: the present VAE is a placeholder returning
+an all-zero latent and the TAE is proposed, so neither carries weight today.
+Each must earn weight by ablation against the other, RBF novelty and GNN
+clustering on E0-verified outcomes, with a topology-preservation metric for
+the TAE and a lift receipt, before the router's choice can affect
+confidence. Until then both slots stay labelled zero weight.
 
 [source,mermaid]
 -----
 flowchart LR
   A[Symbolic rules: findings] --> B[TriangleRouter]
-  B --> C[Neural blackboard: RBF, trust, MoE, ESN, LSM, GNN, VAE, Sequence]
+  B --> C[Neural workspace: RBF, trust, MoE, ESN, LSM, GNN, VAE|TAE via secondary router, Sequence]
   C --> D{Symbolic gate: DispatchGuard + annealing}
   D --> E[FleetDispatcher + Kin.Gate review]
   E --> F[World: PR / advisory / report]
