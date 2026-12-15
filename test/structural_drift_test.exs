@@ -162,6 +162,81 @@ defmodule Hypatia.Rules.StructuralDriftTest do
       assert Enum.any?(findings, &(&1.reason =~ "retired A2ML descriptile"))
       assert Enum.any?(findings, &(&1.reason =~ ".machine_readable/descriptiles/"))
     end
+
+    # The two lines that turned the governance baseline gate red on main
+    # after #1272, verbatim in shape.
+    test "a provenance note naming the retired file is not a stale reference", %{repo: repo} do
+      File.write!(
+        Path.join(repo, "0-AI-MANIFEST.deed"),
+        ";; SPDX-License-Identifier: MPL-2.0\n" <>
+          ";; replaces 0-AI-MANIFEST.a2ml, retired 2026-11-14 (docs/history/A2ML-REMOVED.adoc).\n" <>
+          "(front-doors :machine \"x_chora.deed\" :human \"README.adoc\")\n"
+      )
+
+      File.mkdir_p!(Path.join(repo, ".claude"))
+
+      File.write!(
+        Path.join([repo, ".claude", "CLAUDE.md"]),
+        "| `x_chora.deed` | `(status)` (was `STATE.a2ml`), `(meta)` (was `META.a2ml`) |\n" <>
+          "The old ANCHOR.a2ml (retired) and CLADE.a2ml, removed in #1.\n" <>
+          "Formerly AGENTIC.a2ml; superseded PLAYBOOK.a2ml.\n"
+      )
+
+      assert StructuralDrift.sd007_stale_references(repo) == []
+    end
+
+    test "a live reference still fires, with the line it is on", %{repo: repo} do
+      File.write!(
+        Path.join(repo, "README.adoc"),
+        "= Repo\n\nState was moved (see below).\nRead STATE.a2ml for the current state.\n"
+      )
+
+      assert [finding] = StructuralDrift.sd007_stale_references(repo)
+      assert finding.file == "README.adoc"
+      assert finding.line == 4
+      assert finding.reason =~ "retired A2ML descriptile"
+    end
+
+    test "a provenance mention does not hide a live one on the same line", %{repo: repo} do
+      File.write!(
+        Path.join(repo, "README.md"),
+        "STATE.deed (was STATE.a2ml); edit META.a2ml for the ADRs.\n"
+      )
+
+      assert [%{line: 1}] = StructuralDrift.sd007_stale_references(repo)
+    end
+
+    test "a live mention after a provenance-only line is reported at its own line", %{
+      repo: repo
+    } do
+      File.write!(
+        Path.join(repo, "README.md"),
+        "Status (was STATE.a2ml).\nSee 0-AI-MANIFEST.a2ml first.\n"
+      )
+
+      assert [%{line: 2, reason: reason}] = StructuralDrift.sd007_stale_references(repo)
+      assert reason =~ "0-AI-MANIFEST.a2ml"
+    end
+
+    test "an inline allow directive covers its own line and the next", %{repo: repo} do
+      File.write!(
+        Path.join(repo, "README.md"),
+        "<!-- hypatia: allow structural_drift/SD007 -- quoting the old path -->\n" <>
+          "Read STATE.a2ml for the current state.\n" <>
+          "See .machine_readable/6a2/ for more. <!-- hypatia: allow SD007 -->\n"
+      )
+
+      assert StructuralDrift.sd007_stale_references(repo) == []
+    end
+
+    test "a directive for another rule does not cover SD007", %{repo: repo} do
+      File.write!(
+        Path.join(repo, "README.md"),
+        "Read STATE.a2ml. <!-- hypatia: allow structural_drift/SD001 -->\n"
+      )
+
+      assert [%{line: 1}] = StructuralDrift.sd007_stale_references(repo)
+    end
   end
 
   describe "sd005_orphan_gitlinks/1" do
