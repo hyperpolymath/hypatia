@@ -35,7 +35,7 @@ It combines:
 
 === Neural advice, symbolic gate, then the world
 
-image:docs/assets/kenneth-hypatia-flow.svg[Hypatia flow: symbolic rules and TriangleRouter route a finding; the neural blackboard as a neural workspace (RBF novelty, PageRank trust, MoE, ESN and LSM reservoirs, GNN placeholder, VAE placeholder and proposed TAE as an exclusive-or pair chosen by a secondary router under separate routing rules, Sequence heuristic, and ProverRecommender outside the coordinator) advises in parallel, hub-and-spoke, never in series, and can only demote; a symbolic gate checks identity and provenance against the VeriSim hub and applies the DispatchGuard ceiling and outcome annealing; FleetDispatcher applies Kin.Gate review on the fleet side before acting in the world as a pull request, advisory or report, and its arrow to verified E0 outcomes runs outside the blackboard. Kenneth the singing dog is a mascot, not a runtime component.,width=1000]
+image:docs/assets/kenneth-hypatia-flow.svg[Hypatia flow: identity precheck resolves estate and repository identity in VeriSim before interpretation; VAE and TAE sit at import as an exclusive-or pair chosen by a secondary router under separate routing rules, with a raw bypass when no encoding firmly fits; inside the neural workspace VeriSim is the central integration and identity hub in a matrix arrangement, MoE is the integration point, RBF and GNN are deeply embedded structures connecting to MoE, ESN and LSM form the underpinning state-change layer, and trust is an exit point consulted on the way out; neural advice can only demote; the symbolic gate checks consonance and provenance and applies the DispatchGuard ceiling and outcome annealing; FleetDispatcher applies Kin.Gate review on the fleet side, its arrow to verified E0 outcomes running outside the blackboard. Kenneth the singing dog is a mascot, not a runtime component.,width=1000]
 
 The neural layer never acts directly. Novel or unavailable neural assessment
 demotes or holds; confidence can only be lowered by neural advice; and
@@ -63,86 +63,92 @@ job. The analogy that may prompt psychologists is Alan Baddeley's central
 executive: distinct subsystems coordinated through one workspace. It is an
 analogy, not an identity claim about Hypatia or about cognition.
 
-On the encoder slot, the decision is to keep both a VAE and a topological
-autoencoder (TAE) as an *exclusive-or* pair: a secondary router sends each
-interpretation task to exactly one encoder — the VAE for soft, statistical
-cluster structure, or the TAE where manifold or loop structure is worth
-preserving. Not both in series (no VAE → TAE chaining, where the second
-encoder would inherit the first's distortions) and not split-and-remerge
-(no averaging two latent spaces into an unaccountable blend). One task, one
-encoder, one logged choice; comparison between encoders happens offline, by
-ablation, not inside a live interpretation.
-That router is governed by neurosymbolic rules, but by a _separate_ routing
-rule set: routing rules choose the encoder and log the choice with
-provenance; they do not authorise repair or thinking work. Repair and
-thinking rules, in turn, cannot silently reroute — so the two jobs cannot
-get into a mess about which of them is deciding what. This is a design
-decision, not yet running code: the present VAE is a placeholder returning
-an all-zero latent and the TAE is proposed, so neither carries weight today.
-Each must earn weight by ablation against the other, RBF novelty and GNN
-clustering on E0-verified outcomes, with a topology-preservation metric for
-the TAE and a lift receipt, before the router's choice can affect
-confidence. Until then both slots stay labelled zero weight.
+On the encoder slot, VAE and TAE sit at *import*: a secondary router
+sends each interpretation task to exactly one route — the VAE where
+structure is soft/statistical or much of the input is redundant noise to be
+squashed, the TAE where manifold or loop structure must not be squashed, or
+*bypass*, carrying the raw finding through unencoded when the router cannot
+make a firm distinction. Forcing an encoding is worse than admitting none
+fits. Not both in series, not split-and-remerge: one task, one route, one
+logged choice; comparison happens offline, by ablation. That router is
+governed by neurosymbolic rules, but by a _separate_ routing rule set:
+routing rules choose the route and log it with provenance; they do not
+authorise repair or thinking work, and repair/thinking rules cannot
+silently reroute. This is design, not yet running code: the present VAE is
+a placeholder returning an all-zero latent and the TAE is proposed, so
+neither carries weight today; each must earn weight by ablation on
+E0-verified outcomes with a lift receipt.
+
+Before interpretation, an *identity precheck* resolves estate, repository
+and finding identity in VeriSim, so the workspace never elaborates a broken
+identity that must later be repaired; precheck failure is report-only,
+never a silent mint, merge or rename. Identity is consulted again at the
+symbolic gate on exit.
 
 Topology rules, so the diagram cannot be misread:
 
-* *Parallel, never series.* Findings fan out to the networks in parallel,
-  hub-and-spoke through the blackboard bus. No network consumes another
-  network's paraphrase as its input — no Chinese-whispers chain in which
-  each step quietly re-interprets the last. Each network sees the original
-  finding plus typed, provenance-carrying blackboard entries.
-* *The fleet arrow stays outside the blackboard.* Dispatch and verified
-  outcomes are world-side events; they do not flow through the neural
-  workspace. Outcomes re-enter only as E0 receipts.
-* *VeriSim is the integration and identity hub.* Canonical identities for
-  repositories, patterns, recipes, findings and events, and the provenance
-  receipts that tie them together, belong in VeriSim — today the
-  `verisim-data` flat-file store read through VCL (`lib/verisim_connector.ex`,
-  with file-I/O fallback), and `verisim-api` when it is deployed
-  (link:docs/operations/verisim-api-deployment.adoc[runbook]; the API is not
-  deployed yet, so no native graph/vector/temporal modality is claimed).
-  The symbolic gate is where that hub is consulted: before dispatch, the
-  gate checks that the finding, recipe and target identities resolve in
-  VeriSim and that their provenance chain is intact, failing closed to
-  report-only when they do not. Neural advice may lower confidence; it may
-  never mint, merge or rename an identity.
+* *Parallel, never series.* No Chinese-whispers chain: each network sees
+  the original finding plus typed, provenance-carrying blackboard entries,
+  never a predecessor's paraphrase.
+* *VeriSim is central, in a matrix arrangement* — the integration and
+  identity hub inside the workspace, visible, not off to the side and not
+  an opaque hub: a blackboard, not a black box.
+* *MoE is the integration point,* drawing in the import encoding and the
+  embedded structures. *RBF+GNN are deeply embedded* (novelty feeding graph
+  structure) and connect to MoE. *ESN/LSM are the underpinning layer,*
+  moderating and checking state change over time. *Trust is an exit
+  point,* consulted on the way out where it governs action, not on the way
+  in where it would merely filter inputs by reputation.
+* *The fleet arrow stays outside the blackboard.* Outcomes re-enter only
+  as E0 receipts. Neural advice may lower confidence; it may never mint,
+  merge or rename an identity.
 
 .Data-flow diagram, level 0 — context
 [source,mermaid]
 -----
 flowchart LR
-  SCAN[Scanners / estate repos] -->|scan results| VS[(VeriSim hub: verisim-data today, verisim-api proposed)]
-  VS -->|patterns, recipes, identities| RULES[Symbolic rules + TriangleRouter]
-  RULES -->|finding, in parallel| NW[Neural workspace: blackboard]
-  NW -->|advice, demote-only| GATE{Symbolic gate: identity/provenance + DispatchGuard + annealing}
-  VS -.->|canonical IDs, receipts| GATE
+  SCAN[Scanners / estate repos] --> PRE{Identity precheck: estate / repo / finding}
+  VS[(VeriSim hub: identity + consonance)] -.->|canonical IDs| PRE
+  PRE -->|resolved, report-only if not| IMPORT{Import router: VAE xor TAE xor bypass}
+  IMPORT --> NW[Neural workspace: blackboard, VeriSim central]
+  NW -->|advice, demote-only, trust at exit| GATE{Symbolic gate: consonance + DispatchGuard + annealing}
+  VS -.->|provenance receipts| GATE
   GATE --> FLEET[FleetDispatcher + Kin.Gate review]
   FLEET --> WORLD[World: PR / advisory / report]
   WORLD --> OUT[Verified outcomes: E0]
   OUT -->|receipts| VS
-  OUT -->|feedback| NW
 -----
 
 .Data-flow diagram, level 1 — inside the neural workspace
 [source,mermaid]
 -----
 flowchart TB
-  FINDING[Original finding] --> BUS[Blackboard bus: typed, provenance-carrying entries]
-  BUS <--> RBF[RBF novelty]
-  BUS <--> TRUST[Trust / PageRank]
-  BUS <--> MOE[MoE]
-  BUS <--> ESN[ESN reservoir]
-  BUS <--> LSM[LSM reservoir]
-  BUS <--> GNN[GNN placeholder]
-  BUS <--> SEQ[Sequence heuristic]
-  ROUTER{Secondary router: routing rules only} -->|exclusive-or| VAE[VAE placeholder]
-  ROUTER -->|exclusive-or| TAE[TAE proposed]
-  VAE <--> BUS
-  TAE <--> BUS
-  RBF -.->|via bus, real read today| GNN
-  MOE -.->|via bus, real read today| ESN
-  BUS -->|advice, demote-only| GATE[Symbolic gate]
+  IMPORT{Import: VAE xor TAE xor raw bypass} --> MOE[MoE: integration point]
+  RBF[RBF novelty] --> GNN[GNN placeholder]
+  RBF --> MOE
+  GNN --> MOE
+  VS[(VeriSim central matrix hub)] <--> MOE
+  VS <--> RBF
+  VS <--> SEQ[Sequence heuristic / ProverRecommender outside]
+  ESN[ESN] --- UNDER[Underpinning: state-change moderation]
+  LSM[LSM] --- UNDER
+  UNDER -.->|drift / temporal anomaly| MOE
+  MOE --> TRUST[Trust: exit point]
+  TRUST -->|advice, demote-only| GATE[Symbolic gate]
 -----
+
+Small real cases shaping the schema, grammar, tropes and salience together
+(unresolved name, duplicate witness, placeholder counted as consulted,
+exact retraction, diachronic identity) are in
+link:docs/architecture/consonance-cases.adoc[the consonance cases].
+
+The rule hierarchy is layered — subsymbolic neural entries, symbolic
+object rules, symbolic consonance rules, meta rules about rules, and
+meta-meta governance — and errors are discriminated and preserved as
+evidence, never flat-dismissed; dismissal is a warranted, expiring
+transition. See
+link:docs/architecture/vcl-ut-consonance-critical-check.adoc[the VCL-UT
+consonance critical check] for the layer table and error taxonomy.
 
 Per-network rationale for users, platform maintainers, developers and
 theorists is in link:docs/wiki-pages/Neural-Workspace.md[the Neural Workspace
@@ -158,7 +164,7 @@ not get to influence dispatch. That is the difference between a blackboard
 (shared, legible workspace) and a black box (opaque aggregate score).
 
 Entry management belongs in the typed DSL, not in ad-hoc map writes. VCL —
-the VeriSim Consonance Language, in its VCL-total typed form — is the
+the VeriSim Consonance Language, in its VCL-UT (Usage-Tracked) typed form — is the
 grammar for that: statements are propositions and epistemic requests to a
 consonance engine (`DECLARE`, `ASSERT`, `RETRACT`, `INSPECT`, `VERIFY`, plus
 `MERGE` / `SPLIT` / `NORMALISE`), not queries against a passive store.
@@ -415,6 +421,8 @@ built but not yet invoked by any dispatch path.
 == Documentation
 
 * link:docs/README.adoc[docs/README.adoc] — the documentation index
+* link:docs/architecture/vcl-ut-consonance-critical-check.adoc[VCL-UT consonance critical check] — naming, L0–L10 limits, warrants, trope safety and blackboard consequences
+* link:docs/architecture/consonance-cases.adoc[Consonance cases] — small real cases shaping VCL-UT schema, types, tropes and salience
 * link:docs/rules/catalogue.adoc[Rule catalogue] — every rule module and ID family
 * link:docs/DEBT-REGISTER.adoc[Debt register] — what is broken and what is not gated
 * link:docs/governance/ACTIONS-PINNING.adoc[Actions pinning decision] — how `uses:` refs are pinned here (actions.lock, not inline SHAs)

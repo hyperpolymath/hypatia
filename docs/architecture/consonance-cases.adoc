@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Small real consonance cases: shaping VCL-UT, schema, tropes and salience
+:toc: macro
+
+toc::[]
+
+Status: design cases, 15/12/2026. Companion to
+link:vcl-ut-consonance-critical-check.adoc[the VCL-UT consonance critical
+check]. Method agreed with Jonathan: do not design the VeriSim schema, the
+VCL-UT grammar and the salience policy in the abstract, each chasing the
+others. Start from a small set of real cases; let each case state what is
+salient, what must be discriminated by type, what is particular to a bearer
+(trope), what warrant is carried, and what would falsify the design. Schema,
+grammar and salience are then shaped together, case by case. Nothing here
+claims running code: VCL-UT is source-expressible only to L6, L10 is not a
+factive warrant, and VeriSimDB does not yet call the `vclt-gate` seam.
+
+== Topology these cases assume
+
+Import first, identity checked early, trust last:
+
+* *Import:* VAE and TAE sit at the entrance as an exclusive-or pair chosen
+  by the secondary router under separate routing rules — VAE where the
+  structure is soft/statistical or redundant-noisy, TAE where manifold/loop
+  structure must not be squashed. A third route, *bypass*, carries the raw
+  finding through unencoded when the router cannot make a firm distinction:
+  forcing an encoding is worse than admitting none fits. One task, one
+  route, one logged `RoutingChoice`; no series, no split-and-remerge.
+* *Identity precheck:* before neural interpretation, a cheap symbolic
+  precheck resolves estate/repository/finding identity in VeriSim, so the
+  workspace never elaborates a broken identity that must later be repaired.
+  Precheck failure is report-only, never a silent mint/merge/rename.
+* *Centre:* VeriSim is the central integration/identity hub in a
+  network/matrix arrangement — not off to the side, not an opaque hub.
+  Every entry on the blackboard is typed, provenance-carrying and
+  inspectable: a blackboard, not a black box.
+* *MoE is the integration point,* drawing in the embedded structures and
+  the import encoding; *RBF+GNN are deeply embedded* (novelty feeding graph
+  structure) and connect to MoE; *ESN/LSM are the underpinning layer*
+  moderating and checking state change over time; *trust is an exit point*,
+  consulted on the way out where it governs action, not on the way in where
+  it would merely filter inputs by reputation.
+* *Exit:* symbolic gate (consonance + DispatchGuard ceiling + annealing),
+  then FleetDispatcher with Kin.Gate review on the fleet side. The fleet
+  arrow stays outside the blackboard; outcomes re-enter as E0 receipts.
+
+== Case 1 — Same name, different bearer (kategoria, not categoria)
+
+Real event, 15/12/2026: work was repeatedly addressed to a repository
+called "categoria"; the repository is `hyperpolymath/kategoria`. No
+`categoria` repository exists in any estate organisation.
+
+* *Salient:* canonical identity, aliases heard/typed, organisation, and the
+  fact that a plausible name is not an identity.
+* *Type discrimination:* `RepositoryId` is not `String`; an unresolved name
+  is an `UnresolvedReference`, a different type from a resolved identity,
+  and cannot be used where a repository is required.
+* *Trope:* this repository's particular history (its issues, templates
+  inherited from `hyperpolymath/.github`) belongs to this bearer; a
+  same-named repository elsewhere would not inherit it.
+* *Warrant:* resolution receipt naming the lookup and its result; "sounds
+  like" is a claim with no support set.
+* *Schema pressure:* `IDENTITY` needs `kind`, `canonical_id`, alias set with
+  provenance per alias, and resolution status. *Grammar pressure:* a
+  `DECLARE ... AS UnresolvedReference` that cannot be `ASSERT`ed about as a
+  repository. *Negative control:* asserting a finding about `categoria`
+  must fail consonance, not create a repository-shaped hole in VeriSim.
+* *Falsifier:* any path by which an unresolved name acquires findings,
+  trust or dispatch rights.
+
+== Case 2 — Duplicate witness is not corroboration
+
+Real pattern: the same scanner result re-reported (re-run, copied report,
+bot relay) has repeatedly risked counting as independent evidence; 55
+relayed machine reports in one repository are one witness, not fifty-five.
+
+* *Salient:* provenance chain and derivation, not count.
+* *Type discrimination:* `Witness` versus `RelayOf(witness)`; support sets
+  are sets of independent supports, and a relay contributes its source.
+* *Trope:* each report token is particular, but its evidential force is
+  inherited from its bearer-source; particularity must not manufacture
+  independence.
+* *Warrant:* named support or it is a claim; duplicated witnesses do not
+  corroborate (see the critical check).
+* *Schema pressure:* `SUPPORT` needs `derived_from` and independence is
+  computed over the derivation graph, not asserted. *Grammar pressure:*
+  `ASSERT ... SUPPORT {a, relay(a)}` normalises to `{a}` or fails.
+  *Negative control:* two relays of one scan must not raise confidence.
+* *Falsifier:* confidence or trust rising with relay count.
+
+== Case 3 — Placeholder counted as consulted
+
+Real defect: GNN and VAE are placeholders and Sequence is unfed, yet the
+coordinator can report eight networks consulted; DispatchGuard has accepted
+that count as validity evidence.
+
+* *Salient:* weight status and whether an entry could, even in principle,
+  have been otherwise.
+* *Type discrimination:* `PlaceholderEntry` is not `NeuralEntry` with weight
+  zero by courtesy; it is a distinct type that cannot appear in a support
+  set. Zero-weight-but-real and placeholder must not be conflated.
+* *Trope:* this network's present incapacity is a fact about this bearer at
+  this time, not about its type in general; promotion is per-bearer, by
+  receipt.
+* *Warrant:* counting a placeholder as consulted is a warrant defect.
+* *Schema pressure:* `NETWORK` needs `capability_status` with evidence
+  receipt; `NEURAL_ENTRY.weight` excludes placeholder entries entirely.
+  *Grammar pressure:* `DECLARE gnn AS GraphCluster WEIGHT zero` is refused
+  while status is placeholder; the honest declaration is
+  `DECLARE gnn AS Placeholder`. *Negative control:* an all-placeholder
+  round cannot auto-execute.
+* *Falsifier:* any verdict whose support set contains a placeholder.
+
+== Case 4 — Retraction must retract exactly its dependents
+
+Real requirement from warrant work: withdrawing a support (a revoked key, a
+scanner shown to be misconfigured, an outcome receipt overturned) must
+retract exactly the verdicts that depended on it — no more, no fewer.
+
+* *Salient:* alternative support sets: a verdict with two independent
+  supports survives losing one; a verdict with no recorded support is
+  dependence-unknown and must not silently survive.
+* *Type discrimination:* `Warrant` (non-factive) versus `SoundWarrant`;
+  retraction operates on support structure, not on truth values.
+* *Trope:* the revoked key is this particular credential; other keys of the
+  same type are unaffected — bearer-level, not type-level, revocation.
+* *Warrant:* named support sets are what make exact retraction computable.
+* *Schema pressure:* `SUPPORT` as first-class entity with alternative-set
+  grouping on `GATE_VERDICT`. *Grammar pressure:* `RETRACT support BECAUSE
+  reason` returns the exact dependent set as a receipt. *Negative control:*
+  retracting an unrelated support changes nothing; retracting the sole
+  support demotes to report-only.
+* *Falsifier:* a verdict surviving loss of all recorded support, or falling
+  when an independent support remains.
+
+== Case 5 — Diachronic identity: the repository that changes
+
+Real pressure: repositories are renamed, transferred between organisations,
+archived and revived; estate identity, repository identity and, in time,
+the identity of a repository's accumulated experience (its diachronic
+character) are different things that must not be merged into one row.
+
+* *Salient:* continuity through change, and which changes are
+  identity-preserving (rename with redirect) versus identity-ending
+  (delete-and-recreate under the same name).
+* *Type discrimination:* `EstateId`, `RepositoryId` and
+  `ExperienceId` (accumulated, emergent) are distinct types with explicit
+  bridges; synchronic consonance (does this snapshot agree?) is checked
+  separately from diachronic continuity (is this the same bearer over
+  time?).
+* *Trope:* character/personality of a repository is a trope of that bearer
+  over an interval, not a property of its name or type; crossing from
+  synchronic snapshot to diachronic claim is an identity-space crossing
+  requiring a bridge that states what it preserves and forgets.
+* *Warrant:* continuity claims need receipts (transfer/rename events), not
+  name equality.
+* *Schema pressure:* `IDENTITY` needs interval validity and predecessor/
+  successor links; experience aggregates reference, never replace, the
+  repository identity. *Grammar pressure:* `MERGE`/`SPLIT` of identities
+  require bridge obligations and are meta-rule acts, never neural acts.
+  *Negative control:* a recreated same-name repository inherits no trust,
+  findings or experience.
+* *Falsifier:* trust or history crossing a delete-and-recreate boundary, or
+  an experience aggregate being dispatched against as if it were a
+  repository.
+
+== What the cases jointly require
+
+. Identity is resolved before interpretation (precheck) and consulted again
+  at exit (gate); neural advice never mints, merges or renames identity.
+. Support is a graph with derivation and alternatives, not a count.
+. Placeholder, zero-weight, advisory and demote-only are distinct,
+  type-level states; promotion is a meta-rule act needing E0 outcomes and
+  a lift receipt.
+. Bearer-level facts (trope) and type-level facts are kept apart, with
+  explicit, direction-sensitive bridges where they cross.
+. Salience is decided per case and recorded: what was kept, what was
+  discarded as noise at import (VAE route), what was preserved as shape
+  (TAE route), and what bypassed encoding entirely — each a logged,
+  retractable choice, so VeriSim holds a photograph, not a Picasso.
+
+Next slice: encode Cases 1 and 3 as fixtures (unresolved reference;
+placeholder in support) against the design grammar, since both are
+fail-closed checks Hypatia can enforce before any VCL-UT runtime exists.
