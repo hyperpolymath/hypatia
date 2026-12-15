@@ -462,17 +462,17 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |`+test/deed_conformance_test.exs+`: `+Hypatia.Deed+`
 |Agreement on the fixtures only; the reader is not proved to accept exactly deed.abnf. Bounds: 60 fixture deeds from standards (19 valid, 41 invalid)
 
-|Hypatia.Kyaml gives the verdict of the kyq conformance corpus on each of its cases
+|Hypatia.Kyaml gives the verdict of the kyq conformance corpus on each of its cases, except the 5 invalid cases whose code is a bridge-validation code (NON_STRING_KEY, UNSAFE_INTEGER, NON_FINITE_NUMBER): those it parses, and the workflow bridge rejects them
 |tested-only
 |ExUnit (mix test)
 |`+test/kyaml_conformance_test.exs+`: `+Kyaml+`
-|Agreement on the corpus only; GitHub reading a workflow as YAML 1.2 is assumed, not checked. Bounds: 49 cases of the kyq corpus (cases.json)
+|Parser-level agreement on the corpus only; the 5 bridge-code rejections are not certified here; GitHub reading a workflow as YAML 1.2 is assumed, not checked. Bounds: 49 cases of the kyq corpus (cases.json)
 
-|Each deed egress declaration lists exactly the endpoints its job allows in harden-runner allowed-endpoints
+|Each deed egress declaration lists exactly the endpoints its job reaches, including endpoints held in secrets or variables and reached at run time
 |open
 |-
 |-
-|Not modelled and not compared by RE001; the endpoint lists are kept equal by hand
+|Not modelled. RE001 compares the literal side as :warn findings (tested in test/research_extensions_test.exs, "harden-runner's allowed-endpoints and the declaration must agree"): hosts outside GitHub named in steps must be declared, and harden-runner allowed-endpoints must agree with the declared literal endpoints in both directions. Open: endpoints in secrets or variables, hosts reached only at run time, and no proof of exact equality
 |===
 // END GENERATED: proof ledger
 
