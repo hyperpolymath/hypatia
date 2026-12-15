@@ -160,7 +160,7 @@ advice may lower confidence; it may never mint, merge or rename an identity.
 Every neural entry must be inspectable, attributable and retractable: which
 network wrote it, in which round, about which finding identity, with what
 support, and whether it carried weight. Entry management belongs in VCL, the
-VeriSim Consonance Language in its VCL-total typed form — propositions and
+VeriSim Consonance Language in its VCL-UT (Usage-Tracked) typed form — propositions and
 epistemic requests (`DECLARE`, `ASSERT`, `RETRACT`, `INSPECT`, `VERIFY`,
 `MERGE` / `SPLIT` / `NORMALISE`) to a consonance engine, with a typed entry
 grammar (entry type, network, round, finding identity, support set, weight:
@@ -182,3 +182,5 @@ retracts exactly the entries and verdicts that depended on it.
 The consonance database ERD (Identity, Finding, Pattern, Recipe, Network,
 NeuralEntry, Support, RoutingChoice, GateVerdict, Dispatch, OutcomeReceipt)
 is in the README's level-0/level-1 DFD section.
+
+Critical assessment: `docs/architecture/vcl-ut-consonance-critical-check.adoc` in the main repo.

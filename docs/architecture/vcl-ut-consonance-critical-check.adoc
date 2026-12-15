@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Critical check: VCL-UT, consonance, warrants and the neural blackboard
+:toc: macro
+
+toc::[]
+
+Status: critical assessment, 15/12/2026. Sources inspected:
+`hyperpolymath/vcl-ut` (README, EXPLAINME,
+`docs/research/TYPE-TROPE-IDENTITY-SPACES.adoc`,
+`docs/2026-07-21-workup-consonance-and-verisim.adoc`) and, with Jonathan's
+explicit authorisation on 15/12/2026, `hyperpolymath/trope-safety`.
+This document is an assessment and a design constraint set for Hypatia;
+it does not claim VCL-UT or trope machinery is integrated into Hypatia.
+
+== Naming, corrected
+
+* *VCL* is the VeriSim Consonance Language: propositions (`DECLARE`,
+  `ASSERT`, `RETRACT`), epistemic requests (`INSPECT`, `VERIFY`) and
+  consonance transitions (`MERGE`, `SPLIT`, `NORMALISE`) addressed to a
+  consonance engine, not queries against a passive store.
+* *VCL-UT* is VeriSim Consonance Language, *Usage-Tracked* — renamed
+  2026-04-05. "Ultimate Type-safe", "Ubiquitous Type-safe" and "-total"
+  are superseded expansions and must not be used as the name; `-total`
+  survives only in the crate name `vcl-total` and Idris namespace
+  `VclTotal`. Earlier Hypatia prose saying "VCL-total typed form" is
+  corrected by this check.
+* The ladder is *eleven* safety tags, L0–L10, wire tags in code;
+  older prose saying ten, numbered 1–10, is wrong.
+* *Trope-safety the repository* is currently an uninitialised RSR
+  template: `{{PROJECT_NAME}}` README, template EXPLAINME, no trope
+  formulation in tree. The substance lives elsewhere —
+  `vcl-ut:docs/research/TYPE-TROPE-IDENTITY-SPACES.adoc`,
+  trope-checker, Haec, Vocarium/Hermeneia, invariant-path and the
+  Mathesis types/tropes proposal. Citing `trope-safety` as evidence
+  for trope safety today would be citing a scaffold.
+
+== What VCL-UT actually establishes
+
+VeriSimDB maintains identity consonance across modal witnesses (the
+octad: graph, vector, tensor, semantic, document, temporal, provenance,
+spatial) and federation boundaries. VCL expresses propositions and
+epistemic requests over that state. VCL-UT validates whether proposed
+identity transitions are admissible — well-formed, type-safe,
+authorised, resource-safe, proof-supported — before they affect live
+consonance state.
+
+Honest limits, from the project's own documents:
+
+* Highest level expressible from VCL source today is *L6*. L7–L10
+  predicates/certificates are specified and proved over an
+  already-constructed `Statement`; the Rust parser leaves those
+  extension fields empty and rejects their source clauses fail-closed.
+  Missing work is parser syntax and clause elaboration, not proofs.
+* L10 `EpistemicSafe` tests the structure of an epistemic clause. It
+  is *not* by itself a factive warrant, and not a deployment
+  choreography connection. A well-typed answer can still be
+  unwarranted when modal witnesses disagree — that distinction is the
+  point, and also the limit.
+* L9 `LinearSafe` accepts a usage annotation; it is not yet
+  expressible from source and is not a runtime resource-use proof.
+* Transition admissibility checks implemented are structural
+  identity-distinctness, evidence injection-safety and evidence
+  type-compatibility; the proof-supported layer is intended, with
+  witnesses. The `vclt-gate` seam contract is frozen and the producer
+  works, but VeriSimDB does not call it yet — until it does, VCL-UT
+  proves things about statements VeriSimDB never asks about.
+* Idris2 corpus is engineering-proof evidence, not Mathesis Grade 3;
+  the Agda port is planned. EXPLAINME's older "all 10 levels" claim
+  and level numbering are superseded by the README's corrections —
+  the two files currently disagree, which is itself a consonance
+  failure worth fixing in vcl-ut.
+
+== Consonance and type discrimination
+
+Classical type safety discriminates *values and operations*: does this
+term inhabit this type, is this effect allowed, can this resource be
+used twice. Consonance must additionally discriminate *identity
+claims*, which are not one kind of claim:
+
+* equality of values ≠ numerical identity of particulars;
+* equality of type inhabitants ≠ identity of bearers;
+* structural compatibility ≠ authority to occupy a role;
+* protocol-state membership ≠ permission to act;
+* identical observations ≠ identical origins;
+* two compatible witnesses ≠ causally independent witnesses;
+* retrieval or interpretability ≠ real-world truth;
+* meeting a sortal criterion ≠ an unconditional global equivalence.
+
+The research question is when a proposition or transition may cross
+between identity spaces — representation, role, capability, property
+instance, protocol, time, witness — without conflating distinct
+identities or inventing authority, evidence or preserved
+particularity. Equivalence under a chosen relation is not identity
+through a history: a transition needs a directed, evidence-bearing
+account of what persisted, what changed, which commitments survived
+and who had authority at each point. Bridges between spaces are
+partial, potentially many-to-many and direction-sensitive relations
+that must state exactly what they preserve and forget — never assumed
+coercions, never a universal identity promised by default.
+
+Trope safety is the particularity side of that discrimination: is
+this the *same situated property-instance*, preserving bearer, context
+and history under a transformation, and what did the transformation
+lose? trope-checker already has a typed IR, a graded operation
+calculus and a checked honesty fragment; Haec records lowering
+obligations. But a theorem about the grade algebra is not a theorem
+that a real input was faithfully represented or that a received claim
+is true. Typed verdicts and trope verdicts do not imply one another;
+each can fail while the other succeeds, and that independence needs
+fixtures, not assertion. No general types ↔ tropes ↔ sortals
+construction has been located; do not call it triangulation.
+
+== Warrants
+
+A warrant names its support or it is not a warrant. Consequences:
+
+* `INSPECT` / `VERIFY` ask what the engine knows *and on what
+  warrant*; an answer without named support (rule and version,
+  matched span, witness, receipt) is a claim, not knowledge.
+* No proof receipt upgrades mere claim/evidence to factive knowledge
+  without an explicit sound-warrant premise (obligation X-06 in the
+  type/trope research doc; cf. Palimpsest `Warrant` vs `SoundWarrant`
+  and support-set retraction).
+* Retraction is exact: withdrawing a support retracts precisely the
+  entries and verdicts whose every support set contains it; unknown
+  dependence must never default to surviving.
+* Duplicated presentations of one witness are not independent
+  corroboration. Counting them as such is a warrant forgery, however
+  well-typed.
+
+== Consequences for Hypatia's neural blackboard
+
+. *Entries are identity-bearing propositions, not scores.* Each
+  blackboard entry needs a canonical identity in VeriSim, a declared
+  entry type, its network and round, the finding identity it is
+  about, its support set and its weight (zero / advisory /
+  demote-only). The typed VCL grammar in the README is the design
+  surface for that; today's ETS blackboard entries are
+  source-qualified but untyped, so consonance checking of entries is
+  not yet running code.
+. *Discrimination before aggregation.* Novelty, trust, domain
+  confidence, trajectory, anomaly, cluster and choreography are
+  different kinds of claim about different identity spaces. Averaging
+  them into one confidence number without naming what each preserves
+  and forgets is exactly the conflation consonance exists to refuse.
+  Demote-only aggregation via `min` is a ceiling, not a semantics.
+. *No Chinese whispers, in type terms.* A later network consuming an
+  earlier network's reinterpretation crosses an identity space
+  without a bridge obligation. Parallel hub-and-spoke over the
+  original finding, with typed entries and named support, is the
+  topology that keeps each crossing explicit. Coordinator phase order
+  is scheduling, not a semantic series chain.
+. *VAE ⊕ TAE is a discrimination, not a blend.* Exclusive-or per
+  task keeps one encoder's identity claim answerable; series chaining
+  inherits distortions silently and split-and-remerge averages two
+  latent identity claims into an unaccountable third.
+. *The symbolic gate is the consonance checkpoint.* Before dispatch
+  it checks identity and provenance resolution in VeriSim, support
+  intactness and the DispatchGuard ceiling, failing closed to
+  report-only. Neural advice may lower confidence; it may never
+  mint, merge, split or rename an identity — `MERGE` / `SPLIT` /
+  `NORMALISE` are consonance transitions requiring warranted
+  admissibility, not neural suggestions.
+. *Placeholders must not count.* GNN and VAE placeholders, an unfed
+  Sequence heuristic and an unqueried ProverRecommender counted as
+  "networks consulted" is a warrant defect of the same kind as
+  duplicated witnesses: presence in a list is not evidence.
+
+== Open obligations carried forward
+
+X-01 lowering/refinement fidelity, X-02 type tags cannot forge
+identity or authority, X-03 trope grades bound actual particularity
+loss, X-06 no factive upgrade without sound-warrant premise, X-07
+merge/split ancestry of particulars, X-08 typed/trope verdict
+independence, X-09 chart-indexed identity without fabricated global
+clock. For Hypatia specifically: typed entry grammar elaborated from
+source (not only over constructed statements), VeriSim identity
+resolution wired into the symbolic gate, support-named verdicts with
+exact retraction, and truth-in-counting for placeholder networks.
+Until those land, consonance language in Hypatia docs is design
+direction, labelled as such.
