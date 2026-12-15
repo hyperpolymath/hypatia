@@ -34,24 +34,46 @@ It combines:
 
 === Neural advice, symbolic gate, then the world
 
-image:docs/assets/kenneth-hypatia-flow.svg[Kenneth the singing dog watches Hypatia's flow: symbolic rules and TriangleRouter route a finding, the neural blackboard advises and can only demote, a symbolic gate (DispatchGuard, outcome annealing and the Kin gate) decides, and only then does the FleetDispatcher act in the world as a pull request, advisory or report. Verified outcomes feed back for learning.,width=900]
+image:docs/assets/kenneth-hypatia-flow.svg[Hypatia flow: symbolic rules and TriangleRouter route a finding; the neural blackboard (RBF novelty, PageRank trust, MoE, ESN and LSM reservoirs, GNN and VAE placeholders, Sequence heuristic, and ProverRecommender outside the coordinator) advises and can only demote; a symbolic gate applies the DispatchGuard ceiling and outcome annealing; FleetDispatcher applies Kin.Gate review on the fleet side before acting in the world as a pull request, advisory or report. Verified E0 outcomes feed back. Kenneth the singing dog is a mascot, not a runtime component.,width=1000]
 
 The neural layer never acts directly. Novel or unavailable neural assessment
 demotes or holds; confidence can only be lowered by neural advice; and
 auto-execution must still pass the symbolic gate. GNN and VAE are currently
-placeholders and the sequence model is a heuristic — none carries confidence
-weight today (see link:lib/neural/coordinator.ex[the coordinator]).
+placeholders, Sequence is an unfed heuristic and ProverRecommender is trained
+but unqueried — none carries confidence weight today (see
+link:lib/neural/coordinator.ex[the coordinator]). The only real
+inter-network reads are RBF → GNN and MoE → ESN; every other blackboard entry
+is isolated until it is wired with a measured receipt. That isolation is
+deliberate: subnetworks communicate only through typed, provenance-carrying
+blackboard entries, never by training on each other's outputs, so a weak or
+placeholder network cannot contaminate a stronger one.
+
+Kin.Gate sits on the fleet side, not in the symbolic gate:
+`FleetDispatcher` calls `Hypatia.Kin.Gate.review/1` (repo lock, staleness,
+conflict, confidence floor, rate guard, neural consensus) immediately before
+a bot action reaches the world. It is distinct from
+`Hypatia.MergeOrchestration.KinGate`, the coordination-lease authority.
+
+On the VAE slot: the present VAE is a placeholder returning an all-zero
+latent, so it is not sufficient as evidence of anything today — and renaming
+it would not fix that. A topological autoencoder (TAE) is a plausible
+challenger only if interpretation clusters turn out to have manifold or
+loop structure worth preserving; it should earn the slot by ablation against
+a real VAE, RBF novelty and GNN clustering on E0-verified outcomes, with a
+topology-preservation metric and a lift receipt, before either carries
+weight. Until then the slot stays labelled placeholder, zero weight.
 
 [source,mermaid]
-----
+-----
 flowchart LR
   A[Symbolic rules: findings] --> B[TriangleRouter]
-  B --> C[Neural blackboard: advises, demote-only]
-  C --> D{Symbolic gate: DispatchGuard + annealing + Kin}
-  D --> E[FleetDispatcher: PR / advisory / report]
-  E --> F[Verified outcomes: E0]
-  F --> C
-----
+  B --> C[Neural blackboard: RBF, trust, MoE, ESN, LSM, GNN, VAE, Sequence]
+  C --> D{Symbolic gate: DispatchGuard + annealing}
+  D --> E[FleetDispatcher + Kin.Gate review]
+  E --> F[World: PR / advisory / report]
+  F --> G[Verified outcomes: E0]
+  G --> C
+-----
 
 === Core philosophy
 
