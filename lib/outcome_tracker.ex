@@ -214,6 +214,114 @@ defmodule Hypatia.OutcomeTracker do
   end
 
   @doc """
+  The id of an outcome row (E0-34).
+
+  A row that has an `event_id` has that id. A legacy row that has none
+  has a derived id: `legacy:` followed by the SHA-256, in lower-case
+  hex, of its canonical JSON (keys sorted at every level, no spaces, as
+  `jq -cS`). No row is rewritten to give it this id, and a derived id
+  is not an `event_id`: it never passes `Hypatia.EventId.valid?/1`.
+  Byte-identical legacy rows therefore have the same derived id and
+  cannot be told apart.
+  """
+  def row_id(%{"event_id" => event_id}) when is_binary(event_id) and event_id != "",
+    do: event_id
+
+  def row_id(row) when is_map(row) do
+    digest =
+      row
+      |> canonical_json()
+      |> then(&:crypto.hash(:sha256, &1))
+      |> Base.encode16(case: :lower)
+
+    "legacy:" <> digest
+  end
+
+  # Canonical JSON for a stored row: object keys sorted at every level,
+  # no spaces. Scalars are encoded by Jason, so a value is written the
+  # same way every time the row is read.
+  defp canonical_json(row) when is_map(row) do
+    fields =
+      row
+      |> Enum.sort_by(fn {key, _value} -> to_string(key) end)
+      |> Enum.map_join(",", fn {key, value} ->
+        Jason.encode!(to_string(key)) <> ":" <> canonical_json(value)
+      end)
+
+    "{" <> fields <> "}"
+  end
+
+  defp canonical_json(values) when is_list(values) do
+    "[" <> Enum.map_join(values, ",", &canonical_json/1) <> "]"
+  end
+
+  defp canonical_json(value), do: Jason.encode!(value)
+
+  @doc """
+  Find the outcome row with this id in the outcome log under a data
+  root (E0-34). Reads only; writes no row and changes no row.
+
+  Answers `{:ok, row}` for the one row with the id,
+  `{:error, :not_found}` when no row has it, and
+  `{:error, {:ambiguous, count}}` when more than one row has it, as
+  byte-identical legacy rows do.
+  """
+  def find_row(id, data_root \\ Paths.verisimdb_data()) when is_binary(id) do
+    outcomes_dir = Path.join(Path.expand(data_root), "outcomes")
+
+    case File.ls(outcomes_dir) do
+      {:ok, files} ->
+        files
+        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
+        |> Enum.sort()
+        |> Enum.reduce_while({:ok, []}, fn filename, {:ok, matches} ->
+          path = Path.join(outcomes_dir, filename)
+
+          case find_row_in_log(path, id) do
+            {:ok, found} -> {:cont, {:ok, matches ++ found}}
+            error -> {:halt, error}
+          end
+        end)
+        |> case do
+          {:ok, [row]} -> {:ok, row}
+          {:ok, []} -> {:error, :not_found}
+          {:ok, rows} -> {:error, {:ambiguous, length(rows)}}
+          error -> error
+        end
+
+      {:error, :enoent} ->
+        {:error, :not_found}
+
+      {:error, reason} ->
+        {:error, {:outcomes_directory, reason}}
+    end
+  end
+
+  defp find_row_in_log(path, id) do
+    case File.read(path) do
+      {:ok, data} ->
+        data
+        |> String.split("\n", trim: true)
+        |> Enum.reduce_while({:ok, []}, fn line, {:ok, matches} ->
+          case Jason.decode(line) do
+            {:ok, row} when is_map(row) ->
+              if row_id(row) == id do
+                {:cont, {:ok, matches ++ [row]}}
+              else
+                {:cont, {:ok, matches}}
+              end
+
+            _ ->
+              {:halt, {:error, {:invalid_outcome_row, path}}}
+          end
+        end)
+
+      {:error, reason} ->
+        {:error, {:outcome_log_read, path, reason}}
+    end
+  end
+
+  @doc """
   IDs already imported from fleet, read from the append-only destination so
   a scheduler restart cannot turn one attempt into repeated training examples.
   """
