@@ -67,7 +67,7 @@ the published replacement is the authority now.
   alias in flow context; a property on a mapping key (`!!str a: 1`); a plain
   scalar starting with an indicator (`@`, `` ` ``, `%`, or `- `, `? `, `: `);
   a `? ` key in a flow mapping; an empty flow entry (`[1,,2]`, `[,]`); an alias
-  to an earlier document's anchor; a comment after `%YAML 1.2`; `|2-` header order;
+  to an earlier document's anchor; a comment after `%YAML 1.2`; `\|2-` header order;
   `!!float 1`; a tab before `#`; spaces past an explicit indentation on a blank
   line; a whole-input column after a leading BOM
 | Each read otherwise than YAML 1.2 reads it (the first seven accepted, the next
@@ -105,7 +105,7 @@ the published replacement is the authority now.
   a scalar or comment, as a directive comment, an anchor name, DEL or a C1
   control; an anchor or tag run into its node (`&a[1]`); a no-break space
   trimmed from a flow key; a `#` after white space inside a flow key; an
-  explicit indentation indicator at the document root (`|2`)
+  explicit indentation indicator at the document root (`\|2`)
 | The first four accepted or misread; the last read `"  text"` one column
   short after the document root moved to indentation -1.
 | Refused or read as YAML 1.2: one up-front check gives `CONTROL_CHARACTER`
