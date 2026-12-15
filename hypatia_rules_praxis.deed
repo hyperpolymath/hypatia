@@ -2992,7 +2992,7 @@
     ;; defaulted: class excusable-at scope-form
     (rule-def
       :id "hypatia/structural_drift/SD024"
-      :text "Detect executable policy that requires descriptiles in retired paths."
+      :text "Detect executable policy that requires a retired A2ML descriptile."
       :class gate
       :severity high
       :excusable-at repo

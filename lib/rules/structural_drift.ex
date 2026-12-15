@@ -335,11 +335,25 @@ defmodule Hypatia.Rules.StructuralDrift do
      "References retired .machine_readable/6a2/ -- should be .machine_readable/descriptiles/"}
   ]
 
+  # A mention is provenance, not a stale reference, when a retirement word
+  # sits right before it ("was `STATE.a2ml`", "replaces 0-AI-MANIFEST.a2ml")
+  # or right after it ("STATE.a2ml (retired)", "META.a2ml, removed").
+  # Migration notes name the retired file on purpose, and the estate's
+  # migration ledgers ask for exactly that wording.
+  @provenance_before ~r/(?i)\b(?:was|were|replaces|replaced|supersedes|superseded|formerly|previously|retired|removed|deleted)\b[\s`'"*_:,(\[]*$/
+  @provenance_after ~r/(?i)^[`'"*_\])]*\s*[,;:(\-]?\s*(?:retired|removed|deleted|superseded)\b/
+
   @doc """
   SD007: Detect stale path references in manifest, README, and documentation files.
   These references point to files that have been moved or renamed.
   Severity: medium.
   Action: update references to canonical paths.
+
+  The rule reads each file line by line. A mention that is provenance (see
+  `@provenance_before` and `@provenance_after`) does not count. A line that
+  carries an inline `hypatia: allow structural_drift/SD007` directive, or that
+  follows one, does not count either. Each pattern still gives at most one
+  finding per file, at the first line that counts.
   """
   def sd007_stale_references(repo_path) do
     files_to_check = [
@@ -352,24 +366,60 @@ defmodule Hypatia.Rules.StructuralDrift do
     files_to_check
     |> Enum.filter(&File.exists?/1)
     |> Enum.flat_map(fn file_path ->
-      content = File.read!(file_path)
+      lines = file_path |> File.read!() |> String.split("\n")
 
       @stale_reference_patterns
       |> Enum.flat_map(fn {pattern, reason} ->
-        if Regex.match?(pattern, content) do
-          [
-            %{
-              rule: "SD007",
-              file: Path.relative_to(file_path, repo_path),
-              severity: :medium,
-              reason: reason,
-              action: :update_reference
-            }
-          ]
-        else
-          []
+        case sd007_first_live_line(lines, pattern) do
+          nil ->
+            []
+
+          line ->
+            [
+              %{
+                rule: "SD007",
+                file: Path.relative_to(file_path, repo_path),
+                line: line,
+                severity: :medium,
+                reason: reason,
+                action: :update_reference
+              }
+            ]
         end
       end)
+    end)
+  end
+
+  # The 1-based number of the first line on which `pattern` names a stale
+  # path as a live reference, or nil.
+  defp sd007_first_live_line(lines, pattern) do
+    # Pair each line with the one before it in one pass: indexing the list
+    # for the previous line made a long file quadratic in its line count.
+    lines
+    |> Enum.zip([nil | lines])
+    |> Enum.with_index()
+    |> Enum.find_value(fn {{line, prev}, idx} ->
+      if sd007_live_mention?(line, pattern) and
+           not Hypatia.ScannerSuppression.inline_allowed?(
+             line,
+             prev,
+             "structural_drift",
+             "SD007"
+           ) do
+        idx + 1
+      end
+    end)
+  end
+
+  # True when at least one match of `pattern` on `line` is not provenance.
+  defp sd007_live_mention?(line, pattern) do
+    pattern
+    |> Regex.scan(line, return: :index)
+    |> Enum.any?(fn [{start, len} | _] ->
+      before = binary_part(line, 0, start)
+      rest = binary_part(line, start + len, byte_size(line) - start - len)
+
+      not (Regex.match?(@provenance_before, before) or Regex.match?(@provenance_after, rest))
     end)
   end
 
