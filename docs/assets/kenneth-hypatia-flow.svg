@@ -1,106 +1,91 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1080" role="img" aria-labelledby="title desc">
 <title id="title">Hypatia neural-to-symbolic flow, with Kenneth the singing dog as mascot</title>
-<desc id="desc">Data-flow topology. Symbolic rules and TriangleRouter route findings in parallel to the neural workspace — never in series through the networks, so there is no Chinese-whispers chain. Each network reads the original finding and typed, provenance-carrying blackboard entries and writes back to the blackboard bus. The only real inter-network reads today are RBF to GNN and MoE to ESN, via the bus. VAE and TAE are exclusive-or per interpretation task, chosen by a secondary router under separate routing rules: no VAE-to-TAE series, no split-and-remerge. Neural advice can only demote. The symbolic gate checks identity and provenance against VeriSim, the integration and identity hub (verisim-data flat files today, verisim-api proposed), then applies the DispatchGuard ceiling and outcome annealing. FleetDispatcher applies Kin.Gate review on the fleet side; its arrow to verified outcomes runs outside the blackboard. Kenneth is a mascot, not a runtime component.</desc>
-<style>.box{fill:#fff;stroke:#334155;stroke-width:2.5}.sym{fill:#e0f2fe}.neu{fill:#fffbeb}.gate{fill:#dcfce7}.world{fill:#ede9fe}.hub{fill:#fef9c3}.sub{fill:#fff;stroke:#94a3b8;stroke-width:1.5}text{font-family:Verdana,Geneva,sans-serif;fill:#0f172a}.h{font-size:23px;font-weight:700}.s{font-size:16px}.xs{font-size:13.5px;fill:#475569}.arr{stroke:#334155;stroke-width:3;fill:none;marker-end:url(#a)}.spoke{stroke:#94a3b8;stroke-width:1.6;fill:none}.dash{stroke-dasharray:7 6}</style>
+<desc id="desc">Identity precheck resolves estate, repository and finding identity in VeriSim before interpretation, failing to report-only. VAE and TAE sit at import as an exclusive-or pair with a raw bypass when no encoding firmly fits, chosen by a secondary router under separate routing rules. Inside the neural workspace VeriSim is the central integration and identity hub in a matrix arrangement; MoE is the integration point; RBF and GNN are deeply embedded structures connecting to MoE; ESN and LSM form the underpinning state-change layer; trust is an exit point. No series chain, no Chinese whispers, everything visible: a blackboard, not a black box. Neural advice can only demote. The symbolic gate checks consonance and provenance, then FleetDispatcher applies Kin.Gate review on the fleet side, its arrow to verified outcomes running outside the blackboard. Kenneth is a mascot, not a runtime component.</desc>
+<style>.box{fill:#fff;stroke:#334155;stroke-width:2.5}.sym{fill:#e0f2fe}.neu{fill:#fffbeb}.gate{fill:#dcfce7}.world{fill:#ede9fe}.hub{fill:#fef9c3}.sub{fill:#fff;stroke:#94a3b8;stroke-width:1.5}text{font-family:Verdana,Geneva,sans-serif;fill:#0f172a}.h{font-size:22px;font-weight:700}.s{font-size:15.5px}.xs{font-size:13px;fill:#475569}.arr{stroke:#334155;stroke-width:3;fill:none;marker-end:url(#a)}.spoke{stroke:#94a3b8;stroke-width:1.8;fill:none}.dash{stroke-dasharray:7 6}</style>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker></defs>
 <rect width="1400" height="1080" fill="#f8fafc"/>
-<rect class="box sym" x="30" y="50" width="220" height="110" rx="12"/>
-<text x="140.0" y="84" text-anchor="middle" class="h">Symbolic rules</text>
-<text x="140.0" y="112" text-anchor="middle" class="s">findings</text>
-<text x="140.0" y="136" text-anchor="middle" class="s">deterministic</text>
-<rect class="box sym" x="300" y="50" width="230" height="110" rx="12"/>
-<text x="415.0" y="84" text-anchor="middle" class="h">TriangleRouter</text>
-<text x="415.0" y="112" text-anchor="middle" class="s">eliminate › substitute</text>
-<text x="415.0" y="136" text-anchor="middle" class="s">› control</text>
-<rect class="box gate" x="580" y="50" width="300" height="110" rx="12"/>
-<text x="730.0" y="84" text-anchor="middle" class="h">Symbolic gate</text>
-<text x="730.0" y="112" text-anchor="middle" class="s">identity + provenance check</text>
-<text x="730.0" y="136" text-anchor="middle" class="s">DispatchGuard ceiling · annealing</text>
-<rect class="box world" x="930" y="50" width="330" height="110" rx="12"/>
-<text x="1095.0" y="84" text-anchor="middle" class="h">FleetDispatcher → world</text>
-<text x="1095.0" y="112" text-anchor="middle" class="s">Kin.Gate review (fleet-side)</text>
-<text x="1095.0" y="136" text-anchor="middle" class="s">PR · advisory · report</text>
-<path class="arr" d="M250 105 H292"/><path class="arr" d="M880 105 H922"/>
-<path class="arr" d="M415 160 V238"/><text x="425" y="205" class="xs">finding, in parallel</text>
-<path class="arr" d="M730 238 V168"/><text x="740" y="205" class="xs">advice: demote-only</text>
-<rect class="box hub" x="30" y="185" width="220" height="105" rx="12"/>
-<text x="140.0" y="219" text-anchor="middle" class="h">VeriSim hub</text>
-<text x="140.0" y="247" text-anchor="middle" class="s">identity · provenance</text>
-<text x="140.0" y="271" text-anchor="middle" class="s">verisim-data today</text>
-<text x="140.0" y="295" text-anchor="middle" class="s">verisim-api proposed</text>
-<path class="arr dash" d="M250 225 H560 V140"/><text x="300" y="215" class="xs">canonical IDs / receipts</text>
-<path class="arr dash" d="M140 185 V168"/>
-<rect class="box neu" x="180" y="250" width="1040" height="560" rx="18"/>
-<text x="700" y="286" text-anchor="middle" class="h">Neural blackboard — a neural workspace</text>
-<text x="700" y="310" text-anchor="middle" class="xs">parallel hub-and-spoke · no series chain · no Chinese whispers: each network sees the original finding, not a predecessor’s paraphrase</text>
-<text x="700" y="332" text-anchor="middle" class="xs">cf. Baddeley’s central executive: distinct subsystems, one coordinating workspace (analogy, not identity)</text>
-<rect x="230" y="512" width="940" height="34" rx="8" fill="#fde68a" stroke="#94a3b8"/>
-<text x="700" y="535" text-anchor="middle" class="s" font-weight="700">blackboard bus — typed, provenance-carrying entries only · no peer training</text>
-<rect class="sub" x="210" y="355" width="230" height="88" rx="10"/>
-<text x="325.0" y="385" text-anchor="middle" class="s" font-weight="700">RBF</text>
-<text x="325.0" y="409" text-anchor="middle" class="xs">novelty / similarity</text>
-<text x="325.0" y="429" text-anchor="middle" class="xs">weight if trained</text>
-<path class="spoke" d="M325 443 V512"/>
-<rect class="sub" x="455" y="355" width="230" height="88" rx="10"/>
-<text x="570.0" y="385" text-anchor="middle" class="s" font-weight="700">Trust (PageRank)</text>
-<text x="570.0" y="409" text-anchor="middle" class="xs">routing preference</text>
-<text x="570.0" y="429" text-anchor="middle" class="xs">no confidence weight</text>
-<path class="spoke" d="M570 443 V512"/>
-<rect class="sub" x="700" y="355" width="230" height="88" rx="10"/>
-<text x="815.0" y="385" text-anchor="middle" class="s" font-weight="700">MoE</text>
-<text x="815.0" y="409" text-anchor="middle" class="xs">domain experts</text>
-<text x="815.0" y="429" text-anchor="middle" class="xs">weight if trained</text>
-<path class="spoke" d="M815 443 V512"/>
-<rect class="sub" x="945" y="355" width="230" height="88" rx="10"/>
-<text x="1060.0" y="385" text-anchor="middle" class="s" font-weight="700">ESN</text>
-<text x="1060.0" y="409" text-anchor="middle" class="xs">confidence trajectory</text>
-<text x="1060.0" y="429" text-anchor="middle" class="xs">reservoir · drift</text>
-<path class="spoke" d="M1060 443 V512"/>
-<rect class="sub" x="210" y="560" width="230" height="88" rx="10"/>
-<text x="325.0" y="590" text-anchor="middle" class="s" font-weight="700">LSM</text>
-<text x="325.0" y="614" text-anchor="middle" class="xs">temporal anomaly</text>
-<text x="325.0" y="634" text-anchor="middle" class="xs">reservoir · untrained?</text>
-<path class="spoke" d="M325 560 V546"/>
-<rect class="sub" x="455" y="560" width="230" height="88" rx="10"/>
-<text x="570.0" y="590" text-anchor="middle" class="s" font-weight="700">GNN</text>
-<text x="570.0" y="614" text-anchor="middle" class="xs">graph structure</text>
-<text x="570.0" y="634" text-anchor="middle" class="xs">placeholder · 0 weight</text>
-<path class="spoke" d="M570 560 V546"/>
-<rect class="sub" x="700" y="560" width="230" height="88" rx="10"/>
-<text x="815.0" y="590" text-anchor="middle" class="s" font-weight="700">VAE</text>
-<text x="815.0" y="614" text-anchor="middle" class="xs">soft / statistical clusters</text>
-<text x="815.0" y="634" text-anchor="middle" class="xs">placeholder · 0 weight</text>
-<path class="spoke" d="M815 560 V546"/>
-<rect class="sub" x="945" y="560" width="230" height="88" rx="10"/>
-<text x="1060.0" y="590" text-anchor="middle" class="s" font-weight="700">TAE</text>
-<text x="1060.0" y="614" text-anchor="middle" class="xs">topology-preserving</text>
-<text x="1060.0" y="634" text-anchor="middle" class="xs">proposed · 0 weight</text>
-<path class="spoke" d="M1060 560 V546"/>
-<text x="325" y="502" text-anchor="middle" class="xs">RBF → GNN via bus</text>
-<text x="815" y="502" text-anchor="middle" class="xs">MoE → ESN via bus</text>
-<rect class="sub" x="700" y="662" width="475" height="66" rx="10"/>
-<text x="937.5" y="692" text-anchor="middle" class="s" font-weight="700">Secondary router: VAE ⊕ TAE</text>
-<text x="937.5" y="716" text-anchor="middle" class="xs">exclusive-or per task · routing rules only · choice logged</text>
-<path class="arr" d="M815 662 V656"/><path class="arr" d="M1060 662 V656"/>
-<text x="937" y="748" text-anchor="middle" class="xs">no VAE → TAE series · no split-and-remerge · routing ≠ repair / thinking</text>
-<rect class="sub" x="210" y="662" width="230" height="88" rx="10"/>
-<text x="325.0" y="692" text-anchor="middle" class="s" font-weight="700">Sequence</text>
-<text x="325.0" y="716" text-anchor="middle" class="xs">choreography</text>
-<text x="325.0" y="736" text-anchor="middle" class="xs">heuristic · unfed</text>
-<rect class="sub dash" x="455" y="662" width="230" height="88" rx="10"/>
-<text x="570.0" y="692" text-anchor="middle" class="s" font-weight="700">ProverRecommender</text>
-<text x="570.0" y="716" text-anchor="middle" class="xs">prover choice</text>
-<text x="570.0" y="736" text-anchor="middle" class="xs">outside · unqueried</text>
-<text x="700" y="792" text-anchor="middle" class="xs">others isolated until wired with a measured receipt · symbolic ceiling always applies</text>
-<rect class="box " x="640" y="880" width="320" height="105" rx="12"/>
-<text x="800.0" y="914" text-anchor="middle" class="h">Verified outcomes</text>
-<text x="800.0" y="942" text-anchor="middle" class="s">E0 true outcomes first</text>
-<path class="arr" d="M1260 160 H1330 V932 H968"/>
-<text x="1345" y="560" class="xs" transform="rotate(90 1345 560)" text-anchor="middle">fleet → outcomes, outside the blackboard</text>
-<path class="arr" d="M700 880 V818"/>
-<path class="arr dash" d="M640 932 H140 V298"/>
-<text x="150" y="860" class="xs">outcome receipts → VeriSim identity hub</text>
-<g aria-hidden="true" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M90 970 L150 925 L235 925 L285 880 L330 885 L300 925 L320 970 L270 970 L250 940 L170 940 L150 970 Z" fill="#e2e8f0"/><path d="M285 880 L270 835 L305 865 L330 830 L335 885"/><circle cx="312" cy="895" r="4" fill="#334155" stroke="none"/><path d="M90 970 Q45 850 55 805"/><text x="360" y="870" font-size="28" fill="#64748b" stroke="none">♪</text></g>
-<text x="90" y="1018" class="s" font-weight="700">Kenneth — mascot, not a runtime component.</text>
-<text x="90" y="1045" class="xs">No Kenneth required to operate Hypatia.</text>
+<rect class="box neu" x="150" y="210" width="1100" height="620" rx="18"/>
+<text x="700" y="244" text-anchor="middle" class="h">Neural blackboard — a neural workspace (not a black box)</text>
+<text x="700" y="267" text-anchor="middle" class="xs">everything visible · typed entries · no series chain · no Chinese whispers · cf. Baddeley central executive (analogy)</text>
+<rect class="box sym" x="30" y="40" width="210" height="100" rx="12"/>
+<text x="135.0" y="70" text-anchor="middle" class="h">Symbolic rules</text>
+<text x="135.0" y="96" text-anchor="middle" class="s">findings · deterministic</text>
+<rect class="box sym" x="270" y="40" width="220" height="100" rx="12"/>
+<text x="380.0" y="70" text-anchor="middle" class="h">Identity precheck</text>
+<text x="380.0" y="96" text-anchor="middle" class="s">estate · repo · finding</text>
+<text x="380.0" y="118" text-anchor="middle" class="s">report-only if unresolved</text>
+<rect class="box gate" x="520" y="40" width="300" height="100" rx="12"/>
+<text x="670.0" y="70" text-anchor="middle" class="h">Symbolic gate</text>
+<text x="670.0" y="96" text-anchor="middle" class="s">consonance + provenance</text>
+<text x="670.0" y="118" text-anchor="middle" class="s">DispatchGuard · annealing</text>
+<rect class="box world" x="980" y="40" width="390" height="100" rx="12"/>
+<text x="1175.0" y="70" text-anchor="middle" class="h">FleetDispatcher → world</text>
+<text x="1175.0" y="96" text-anchor="middle" class="s">Kin.Gate review (fleet-side)</text>
+<text x="1175.0" y="118" text-anchor="middle" class="s">PR · advisory · report</text>
+<rect class="box " x="520" y="880" width="320" height="95" rx="12"/>
+<text x="680.0" y="910" text-anchor="middle" class="h">Verified outcomes</text>
+<text x="680.0" y="936" text-anchor="middle" class="s">E0 true outcomes first</text>
+<rect class="sub" x="180" y="300" width="230" height="80" rx="10"/>
+<text x="295.0" y="328" text-anchor="middle" class="s" font-weight="700">VAE import</text>
+<text x="295.0" y="350" text-anchor="middle" class="xs">soft / noisy → squash</text>
+<text x="295.0" y="369" text-anchor="middle" class="xs">placeholder · 0 weight</text>
+<rect class="sub" x="180" y="395" width="230" height="80" rx="10"/>
+<text x="295.0" y="423" text-anchor="middle" class="s" font-weight="700">TAE import</text>
+<text x="295.0" y="445" text-anchor="middle" class="xs">shape preserved</text>
+<text x="295.0" y="464" text-anchor="middle" class="xs">proposed · 0 weight</text>
+<rect class="sub" x="180" y="490" width="230" height="80" rx="10"/>
+<text x="295.0" y="518" text-anchor="middle" class="s" font-weight="700">Raw bypass</text>
+<text x="295.0" y="540" text-anchor="middle" class="xs">no firm distinction</text>
+<text x="295.0" y="559" text-anchor="middle" class="xs">unencoded, logged</text>
+<text x="295" y="292" text-anchor="middle" class="xs" font-weight="700">IMPORT: VAE ⊕ TAE ⊕ bypass</text>
+<rect class="sub" x="450" y="300" width="210" height="80" rx="10"/>
+<text x="555.0" y="328" text-anchor="middle" class="s" font-weight="700">RBF novelty</text>
+<text x="555.0" y="350" text-anchor="middle" class="xs">deeply embedded</text>
+<text x="555.0" y="369" text-anchor="middle" class="xs">weight if trained</text>
+<rect class="sub" x="450" y="395" width="210" height="80" rx="10"/>
+<text x="555.0" y="423" text-anchor="middle" class="s" font-weight="700">GNN</text>
+<text x="555.0" y="445" text-anchor="middle" class="xs">graph structure</text>
+<text x="555.0" y="464" text-anchor="middle" class="xs">placeholder · 0 weight</text>
+<text x="555" y="292" text-anchor="middle" class="xs" font-weight="700">EMBEDDED PAIR</text>
+<rect class="box hub" x="700" y="330" width="260" height="150" rx="12"/>
+<text x="830.0" y="360" text-anchor="middle" class="h">VeriSim hub</text>
+<text x="830.0" y="386" text-anchor="middle" class="s">central matrix</text>
+<text x="830.0" y="408" text-anchor="middle" class="s">identity · consonance</text>
+<text x="830.0" y="430" text-anchor="middle" class="s">provenance receipts</text>
+<text x="830.0" y="452" text-anchor="middle" class="s">verisim-data today</text>
+<rect class="sub" x="1000" y="300" width="220" height="110" rx="10"/>
+<text x="1110.0" y="328" text-anchor="middle" class="s" font-weight="700">MoE</text>
+<text x="1110.0" y="350" text-anchor="middle" class="xs">INTEGRATION POINT</text>
+<text x="1110.0" y="369" text-anchor="middle" class="xs">domain experts</text>
+<text x="1110.0" y="388" text-anchor="middle" class="xs">weight if trained</text>
+<rect class="sub" x="1000" y="440" width="220" height="90" rx="10"/>
+<text x="1110.0" y="468" text-anchor="middle" class="s" font-weight="700">Trust (PageRank)</text>
+<text x="1110.0" y="490" text-anchor="middle" class="xs">EXIT POINT</text>
+<text x="1110.0" y="509" text-anchor="middle" class="xs">routing preference</text>
+<text x="1110.0" y="528" text-anchor="middle" class="xs">no confidence weight</text>
+<rect class="sub dash" x="700" y="520" width="260" height="80" rx="10"/>
+<text x="830.0" y="548" text-anchor="middle" class="s" font-weight="700">Sequence · ProverRec.</text>
+<text x="830.0" y="570" text-anchor="middle" class="xs">heuristic unfed · outside</text>
+<text x="830.0" y="589" text-anchor="middle" class="xs">unqueried · 0 weight</text>
+<rect x="180" y="640" width="1040" height="150" rx="12" fill="#e0e7ff" stroke="#94a3b8"/>
+<text x="700" y="668" text-anchor="middle" class="s" font-weight="700">Underpinning layer — state-change moderation and checking</text>
+<rect class="sub" x="300" y="685" width="340" height="80" rx="10"/>
+<text x="470.0" y="713" text-anchor="middle" class="s" font-weight="700">ESN reservoir</text>
+<text x="470.0" y="735" text-anchor="middle" class="xs">confidence trajectory · drift</text>
+<rect class="sub" x="760" y="685" width="340" height="80" rx="10"/>
+<text x="930.0" y="713" text-anchor="middle" class="s" font-weight="700">LSM reservoir</text>
+<text x="930.0" y="735" text-anchor="middle" class="xs">temporal anomaly · untrained?</text>
+<path class="arr" d="M240 90 H262"/><path class="arr" d="M670 210 V148"/><text x="680" y="182" class="xs">advice demote-only · trust at exit</text>
+<path class="arr" d="M820 90 H972"/>
+<path class="arr" d="M380 140 V190 H295 V292"/><text x="300" y="182" class="xs">resolved finding to import</text>
+<path class="spoke" d="M410 340 H445"/><path class="spoke" d="M410 435 H445"/><path class="spoke" d="M410 530 H690 V470"/>
+<path class="arr" d="M555 380 V387"/><text x="565" y="390" class="xs">novelty</text>
+<path class="spoke" d="M660 340 H695"/><path class="spoke" d="M660 435 H695"/>
+<path class="arr" d="M960 380 H992"/><path class="arr" d="M1110 410 V432"/>
+<path class="spoke" d="M830 480 V512"/><path class="spoke" d="M470 640 V585"/><path class="spoke" d="M930 640 V560"/>
+<path class="arr dash" d="M700 380 H495 V148"/><text x="505" y="182" class="xs">IDs / receipts</text>
+<path class="arr" d="M1370 140 V928 H848"/><text x="1382" y="540" class="xs" transform="rotate(90 1382 540)" text-anchor="middle">fleet → outcomes, outside the blackboard</text>
+<path class="arr dash" d="M520 928 H90 V500 H142"/><text x="100" y="860" class="xs">outcome receipts → VeriSim</text>
+<g aria-hidden="true" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M90 1010 L150 965 L235 965 L285 920 L330 925 L300 965 L320 1010 L270 1010 L250 980 L170 980 L150 1010 Z" fill="#e2e8f0"/><path d="M285 920 L270 875 L305 905 L330 870 L335 925"/><circle cx="312" cy="935" r="4" fill="#334155" stroke="none"/><path d="M90 1010 Q45 890 55 845"/><text x="360" y="910" font-size="28" fill="#64748b" stroke="none">♪</text></g>
+<text x="90" y="1042" class="s" font-weight="700">Kenneth — mascot, not a runtime component. No Kenneth required.</text>
 </svg>

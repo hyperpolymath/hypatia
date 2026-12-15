@@ -2,14 +2,18 @@
 # Neural Workspace
 
 Hypatia's neural layer is a blackboard of distinct subsystems — a neural
-workspace — not a pipeline. Findings fan out to the networks **in parallel**,
-hub-and-spoke through typed, provenance-carrying blackboard entries. No
-network consumes another network's paraphrase as its input: there is no
-series chain and no Chinese whispers. Neural advice can only **demote**; the
-symbolic gate (identity/provenance check against the VeriSim hub,
-DispatchGuard ceiling, outcome annealing) decides what may act, and
-FleetDispatcher's Kin.Gate review sits on the fleet side, outside the
-blackboard. Verified E0 outcomes re-enter as receipts.
+workspace — not a pipeline, and not a black box: everything is visible.
+An **identity precheck** resolves estate/repository/finding identity in
+VeriSim before interpretation (report-only if unresolved). **VAE/TAE sit
+at import** as an exclusive-or pair with a raw **bypass** when no encoding
+firmly fits. Inside, **VeriSim is the central matrix hub**, **MoE is the
+integration point**, **RBF+GNN are deeply embedded** structures connecting
+to MoE, **ESN/LSM underpin** state-change moderation, and **trust is an
+exit point**. No series chain, no Chinese whispers. Neural advice can only
+**demote**; the symbolic gate decides what may act, FleetDispatcher's
+Kin.Gate review sits on the fleet side outside the blackboard, and
+verified E0 outcomes re-enter as receipts. Small real cases shaping the
+schema/types/tropes/salience: `docs/architecture/consonance-cases.adoc`.
 
 The analogy that may prompt psychologists is Alan Baddeley's central
 executive: distinct subsystems coordinated through one workspace. It is an
@@ -34,10 +38,11 @@ weight by ablation on E0-verified outcomes with a lift receipt.
 - **Theorists:** similarity in a feature space is not sameness of cause;
   novelty is a routing signal, never a verdict.
 
-## Trust (PageRank) — routing preference
+## Trust (PageRank) — exit point, routing preference
 
 - **Why:** qualified past outcomes say which bots, recipes and repositories
-  have earned trust, so work can be routed preferentially.
+  have earned trust. Trust sits at the **exit**, governing action, not at
+  import where it would merely filter inputs by reputation.
 - **Users:** trust affects who gets asked first, never whether a fix is true.
 - **Platform Maintainers:** trust scores are only as honest as the outcome
   log feeding them; synthetic successes poison them.
@@ -97,7 +102,7 @@ weight by ablation on E0-verified outcomes with a lift receipt.
 - **Theorists:** graph structure is a hypothesis about relation, not a
   discovered relation; it must earn weight against RBF novelty alone.
 
-## VAE — soft/statistical clusters (placeholder, zero weight)
+## VAE — import route, soft/statistical clusters (placeholder, zero weight)
 
 - **Why (proposed):** a variational autoencoder could give smooth,
   probabilistic cluster structure over interpretations.
@@ -108,7 +113,10 @@ weight by ablation on E0-verified outcomes with a lift receipt.
 - **Theorists:** a smooth latent space can blur exactly the fine structure
   that matters; reconstruction is not understanding.
 
-## TAE — topology-preserving clusters (proposed, zero weight)
+## TAE — import route, topology-preserving clusters (proposed, zero weight)
+
+A third import route, **bypass**, carries the raw finding unencoded when
+the router cannot firmly distinguish VAE from TAE; the choice is logged.
 
 - **Why (proposed):** if interpretation clusters have manifold or loop
   structure, a topological autoencoder could preserve shape a VAE blurs.
@@ -146,7 +154,7 @@ weight by ablation on E0-verified outcomes with a lift receipt.
 - **Theorists:** a recommender trained on past attempts encodes past
   selection bias; lift must be measured against the policy it replaces.
 
-## VeriSim — integration and identity hub (not a network)
+## VeriSim — central integration and identity hub (not a network)
 
 Canonical identities for repositories, patterns, recipes, findings and
 events, and the provenance receipts tying them together, belong in VeriSim:
