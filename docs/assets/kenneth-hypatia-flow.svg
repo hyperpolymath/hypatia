@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+<title id="title">Kenneth the singing dog watches Hypatia's neural-to-symbolic gate</title>
+<desc id="desc">Findings pass through symbolic rules and the TriangleRouter, then the neural blackboard advises. A symbolic gate — DispatchGuard, outcome annealing and the Kin gate — can only demote or hold. Only then does the FleetDispatcher act in the world as a pull request, advisory or report. Verified outcomes feed back for learning.</desc>
+<style>
+  .box{fill:#fff;stroke:#334155;stroke-width:2.5;rx:14}
+  .sym{fill:#e0f2fe}.neu{fill:#fef3c7}.gate{fill:#dcfce7}.world{fill:#ede9fe}
+  text{font-family:Verdana,Geneva,sans-serif;fill:#0f172a}
+  .h{font-size:25px;font-weight:700}.s{font-size:18px}.xs{font-size:15px;fill:#475569}
+  .arr{stroke:#334155;stroke-width:3;fill:none;marker-end:url(#a)}
+</style>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker></defs>
+<rect width="1200" height="560" fill="#f8fafc"/>
+<!-- Kenneth: simple singing dog -->
+<g aria-hidden="true">
+  <ellipse cx="105" cy="455" rx="58" ry="42" fill="#d97706"/>
+  <circle cx="155" cy="415" r="34" fill="#f59e0b"/>
+  <path d="M132 392 L118 350 L152 378 Z" fill="#92400e"/>
+  <path d="M168 390 L188 352 L196 396 Z" fill="#92400e"/>
+  <ellipse cx="182" cy="428" rx="20" ry="13" fill="#fde68a"/>
+  <circle cx="190" cy="424" r="5" fill="#111827"/><circle cx="160" cy="408" r="5" fill="#111827"/>
+  <path d="M52 445 Q15 420 28 385" stroke="#92400e" stroke-width="10" fill="none" stroke-linecap="round"/>
+  <text x="215" y="385" font-size="34" fill="#7c3aed">♪</text>
+  <text x="248" y="355" font-size="26" fill="#2563eb">♫</text>
+  <text x="60" y="530" class="s" font-weight="700">Kenneth sings; the gate decides.</text>
+</g>
+<g>
+  <rect class="box sym" x="40" y="70" width="200" height="130" rx="14"/>
+  <text x="140" y="112" text-anchor="middle" class="h">Symbolic rules</text>
+  <text x="140" y="142" text-anchor="middle" class="s">findings</text>
+  <text x="140" y="168" text-anchor="middle" class="xs">deterministic</text>
+  <rect class="box sym" x="290" y="70" width="200" height="130" rx="14"/>
+  <text x="390" y="112" text-anchor="middle" class="h">TriangleRouter</text>
+  <text x="390" y="142" text-anchor="middle" class="s">eliminate › substitute</text>
+  <text x="390" y="168" text-anchor="middle" class="s">› control</text>
+  <rect class="box neu" x="540" y="45" width="270" height="180" rx="14"/>
+  <text x="675" y="85" text-anchor="middle" class="h">Neural blackboard</text>
+  <text x="675" y="115" text-anchor="middle" class="s">RBF novelty · trust · MoE</text>
+  <text x="675" y="142" text-anchor="middle" class="s">ESN + LSM reservoirs</text>
+  <text x="675" y="169" text-anchor="middle" class="xs">GNN / VAE placeholder · sequence heuristic</text>
+  <text x="675" y="196" text-anchor="middle" class="s" font-weight="700">advises — demote only</text>
+  <rect class="box gate" x="860" y="45" width="290" height="180" rx="14"/>
+  <text x="1005" y="85" text-anchor="middle" class="h">Symbolic gate</text>
+  <text x="1005" y="115" text-anchor="middle" class="s">DispatchGuard ceiling</text>
+  <text x="1005" y="142" text-anchor="middle" class="s">outcome annealing</text>
+  <text x="1005" y="169" text-anchor="middle" class="s">Kin gate · novelty → control</text>
+  <text x="1005" y="196" text-anchor="middle" class="xs">unavailable ⇒ no auto-execute</text>
+  <rect class="box world" x="860" y="300" width="290" height="130" rx="14"/>
+  <text x="1005" y="342" text-anchor="middle" class="h">FleetDispatcher → world</text>
+  <text x="1005" y="372" text-anchor="middle" class="s">PR · advisory · report</text>
+  <text x="1005" y="398" text-anchor="middle" class="xs">never neural-direct</text>
+  <rect class="box" x="540" y="300" width="270" height="130" rx="14"/>
+  <text x="675" y="342" text-anchor="middle" class="h">Verified outcomes</text>
+  <text x="675" y="372" text-anchor="middle" class="s">E0 true outcomes first</text>
+  <text x="675" y="398" text-anchor="middle" class="xs">rescan / receipt, not exit 0</text>
+</g>
+<path class="arr" d="M240 135 H282"/><path class="arr" d="M490 135 H532"/>
+<path class="arr" d="M810 135 H852"/><path class="arr" d="M1005 225 V292"/>
+<path class="arr" d="M860 365 H818"/>
+<path class="arr" d="M675 300 V233"/>
+<text x="690" y="275" class="xs">feedback</text>
+</svg>
