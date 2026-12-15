@@ -335,5 +335,23 @@
     "file": "ffi/zig/src/main.zig",
     "note": "Same site and same cause as the zig_ptr_cast entry above: `@alignCast` is the inner half of `@ptrCast(@alignCast(handle))` at ffi/zig/src/main.zig:60, the required way to recover `*HandleState` from an opaque `*Handle`. Tracked in hyperpolymath/hypatia#834; delete this entry when the rule is fixed.",
     "tracking_issue": "hyperpolymath/hypatia#834"
+  },
+  {
+    "severity": "medium",
+    "rule_module": "structural_drift",
+    "type": "SD007",
+    "file": "0-AI-MANIFEST.deed",
+    "expires_at": "2026-12-29",
+    "tracking_issue": "hyperpolymath/hypatia#1283",
+    "note": "Bridge for #1283 only. The baseline gate builds the scanner from the base commit (rolling pin, #973), so the PR that fixes SD007 is judged by the old rule, which flags the provenance note \"replaces 0-AI-MANIFEST.a2ml, retired ...\". Once #1283 is on main the rule no longer emits this finding and the entry lapses on its own. Delete it then."
+  },
+  {
+    "severity": "medium",
+    "rule_module": "structural_drift",
+    "type": "SD007",
+    "file": ".claude/CLAUDE.md",
+    "expires_at": "2026-12-29",
+    "tracking_issue": "hyperpolymath/hypatia#1283",
+    "note": "Bridge for #1283 only. The baseline gate builds the scanner from the base commit (rolling pin, #973), so the PR that fixes SD007 is judged by the old rule, which flags the provenance notes \"(was `STATE.a2ml`)\" and so on. Once #1283 is on main the rule no longer emits this finding and the entry lapses on its own. Delete it then."
   }
 ]

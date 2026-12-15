@@ -414,6 +414,17 @@ or aged out. Estate doctrine is fix > inline directive >
 `+.hypatia-ignore+` > baseline; a 45-entry baseline with no rationale
 field inverts that. #566 tracks the _gate_ being inert, not the payload.
 
+==== S-1a · LOW · Two SD007 bridge entries in the baseline · OPEN 2026-12-15 (#1283)
+
+`+.hypatia-baseline.json+` carries two `+structural_drift/SD007+` entries,
+for `+0-AI-MANIFEST.deed+` and `+.claude/CLAUDE.md+`, with `+expires_at+`
+2026-12-29. They exist only because the baseline gate builds the scanner
+from the base commit (rolling pin, #973): the PR that fixed SD007's false
+positives on provenance notes (#1283) was otherwise judged by the old
+rule. Once #1283 is on `+main+` the rule emits neither finding and the
+entries match nothing. *Delete both entries then*; that also returns the
+exemption ratchet's count to 52.
+
 ==== S-2 · MEDIUM · 11 open code-scanning alerts · TRACKED (#470, #369)
 
 high 2, medium 2, low 1, warning 1, note 5. Both *high* are Scorecard
