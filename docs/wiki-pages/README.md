@@ -24,6 +24,7 @@ The file names map 1:1 to wiki page slugs:
 | `Guides.md` | <https://github.com/hyperpolymath/hypatia/wiki/Guides> |
 | `FAQ.md` | <https://github.com/hyperpolymath/hypatia/wiki/FAQ> |
 | `Troubleshooting.md` | <https://github.com/hyperpolymath/hypatia/wiki/Troubleshooting> |
+| `Neural-Workspace.md` | <https://github.com/hyperpolymath/hypatia/wiki/Neural-Workspace> |
 
 ## Option B — clone the wiki repo and `cp` across
 
@@ -62,3 +63,4 @@ When you change a wiki page, change the source here in the same PR. The PR descr
 - [Guides.md](Guides.md) — task-oriented walkthroughs (add a rule, configure federation, etc.)
 - [FAQ.md](FAQ.md) — common questions
 - [Troubleshooting.md](Troubleshooting.md) — symptom → diagnosis → fix
+- [Neural-Workspace.md](Neural-Workspace.md) — blackboard topology, per-network rationale for users / platform maintainers / developers / theorists, VCL consonance
