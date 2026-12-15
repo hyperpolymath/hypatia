@@ -575,6 +575,7 @@ defmodule Hypatia.Rules.RsrConformanceTest do
         ".machine_readable/descriptiles/STATE.deed",
         ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\")\n"
       )
+
       mk!(tmp, "x_chora.deed", @deed_head <> "  (meta) ; )\n")
       assert deed_era_verdicts(tmp)["3.2.1"] == :fail
 
@@ -689,6 +690,7 @@ defmodule Hypatia.Rules.RsrConformanceTest do
         "cartridges/sample/.machine_readable/descriptiles/CLADE.deed",
         ";; SPDX-License-Identifier: MPL-2.0\n(descriptile-deed :schema-version \"1.0.0\")\n"
       )
+
       assert clade_verdict(tmp) == :fail
     end
   end

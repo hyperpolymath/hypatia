@@ -380,8 +380,7 @@ defmodule Hypatia.Rules.HonestCompletion do
         [
           %{
             type: :no_state_file,
-            detail:
-              "No state: no (status) clause in the repo deed, and no STATE.deed",
+            detail: "No state: no (status) clause in the repo deed, and no STATE.deed",
             severity: :low,
             deduction: 5
           }

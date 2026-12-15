@@ -27,7 +27,34 @@ defmodule Hypatia.KyamlFuzzTest do
     "a: &a [\"lol\",\"lol\",\"lol\"]\nb: &b [*a,*a,*a]\nc: [*b,*b,*b]\n"
   ]
 
-  @interesting [0, 9, 10, 13, 32, 34, 35, 37, 38, 39, 42, 44, 45, 46, 58, 62, 63, 91, 92, 93, 124, 123, 125, 0xEF, 0xBB, 0xBF]
+  @interesting [
+    0,
+    9,
+    10,
+    13,
+    32,
+    34,
+    35,
+    37,
+    38,
+    39,
+    42,
+    44,
+    45,
+    46,
+    58,
+    62,
+    63,
+    91,
+    92,
+    93,
+    124,
+    123,
+    125,
+    0xEF,
+    0xBB,
+    0xBF
+  ]
 
   test "mutated KYAML/workflow inputs are total: ok or located error, never a raise" do
     iterations =
@@ -62,14 +89,25 @@ defmodule Hypatia.KyamlFuzzTest do
         assert is_binary(code) and code != ""
 
       other ->
-        flunk("iteration #{i}: unexpected Kyaml.parse result #{inspect(other)} for #{inspect(input)}")
+        flunk(
+          "iteration #{i}: unexpected Kyaml.parse result #{inspect(other)} for #{inspect(input)}"
+        )
     end
 
     case Workflow.parse(input, "fuzz.yml") do
-      {:ok, nil} -> :ok
-      {:ok, %Workflow{}} -> :ok
-      {:error, %Kyaml.Error{}} -> :ok
-      other -> flunk("iteration #{i}: unexpected Workflow.parse result #{inspect(other)} for #{inspect(input)}")
+      {:ok, nil} ->
+        :ok
+
+      {:ok, %Workflow{}} ->
+        :ok
+
+      {:error, %Kyaml.Error{}} ->
+        :ok
+
+      other ->
+        flunk(
+          "iteration #{i}: unexpected Workflow.parse result #{inspect(other)} for #{inspect(input)}"
+        )
     end
   end
 
