@@ -390,6 +390,10 @@ derive() {
           elif ($named | map(select(.lane == "none")) | length) > 0 then
             "UNDERCLAIM\t\($named | map(select(.lane == "none") | "\(.id) (\(.status))") | join(", ")): \($r.file) passes in lane \($r.lane), and the row records no lane"
           elif ($named | length) > 0 then empty
+          # A proof file is one obligation, so a proof lane needs a row for
+          # every file it checks; a test lane groups fixtures under fewer rows.
+          elif IN($r.lane; "idris2", "agda", "agda-neural") then
+            "UNRECORDED-PROOF\t\($r.file) is checked in proof lane \($r.lane), and no ledger row names it: add one, or the census undercounts"
           else "UNRECORDED\t\($r.file) checks in lane \($r.lane) and no ledger row names it" end )
   ')
   local bad=0 kind msg
@@ -397,6 +401,7 @@ derive() {
     [ -n "$kind" ] || continue
     case "$kind" in
       UNRECORDED) echo "::warning::proof-ledger: $msg" ;;
+      UNRECORDED-PROOF) echo "::error::proof-ledger: $msg"; bad=$((bad + 1)) ;;
       *) echo "::error::proof-ledger: $kind $msg"; bad=$((bad + 1)) ;;
     esac
   done <<<"$out"
