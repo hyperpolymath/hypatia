@@ -32,6 +32,27 @@ It combines:
   the code, not the Elixir runtime itself. Proof ledger: 36 proven of 58; 0 proven-with-postulates,
   13 tested-only, 2 argued, 7 open (link:EXPLAINME.adoc#proof-ledger[details])
 
+=== Neural advice, symbolic gate, then the world
+
+image:docs/assets/kenneth-hypatia-flow.svg[Kenneth the singing dog watches Hypatia's flow: symbolic rules and TriangleRouter route a finding, the neural blackboard advises and can only demote, a symbolic gate (DispatchGuard, outcome annealing and the Kin gate) decides, and only then does the FleetDispatcher act in the world as a pull request, advisory or report. Verified outcomes feed back for learning.,width=900]
+
+The neural layer never acts directly. Novel or unavailable neural assessment
+demotes or holds; confidence can only be lowered by neural advice; and
+auto-execution must still pass the symbolic gate. GNN and VAE are currently
+placeholders and the sequence model is a heuristic — none carries confidence
+weight today (see link:lib/neural/coordinator.ex[the coordinator]).
+
+[source,mermaid]
+----
+flowchart LR
+  A[Symbolic rules: findings] --> B[TriangleRouter]
+  B --> C[Neural blackboard: advises, demote-only]
+  C --> D{Symbolic gate: DispatchGuard + annealing + Kin}
+  D --> E[FleetDispatcher: PR / advisory / report]
+  E --> F[Verified outcomes: E0]
+  F --> C
+----
+
 === Core philosophy
 
 [quote]
