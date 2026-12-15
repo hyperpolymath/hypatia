@@ -265,5 +265,13 @@ expect_msg "derive: the Lean-hole control is not tested-only when its Lean re-ch
 
 expect_msg "ipkg-files resolves the verify package's Fuel module" 0 "verify/src/Verify/Fuel.idr" bash "$script" ipkg-files verify/hypatia-verify.ipkg
 
+# Coverage: a proof file a proof lane checks needs its own row, or the census
+# undercounts; a test lane's extra fixture stays a warning, since fixtures are
+# grouped under fewer rows.
+{ cat "$all_pass"; jq -cn '{lane: "idris2", file: "verification/proofs/idris2/NoRowYet.idr", result: "pass"}'; } > "$work/r-unrecorded.jsonl"
+expect_msg "derive: a proof file checked with no ledger row is refused" 1 "no ledger row names it" bash "$script" derive "$lanes" "$work/r-unrecorded.jsonl"
+{ cat "$all_pass"; jq -cn '{lane: "verdicts", file: "tests/accept/NoRowYet.idr", result: "pass"}'; } > "$work/r-fixture.jsonl"
+expect_msg "derive: a test-lane fixture with no row is only a warning" 0 "::warning::proof-ledger" bash "$script" derive "$lanes" "$work/r-fixture.jsonl"
+
 echo "proof-ledger-test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
