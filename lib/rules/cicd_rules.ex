@@ -1062,7 +1062,6 @@ defmodule Hypatia.Rules.CicdRules do
     end)
   end
 
-
   # Line numbers (1-based) of a YAML file that carry executable shell for
   # a `yaml_executable_only` rule: `run:`/`command:` scalar values (block
   # or flow style, quoted keys included) and the content lines of a
