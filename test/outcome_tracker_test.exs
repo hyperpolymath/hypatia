@@ -893,7 +893,8 @@ defmodule Hypatia.OutcomeTrackerTest do
     test "find_row of an id no row has answers not_found", %{root: root, log: log} do
       write_rows(log, [%{"outcome" => "success", "recipe_id" => "present"}])
 
-      assert {:error, :not_found} = OutcomeTracker.find_row("legacy:" <> String.duplicate("0", 64), root)
+      assert {:error, :not_found} =
+               OutcomeTracker.find_row("legacy:" <> String.duplicate("0", 64), root)
     end
   end
 end
