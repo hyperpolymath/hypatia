@@ -166,6 +166,133 @@ A warrant names its support or it is not a warrant. Consequences:
   "networks consulted" is a warrant defect of the same kind as
   duplicated witnesses: presence in a list is not evidence.
 
+
+== Symbolic hierarchy: subsymbolic, symbolic, meta
+
+Hypatia's rules are not a flat list, and errors are not flat either.
+The hierarchy below is a design constraint set; today the object rules
+exist (`lib/rules/`, PatternRegistry, TriangleRouter), meta-rule
+suppression exists in places (for example SARIF output excluding
+code-scanning-alert findings), and the consonance and governance
+layers are only partly built. Naming the layers prevents a lower
+layer quietly doing a higher layer's job.
+
+[cols="1,2,2,2",options="header"]
+|===
+|Layer |What lives there |Authority |Consonance obligation
+
+|Subsymbolic
+|Neural entries: novelty, trust, domain confidence, trajectories,
+anomaly, clusters, choreography. Scores, embeddings, reservoir state.
+|Advise and demote only. Never authorise, never mint identity.
+|Typed, provenance-carrying entries with named support; placeholder
+or untrained means zero weight, stated.
+
+|Symbolic (object rules)
+|Deterministic findings, canonical patterns, recipes, safety-triangle
+routing: eliminate, substitute, control.
+|Propose a disposition for a finding.
+|Finding, pattern and recipe identities resolve in VeriSim; rule id
+and version are part of every verdict's support.
+
+|Symbolic (consonance rules)
+|Identity and provenance checking, VCL-UT transition admissibility,
+support-set and retraction logic, DispatchGuard ceiling, outcome
+annealing.
+|Refuse or demote what is not admissible, however confident.
+|Crossing an identity space requires a bridge obligation: what is
+preserved, what is forgotten, who authorised it. Fail closed.
+
+|Meta rules
+|Rules about rules: precedence and conflict resolution, suppression,
+dismissal, accept-with-rationale, escalation, expiry and revisit,
+promotion of learned patterns into object rules, rule lifecycle.
+|Decide which object rule speaks, and record why another did not.
+|A suppression or dismissal is itself a warranted transition with
+reason, support, scope and expiry — never a silent deletion.
+
+|Meta-meta / governance
+|Who may change meta rules, under what review, with what evidence;
+audit of the hierarchy itself; separation of repair, thinking and
+routing rule sets.
+|Change the rules of the game, prospectively and on record.
+|No layer authorises itself. A rule change carries its own warrant
+and does not retroactively rewrite past verdicts' support.
+|===
+
+Crossing layers is crossing identity spaces. A subsymbolic score
+becoming a symbolic finding, a finding becoming a recipe, a learned
+pattern becoming an object rule, a dismissal becoming precedent: each
+crossing needs its bridge obligation named, or it is conflation with
+extra steps. Promotion in particular — distilled rules from
+heterogeneous neural capabilities — is a meta-rule act requiring
+E0-verified outcomes and a lift receipt, not a threshold crossing in
+the subsymbolic layer.
+
+=== Errors are evidence, not dismissals
+
+Flat dismissal — one bucket, one click, gone — destroys exactly the
+information consonance needs. Errors must be discriminated, preserved
+and routed:
+
+[cols="1,2,2",options="header"]
+|===
+|Error kind |Example |Disposition, never flat dismissal
+
+|Parse / type
+|Malformed statement, ill-typed entry, unresolved field
+|Reject fail-closed; record the rejected form and the checker level
+reached. A parse failure is evidence about the producer.
+
+|Consonance
+|Identity does not resolve, modal witnesses disagree, provenance
+chain broken
+|Hold at report-only; name the disagreeing witnesses. Disagreement
+is a finding, not noise to average away.
+
+|Warrant
+|Claim without named support, duplicated witness counted twice,
+placeholder counted as consulted
+|Demote to claim status; require support or sound-warrant premise.
+Never upgrade by repetition.
+
+|Authority
+|Role occupant without valid occupancy evidence, routing rule
+attempting repair authorisation
+|Refuse the act, preserve the attempt. Authority failures are
+security-relevant evidence.
+
+|Temporal / resource
+|Stale evidence, expired dismissal, linear resource double-use,
+drift beyond ceiling
+|Expire, revisit or anneal; stale is a state with a date, not a
+deletion.
+
+|Execution / outcome
+|Fix applied and rescan still fails, dispatch quarantined, outcome
+contradicts prediction
+|E0 receipt against the recipe and the entry that advised it;
+confidence falls, support may retract. Failure teaches or it is
+wasted.
+
+|Meta-rule conflict
+|Two rules disagree, suppression hides a live alert, meta rule
+contradicts governance
+|Escalate with both rules named; the conflict itself is recorded.
+Silent precedence is how suppressions become blind spots.
+|===
+
+Dismissal, where it is legitimate, is a typed transition:
+`false_positive`, `used_in_tests`, `revoked`, `accept_with_rationale`
+and their kin are different claims with different support, scope and
+expiry — as the secret-scanning and Scorecard rules already recognise
+in places. Each dismissal names who dismissed, on what warrant, for
+which identity and until when, and remains inspectable and
+retractable. An undocumented dismissal is itself a finding, which is
+what the code-scanning and Dependabot rules already emit. Unknown
+errors fail closed to report-only; unknown is a verdict, not an
+absence of one.
+
 == Open obligations carried forward
 
 X-01 lowering/refinement fidelity, X-02 type tags cannot forge

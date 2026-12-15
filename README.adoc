@@ -144,6 +144,14 @@ flowchart TB
   BUS -->|advice, demote-only| GATE[Symbolic gate]
 -----
 
+The rule hierarchy is layered — subsymbolic neural entries, symbolic
+object rules, symbolic consonance rules, meta rules about rules, and
+meta-meta governance — and errors are discriminated and preserved as
+evidence, never flat-dismissed; dismissal is a warranted, expiring
+transition. See
+link:docs/architecture/vcl-ut-consonance-critical-check.adoc[the VCL-UT
+consonance critical check] for the layer table and error taxonomy.
+
 Per-network rationale for users, platform maintainers, developers and
 theorists is in link:docs/wiki-pages/Neural-Workspace.md[the Neural Workspace
 wiki page source] (wiki sync needed after merge).
