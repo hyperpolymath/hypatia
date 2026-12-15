@@ -61,10 +61,10 @@ defmodule Hypatia.Rules.DisambiguationRulesTest do
       assert DR.scan(content, "CHANGELOG.md") == []
     end
 
-    test "exempt path: AGENTIC.a2ml — no finding" do
+    test "exempt path: AGENTIC.deed — no finding" do
       content = "distinct-from = [\"hyperpolymath/ephapax\"]\nthis = \"AffineScript\""
 
-      assert DR.scan(content, ".machine_readable/6a2/AGENTIC.a2ml") == []
+      assert DR.scan(content, ".machine_readable/descriptiles/AGENTIC.deed") == []
     end
 
     test "exempt path: feedback_affinescript_ephapax_*.md — no finding" do
@@ -139,8 +139,8 @@ defmodule Hypatia.Rules.DisambiguationRulesTest do
       assert DR.exempt_path?("memory/feedback_affinescript_ephapax_anything.md")
     end
 
-    test "exempts AGENTIC.a2ml" do
-      assert DR.exempt_path?(".machine_readable/6a2/AGENTIC.a2ml")
+    test "exempts AGENTIC.deed" do
+      assert DR.exempt_path?(".machine_readable/descriptiles/AGENTIC.deed")
     end
 
     test "exempts CLAUDE.md" do
