@@ -4,7 +4,7 @@
 ;; The machine front door of hypatia: pointer-only (A7 ruling Q15). It names
 ;; where to read and carries no facts of its own. Repository facts are in
 ;; hypatia_chora.deed; agent conventions are in .claude/CLAUDE.md. It
-;; replaces 0-AI-MANIFEST.a2ml, retired 2026-11-14 (docs/history/A2ML-REMOVED.adoc).
+;; replaces the A2ML manifest, retired 2026-11-14 (docs/history/A2ML-REMOVED.adoc).
 (repo-deed
   :schema-version "1.0.0"
   (front-doors
