@@ -48,38 +48,11 @@ defmodule Hypatia.Neural.TrainingPipeline do
 
   @doc false
   def build_esn_training_data(data_root) when is_binary(data_root) do
-    outcomes_dir = Path.join(Path.expand(data_root), "outcomes")
-
-    outcomes =
-      case File.ls(outcomes_dir) do
-        {:ok, files} ->
-          files
-          |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-          |> Enum.flat_map(fn file ->
-            path = Path.join(outcomes_dir, file)
-
-            case File.read(path) do
-              {:ok, content} ->
-                content
-                |> String.split("\n", trim: true)
-                |> Enum.map(fn line ->
-                  case Jason.decode(line) do
-                    {:ok, data} -> data
-                    _ -> nil
-                  end
-                end)
-                |> Enum.reject(&is_nil/1)
-
-              _ ->
-                []
-            end
-          end)
-
-        _ ->
-          []
-      end
-
-    build_esn_training_data(outcomes)
+    # Through the single loader (E0-07): a withdrawn row is not a
+    # training observation.
+    data_root
+    |> OutcomeTracker.load_outcome_rows()
+    |> build_esn_training_data()
   end
 
   def build_esn_training_data(outcomes) when is_list(outcomes) do

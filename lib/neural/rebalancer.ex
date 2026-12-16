@@ -240,42 +240,24 @@ defmodule Hypatia.Neural.Rebalancer do
   Pass this list to `corpus_esn_series/3`.
   """
   def load_failure_templates(data_path \\ Paths.verisimdb_data()) do
-    outcomes_dir = Path.join(Path.expand(data_path), "outcomes")
-
-    case File.ls(outcomes_dir) do
-      {:ok, files} ->
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-        |> Enum.flat_map(fn file ->
-          path = Path.join(outcomes_dir, file)
-
-          case File.read(path) do
-            {:ok, content} ->
-              content
-              |> String.split("\n", trim: true)
-              |> Enum.flat_map(fn line ->
-                case Jason.decode(line) do
-                  {:ok, %{"outcome" => outcome} = record}
-                  when outcome in ["failure", "false_positive"] ->
-                    if OutcomeTracker.qualified_outcome?(record) do
-                      [failure_template(record)]
-                    else
-                      []
-                    end
-
-                  _ ->
-                    []
-                end
-              end)
-
-            _ ->
-              []
+    # Through the single loader (E0-07): a withdrawn failure is not a
+    # dip template.
+    data_path
+    |> OutcomeTracker.load_outcome_rows()
+    |> Enum.flat_map(fn record ->
+      case record do
+        %{"outcome" => outcome}
+        when outcome in ["failure", "false_positive"] ->
+          if OutcomeTracker.qualified_outcome?(record) do
+            [failure_template(record)]
+          else
+            []
           end
-        end)
 
-      _ ->
-        []
-    end
+        _ ->
+          []
+      end
+    end)
   end
 
   # ── private helpers ───────────────────────────────────────────────────────

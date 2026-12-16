@@ -265,4 +265,96 @@ defmodule Hypatia.RetractionTest do
       assert kept.level == "epi"
     end
   end
+
+  describe "E0-07: withdrawal retracts dependents" do
+    setup do
+      root =
+        System.tmp_dir!()
+        |> Path.join("hypatia_e0_07_retraction_#{:erlang.unique_integer([:positive])}")
+
+      File.mkdir_p!(Path.join(root, "outcomes"))
+
+      rows =
+        for n <- 1..2 do
+          %{
+            "event_id" => "e0-07-retraction-row-#{n}",
+            "recipe_id" => "recipe-e0-07-retraction",
+            "repo" => "repo-a",
+            "outcome" => "success",
+            "verification" => "verified"
+          }
+        end
+
+      File.write!(
+        Path.join([root, "outcomes", "2026-01.jsonl"]),
+        Enum.map_join(rows, "\n", &Jason.encode!/1) <> "\n"
+      )
+
+      on_exit(fn -> File.rm_rf!(root) end)
+      %{root: root}
+    end
+
+    defp citing_finding(row) do
+      base = finding(["code_safety/rule_a"])
+      evidence = Enum.map(base.evidence, &Map.put(&1, :outcomes, [row]))
+      Map.put(base, :evidence, evidence)
+    end
+
+    test "retracted_assumptions includes the withdrawn row; retract_dependents " <>
+           "retracts a finding citing it and keeps one citing another",
+         %{root: root} do
+      cites_withdrawn = citing_finding("e0-07-retraction-row-1")
+      cites_other = citing_finding("e0-07-retraction-row-2")
+
+      # Before the withdrawal, nothing is retracted.
+      assert {kept, []} =
+               Quarantine.retract_dependents([cites_withdrawn, cites_other], root)
+
+      assert length(kept) == 2
+
+      refute MapSet.member?(
+               Quarantine.retracted_assumptions(root),
+               {:outcome, "e0-07-retraction-row-1"}
+             )
+
+      assert {:ok, %{status: :withdrawn}} =
+               Hypatia.OutcomeTracker.withdraw_outcome(
+                 "e0-07-retraction-row-1",
+                 "recorded_in_error",
+                 "Jonathan",
+                 data_root: root
+               )
+
+      assert MapSet.member?(
+               Quarantine.retracted_assumptions(root),
+               {:outcome, "e0-07-retraction-row-1"}
+             )
+
+      assert {[kept], [gone]} =
+               Quarantine.retract_dependents([cites_withdrawn, cites_other], root)
+
+      assert gone.retracted_by == ["outcome:e0-07-retraction-row-1"]
+      assert kept.evidence |> hd() |> Map.get(:outcomes) == ["e0-07-retraction-row-2"]
+    end
+
+    test "the withdrawal path itself calls retract_dependents on the findings given",
+         %{root: root} do
+      cites_withdrawn = citing_finding("e0-07-retraction-row-1")
+      cites_other = citing_finding("e0-07-retraction-row-2")
+
+      assert {:ok, result} =
+               Hypatia.OutcomeTracker.withdraw_outcome(
+                 "e0-07-retraction-row-1",
+                 "duplicate",
+                 "Jonathan",
+                 data_root: root,
+                 findings: [cites_withdrawn, cites_other]
+               )
+
+      assert result.status == :withdrawn
+      assert [gone] = result.retracted
+      assert gone.retracted_by == ["outcome:e0-07-retraction-row-1"]
+      assert length(result.kept) == 1
+    end
+  end
 end

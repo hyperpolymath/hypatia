@@ -139,7 +139,12 @@ defmodule Hypatia.VCL.Query do
     end
   end
 
-  @doc "Fetch all outcomes. Replaces VerisimConnector.fetch_all_outcomes/0."
+  @doc """
+  Fetch all outcomes, with withdrawn rows removed (E0-07).
+  Replaces VerisimConnector.fetch_all_outcomes/0. The rows come from
+  the verisim store, so the withdrawal filter is applied here, by the
+  withdrawal store under the data root.
+  """
   def fetch_outcomes(opts \\ []) do
     recipe_id = Keyword.get(opts, :recipe_id)
     limit = Keyword.get(opts, :limit)
@@ -159,7 +164,10 @@ defmodule Hypatia.VCL.Query do
           "SELECT TEMPORAL, DOCUMENT FROM STORE outcomes"
       end
 
-    Client.query(query)
+    case Client.query(query) do
+      {:ok, outcomes} -> {:ok, OutcomeTracker.reject_withdrawn(outcomes)}
+      error -> error
+    end
   end
 
   @doc "Fetch the master index."
@@ -242,9 +250,14 @@ defmodule Hypatia.VCL.Query do
     fetch_outcomes(recipe_id: recipe_id)
   end
 
-  @doc "Fetch outcomes filtered by result type."
+  @doc "Fetch outcomes filtered by result type, withdrawn rows removed (E0-07)."
   def outcomes_by_result(outcome_type) do
-    Client.query(~s(SELECT DOCUMENT FROM STORE outcomes WHERE FIELD outcome == "#{outcome_type}"))
+    query = ~s(SELECT DOCUMENT FROM STORE outcomes WHERE FIELD outcome == "#{outcome_type}")
+
+    case Client.query(query) do
+      {:ok, outcomes} -> {:ok, OutcomeTracker.reject_withdrawn(outcomes)}
+      error -> error
+    end
   end
 
   # ---------------------------------------------------------------------------

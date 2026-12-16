@@ -321,6 +321,490 @@ defmodule Hypatia.OutcomeTracker do
     end
   end
 
+  # --- Withdrawn evidence (E0-07) ---
+  #
+  # A person may withdraw an outcome row. The row stays in the log; a
+  # withdrawal record is appended to `withdrawals/YYYY-MM.jsonl` under the
+  # data root, and every reader of the gate loads rows through
+  # `load_outcome_rows/1` (or `reject_withdrawn/2` for rows read from
+  # elsewhere), which removes the withdrawn ones. Confidence, annealing
+  # stage and dispatch tier are then computed again from the rows that
+  # remain, never corrected in place. `find_row/2` and
+  # `imported_fleet_ids/0` deliberately do not filter: a withdrawn row
+  # must still be findable for audit, and a withdrawn fleet import must
+  # still be recognised as a replay.
+  #
+  # The reason is a hybrid lattice element (`Hypatia.WithdrawalReason`):
+  # a set of atomic grounds (powerset lattice) at a scope
+  # (`row < outcome_set < recipe < fleet`). The element for a row is
+  # the join of its withdrawal records, so a second withdrawal can
+  # strengthen the first and can never weaken it; there is no
+  # un-join. Provenance (`by`, `withdrawn_at`, an optional `evidence`
+  # reference) is attached to each record, not part of the order, and
+  # the append-only store keeps every record, so joins lose no
+  # attribution. Only `:row` scope takes effect here; a wider scope
+  # is refused rather than recorded with a reach nothing implements
+  # (E0-33 joins onto the same lattice). Grounds do not yet change
+  # the recompute beyond withdrawn-or-not: a non-bottom element
+  # removes the row, whatever its grounds; decay for stale grounds
+  # is not implemented and is not claimed.
+
+  @doc "The closed set of atomic withdrawal grounds (E0-07)."
+  def withdrawal_reasons, do: Hypatia.WithdrawalReason.atoms()
+
+  @withdrawal_classifications ~w(withdrawn strengthened already_withdrawn)
+  @audit_genesis String.duplicate("0", 64)
+
+  @doc """
+  The withdrawal element of each withdrawn row under a data root
+  (E0-07): `%{id => Hypatia.WithdrawalReason.t()}`, the join of the
+  row's audit records.
+
+  A withdrawal record that cannot be read, does not name an id, a
+  lattice element, a `by` and a time, or breaks the audit hash
+  chain, is an error, never silently skipped: skipping it would
+  count evidence a person withdrew.
+  """
+  def withdrawn_elements(data_root \\ Paths.verisimdb_data()) do
+    case withdrawal_audit(data_root) do
+      {:ok, entries} ->
+        elements =
+          Enum.reduce(entries, %{}, fn entry, acc ->
+            Map.update(acc, entry.id, entry.element_after, fn existing ->
+              Hypatia.WithdrawalReason.join(existing, entry.element_after)
+            end)
+          end)
+
+        {:ok, elements}
+
+      error ->
+        error
+    end
+  end
+
+  @doc """
+  The withdrawal audit log under a data root (E0-07): every valid
+  withdrawal attempt, in order, as maps with `:id`,
+  `:classification` (`:withdrawn`, `:strengthened` or
+  `:already_withdrawn`), `:attempted`, `:element_before`,
+  `:element_after`, `:by`, `:evidence`, `:withdrawn_at` and
+  `:entry_sha256`.
+
+  The log is the withdrawal store itself
+  (`withdrawals/YYYY-MM.jsonl`), append-only and hash-chained in
+  the receipt pattern: each entry carries `prev_sha256` (the
+  previous entry's digest, or 64 zeroes for the first) and
+  `entry_sha256`, the SHA-256 of the canonical JSON of the entry
+  without that field. Reading verifies the chain; a tampered,
+  reordered or truncated entry is an error. A no-op attempt is
+  still an entry: no-op is about state, never about the record.
+  Refused attempts (unknown ground, no such row, ambiguous legacy
+  id, wider scope) are not entries: the log is the record of
+  withdrawals, not of malformed calls, and a refusal is returned
+  to the caller synchronously with nothing written.
+  """
+  def withdrawal_audit(data_root \\ Paths.verisimdb_data()) do
+    withdrawals_dir = Path.join(Path.expand(data_root), "withdrawals")
+
+    case File.ls(withdrawals_dir) do
+      {:ok, files} ->
+        files
+        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
+        |> Enum.sort()
+        |> Enum.reduce_while({:ok, [], @audit_genesis}, fn filename, {:ok, entries, prev} ->
+          path = Path.join(withdrawals_dir, filename)
+
+          case audit_entries_in_log(path, entries, prev) do
+            {:ok, entries, prev} -> {:cont, {:ok, entries, prev}}
+            error -> {:halt, error}
+          end
+        end)
+        |> case do
+          {:ok, entries, _prev} -> {:ok, entries}
+          error -> error
+        end
+
+      {:error, :enoent} ->
+        {:ok, []}
+
+      {:error, reason} ->
+        {:error, {:withdrawals_directory, reason}}
+    end
+  end
+
+  defp audit_entries_in_log(path, entries, prev) do
+    case File.read(path) do
+      {:ok, data} ->
+        data
+        |> String.split("\n", trim: true)
+        |> Enum.reduce_while({:ok, entries, prev}, fn line, {:ok, entries, prev} ->
+          case audit_entry(line, path, prev) do
+            {:ok, entry} -> {:cont, {:ok, entries ++ [entry], entry.entry_sha256}}
+            error -> {:halt, error}
+          end
+        end)
+
+      {:error, reason} ->
+        {:error, {:withdrawal_log_read, path, reason}}
+    end
+  end
+
+  defp audit_entry(line, path, prev) do
+    with {:ok, %{"id" => id, "by" => by, "withdrawn_at" => withdrawn_at} = record}
+         when is_binary(id) and id != "" and is_binary(by) and by != "" and
+                is_binary(withdrawn_at) and withdrawn_at != "" <-
+           Jason.decode(line),
+         {:ok, element_after} <- Hypatia.WithdrawalReason.from_record(record),
+         {:ok, classification} <- audit_classification(record),
+         {:ok, attempted} <- audit_element(record, "attempted", element_after),
+         {:ok, element_before} <- audit_element(record, "element_before", nil),
+         :ok <- verify_audit_chain(record, prev) do
+      {:ok,
+       %{
+         id: id,
+         classification: classification,
+         attempted: attempted,
+         element_before: element_before,
+         element_after: element_after,
+         by: by,
+         evidence: Map.get(record, "evidence"),
+         withdrawn_at: withdrawn_at,
+         entry_sha256: Map.get(record, "entry_sha256") || audit_digest(line)
+       }}
+    else
+      _ -> {:error, {:invalid_withdrawal_record, path}}
+    end
+  end
+
+  # Records written before the audit classification existed carry
+  # none; they are read as withdrawals. New records always carry
+  # one, from the closed set.
+  defp audit_classification(%{"classification" => classification})
+       when classification in @withdrawal_classifications do
+    {:ok, String.to_existing_atom(classification)}
+  end
+
+  defp audit_classification(record) when not is_map_key(record, "classification") do
+    {:ok, :withdrawn}
+  end
+
+  defp audit_classification(_record), do: {:error, :invalid_classification}
+
+  defp audit_element(record, field, default) do
+    case Map.fetch(record, field) do
+      {:ok, %{"grounds" => _grounds, "scope" => _scope} = fields} ->
+        # Bottom is a real before-element (the first withdrawal), so
+        # this reads the fields directly rather than through
+        # from_record/1, which refuses bottom as a withdrawal.
+        Hypatia.WithdrawalReason.new(fields["grounds"], fields["scope"])
+
+      {:ok, _other} ->
+        {:error, {:invalid_audit_element, field}}
+
+      :error ->
+        {:ok, default}
+    end
+  end
+
+  defp verify_audit_chain(record, prev) do
+    case record do
+      %{"prev_sha256" => ^prev, "entry_sha256" => digest} when is_binary(digest) ->
+        expected =
+          record
+          |> Map.delete("entry_sha256")
+          |> canonical_json()
+          |> audit_digest()
+
+        if digest == expected, do: :ok, else: {:error, :audit_chain_broken}
+
+      record when not is_map_key(record, "entry_sha256") ->
+        # A record written before the chain existed. It is chained
+        # by the digest of its line for the next entry, so removing
+        # or editing it still breaks the chain from here on.
+        :ok
+
+      _ ->
+        {:error, :audit_chain_broken}
+    end
+  end
+
+  defp audit_digest(bytes) do
+    :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower)
+  end
+
+  @doc "The ids of the withdrawn outcome rows under a data root (E0-07)."
+  def withdrawn_ids(data_root \\ Paths.verisimdb_data()) do
+    case withdrawn_elements(data_root) do
+      {:ok, elements} -> {:ok, MapSet.new(Map.keys(elements))}
+      error -> error
+    end
+  end
+
+  @doc """
+  The single loader of outcome rows (E0-07): every row in the outcome
+  log under a data root, with the withdrawn rows removed.
+
+  Every reader of the gate uses this loader, or `reject_withdrawn/2`
+  when its rows come from another store, so a withdrawn row is counted
+  nowhere. If the withdrawal store cannot be read, no row is credited:
+  the loader answers `[]` and logs the error, rather than counting
+  evidence that may have been withdrawn (fail closed). Rows that do
+  not decode are skipped, as the readers this loader replaces skipped
+  them.
+  """
+  def load_outcome_rows(data_root \\ Paths.verisimdb_data()) do
+    outcomes_dir = Path.join(Path.expand(data_root), "outcomes")
+
+    rows =
+      case File.ls(outcomes_dir) do
+        {:ok, files} ->
+          files
+          |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
+          |> Enum.sort()
+          |> Enum.flat_map(fn filename ->
+            path = Path.join(outcomes_dir, filename)
+
+            try do
+              path
+              |> File.stream!()
+              |> Stream.map(fn line ->
+                case Jason.decode(String.trim(line)) do
+                  {:ok, row} when is_map(row) -> row
+                  _ -> nil
+                end
+              end)
+              |> Stream.reject(&is_nil/1)
+              |> Enum.to_list()
+            rescue
+              File.Error -> []
+            end
+          end)
+
+        {:error, _} ->
+          []
+      end
+
+    reject_withdrawn(rows, data_root)
+  end
+
+  @doc """
+  Remove the withdrawn rows from rows read elsewhere (E0-07), by the
+  withdrawal store under a data root. Fails closed like
+  `load_outcome_rows/1`: an unreadable withdrawal store credits no row.
+  """
+  def reject_withdrawn(rows, data_root \\ Paths.verisimdb_data()) when is_list(rows) do
+    case withdrawn_ids(data_root) do
+      {:ok, ids} ->
+        if MapSet.size(ids) == 0 do
+          rows
+        else
+          Enum.reject(rows, fn row ->
+            is_map(row) and MapSet.member?(ids, row_id(row))
+          end)
+        end
+
+      {:error, reason} ->
+        Logger.error(
+          "OutcomeTracker: withdrawal store unreadable (#{inspect(reason)}); " <>
+            "crediting no outcome row until it is repaired"
+        )
+
+        []
+    end
+  end
+
+  @doc """
+  Withdraw the outcome row with this id (E0-07).
+
+  `reason` is a hybrid lattice element (`Hypatia.WithdrawalReason`):
+  one atomic ground, grounds joined with `+`
+  (`"duplicate+superseded"`), a list of grounds, or an element map.
+  The `:scope` option names the scope (default `:row`; a wider
+  scope is refused until E0-33 implements its reach). `by` names the
+  person withdrawing it, and the `:evidence` option may carry a
+  reference to the evidence for the withdrawal; both are provenance
+  on the record, not part of the lattice order.
+
+  The row stays in the log; one canonical JSON audit record
+  (attempted element, classification, before/after elements, `by`,
+  `evidence` when given, `grounds`/`scope` of the after element,
+  `id`, hash-chain fields, `withdrawn_at`; keys sorted, no spaces)
+  is appended to `withdrawals/YYYY-MM.jsonl` under the data root. The recipe's
+  confidence, annealing stage and dispatch tier are computed again
+  from the rows that remain, and
+  `Hypatia.Safety.Quarantine.retract_dependents/2` is applied to the
+  `:findings` option (default `[]`), so a finding that cited the row
+  stops resting on it. No dispatch or scheduler path calls this; the
+  entry point is `mix hypatia.withdraw_outcome`.
+
+  Double withdrawal is a join, by construction, and every valid
+  attempt is audit-logged (`withdrawal_audit/1`): the new element
+  is joined with the row's existing element, and the attempt is
+  classified `:withdrawn` (first), `:strengthened` (stronger or
+  incomparable: the join applies) or `:already_withdrawn` (weaker
+  or equal: a state no-op). The classification is the result's
+  `:status`, distinct in each case and never an error. A no-op
+  still appends its audit entry, with before and after elements
+  equal; it does not re-trigger recompute or retraction, and every
+  fixed point computed from the state is identical with or without
+  the redundant attempt. There is no un-join: no call here can
+  weaken or remove a withdrawal.
+
+  An id no row has, an id two identical legacy rows share, an
+  unknown ground, a blank `by`, or a scope wider than `:row` is an
+  error and writes nothing. A revision receipt of the withdrawal
+  (element before and after the join) is E0-35, not this.
+  """
+  def withdraw_outcome(id, reason, by, opts \\ [])
+
+  def withdraw_outcome(id, reason, by, opts) when is_binary(id) and is_list(opts) do
+    data_root = Keyword.get(opts, :data_root, Paths.verisimdb_data())
+    findings = Keyword.get(opts, :findings, [])
+    evidence = Keyword.get(opts, :evidence)
+    by = if is_binary(by), do: String.trim(by), else: by
+
+    with {:ok, element} <- withdrawal_element(reason, Keyword.get(opts, :scope)),
+         :ok <- check_withdrawal_args(id, by, evidence),
+         {:ok, row} <- find_row(id, data_root),
+         {:ok, audit} <- withdrawal_audit(data_root) do
+      existing =
+        audit
+        |> Enum.filter(&(&1.id == id))
+        |> Enum.reduce(Hypatia.WithdrawalReason.bottom(), fn entry, acc ->
+          Hypatia.WithdrawalReason.join(acc, entry.element_after)
+        end)
+
+      joined = Hypatia.WithdrawalReason.join(existing, element)
+
+      classification =
+        cond do
+          joined == existing -> :already_withdrawn
+          Hypatia.WithdrawalReason.bottom?(existing) -> :withdrawn
+          true -> :strengthened
+        end
+
+      prev =
+        case List.last(audit) do
+          nil -> @audit_genesis
+          entry -> entry.entry_sha256
+        end
+
+      # Every valid attempt is audit-logged, including a no-op:
+      # no-op is about state, never about the record.
+      case append_withdrawal(data_root, %{
+             id: id,
+             classification: classification,
+             attempted: element,
+             element_before: existing,
+             element_after: joined,
+             by: by,
+             evidence: evidence,
+             prev_sha256: prev
+           }) do
+        {:error, _} = error ->
+          error
+
+        :ok ->
+          recipe_id = Map.get(row, "recipe_id") || Map.get(row, "pattern")
+
+          # A no-op does not re-trigger recompute or retraction:
+          # the state, and therefore every fixed point computed
+          # from it, is identical with or without the redundant
+          # attempt. Loader-based readers already exclude the row.
+          {recompute, kept, retracted} =
+            if classification == :already_withdrawn do
+              {:not_retriggered, findings, []}
+            else
+              recompute =
+                if is_binary(recipe_id) and recipe_id != "" do
+                  update_recipe_confidence_from_store(recipe_id, data_root)
+                else
+                  :no_recipe
+                end
+
+              {kept, retracted} =
+                Hypatia.Safety.Quarantine.retract_dependents(findings, data_root)
+
+              {recompute, kept, retracted}
+            end
+
+          {:ok,
+           %{
+             status: classification,
+             id: id,
+             element: joined,
+             recipe_id: recipe_id,
+             recompute: recompute,
+             kept: kept,
+             retracted: retracted
+           }}
+      end
+    end
+  end
+
+  def withdraw_outcome(_id, _reason, _by, _opts), do: {:error, :invalid_id}
+
+  defp withdrawal_element(reason, scope) do
+    with {:ok, element} <- Hypatia.WithdrawalReason.parse(reason),
+         {:ok, scoped} <-
+           Hypatia.WithdrawalReason.new(
+             MapSet.to_list(element.grounds),
+             scope || element.scope
+           ) do
+      if scoped.scope == :row do
+        {:ok, scoped}
+      else
+        {:error, {:scope_not_implemented, scoped.scope}}
+      end
+    end
+  end
+
+  defp check_withdrawal_args(id, by, evidence) do
+    cond do
+      id == "" ->
+        {:error, :invalid_id}
+
+      not (is_binary(by) and by != "") ->
+        {:error, :invalid_by}
+
+      not (is_nil(evidence) or (is_binary(evidence) and evidence != "")) ->
+        {:error, :invalid_evidence}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp append_withdrawal(data_root, attempt) do
+    now = DateTime.utc_now()
+    month = String.pad_leading("#{now.month}", 2, "0")
+    path = Path.join([Path.expand(data_root), "withdrawals", "#{now.year}-#{month}.jsonl"])
+
+    record =
+      %{
+        "attempted" => Hypatia.WithdrawalReason.to_record_fields(attempt.attempted),
+        "by" => attempt.by,
+        "classification" => Atom.to_string(attempt.classification),
+        "element_after" => Hypatia.WithdrawalReason.to_record_fields(attempt.element_after),
+        "element_before" => Hypatia.WithdrawalReason.to_record_fields(attempt.element_before),
+        "id" => attempt.id,
+        "prev_sha256" => attempt.prev_sha256,
+        "withdrawn_at" => DateTime.to_iso8601(now)
+      }
+      |> Map.merge(Hypatia.WithdrawalReason.to_record_fields(attempt.element_after))
+      |> then(fn record ->
+        if attempt.evidence,
+          do: Map.put(record, "evidence", attempt.evidence),
+          else: record
+      end)
+
+    record = Map.put(record, "entry_sha256", audit_digest(canonical_json(record)))
+
+    with :ok <- File.mkdir_p(Path.dirname(path)) do
+      File.write(path, canonical_json(record) <> "\n", [:append, :utf8])
+    end
+  end
+
   @doc """
   IDs already imported from fleet, read from the append-only destination so
   a scheduler restart cannot turn one attempt into repeated training examples.
@@ -1028,21 +1512,48 @@ defmodule Hypatia.OutcomeTracker do
     do_update_recipe_confidence(recipe_id, capture_outcome_store(), before_persist)
   end
 
+  # Recompute one recipe in an explicitly named store (E0-07): the
+  # withdrawal path names its data root, which need not be the
+  # configured one, so this store is not checked against the runtime
+  # configuration the way a captured store is.
+  @doc false
+  def update_recipe_confidence_from_store(recipe_id, data_root) do
+    data_root = Path.expand(data_root)
+
+    if data_root == Path.expand(Paths.verisimdb_data()) do
+      # The configured store gets the full path, receipt repair
+      # included.
+      update_recipe_confidence(recipe_id)
+    else
+      store = %{
+        data_root: data_root,
+        annealing_dir: Path.join(data_root, "annealing-states"),
+        captured: false
+      }
+
+      do_update_recipe_confidence(recipe_id, store, fn -> :ok end)
+    end
+  end
+
   defp do_update_recipe_confidence(recipe_id, store, before_persist) do
     with :ok <- ensure_outcome_store(store) do
       outcomes = load_outcomes_for_recipe(recipe_id, store.data_root)
 
-      if Enum.empty?(outcomes) do
-        :no_outcomes
-      else
-        case find_recipe_file(recipe_id, store.data_root) do
-          nil ->
+      case find_recipe_file(recipe_id, store.data_root) do
+        nil ->
+          if Enum.empty?(outcomes) do
+            :no_outcomes
+          else
             Logger.warning("No recipe file found for #{recipe_id}")
             :recipe_not_found
+          end
 
-          recipe_path ->
-            update_confidence_file(recipe_id, recipe_path, outcomes, store, before_persist)
-        end
+        recipe_path ->
+          # An empty remainder still recomputes (E0-07): withdrawing
+          # the last row returns the recipe to its prior and to
+          # :nascent, rather than leaving the withdrawn row's
+          # confidence standing in the recipe file.
+          update_confidence_file(recipe_id, recipe_path, outcomes, store, before_persist)
       end
     end
   end
@@ -1511,31 +2022,12 @@ defmodule Hypatia.OutcomeTracker do
   # --- Private ---
 
   defp all_recipe_ids_with_outcomes do
-    outcomes_dir = Path.expand(Paths.outcomes())
-
-    case File.ls(outcomes_dir) do
-      {:ok, files} ->
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-        |> Enum.flat_map(fn f ->
-          path = Path.join(outcomes_dir, f)
-
-          path
-          |> File.stream!()
-          |> Stream.map(fn line ->
-            case Jason.decode(String.trim(line)) do
-              {:ok, %{"recipe_id" => id}} when is_binary(id) -> id
-              _ -> nil
-            end
-          end)
-          |> Stream.reject(&is_nil/1)
-          |> Enum.to_list()
-        end)
-        |> Enum.uniq()
-
-      {:error, _} ->
-        []
-    end
+    # Through the single loader (E0-07): a recipe whose rows are all
+    # withdrawn has no evidence and does not appear.
+    load_outcome_rows()
+    |> Enum.map(fn row -> Map.get(row, "recipe_id") end)
+    |> Enum.filter(&is_binary/1)
+    |> Enum.uniq()
   end
 
   defp write_outcome_log(record, store) do
@@ -1645,6 +2137,11 @@ defmodule Hypatia.OutcomeTracker do
           end)
           |> Enum.to_list()
         end)
+        # Withdrawn rows are not evidence (E0-07). This is the loader
+        # behind confidence, annealing, trend, verification rate and
+        # recipe health, so filtering here recomputes all of them
+        # without the withdrawn row.
+        |> reject_withdrawn(data_root)
 
       {:error, _} ->
         []
@@ -1864,8 +2361,12 @@ defmodule Hypatia.OutcomeTracker do
       )
       |> Path.expand()
 
-    %{data_root: data_root, annealing_dir: annealing_dir}
+    %{data_root: data_root, annealing_dir: annealing_dir, captured: true}
   end
+
+  # A store named explicitly by its caller (E0-07 withdrawal recompute)
+  # is not the captured runtime store and is not checked against it.
+  defp ensure_outcome_store(%{captured: false}), do: :ok
 
   defp ensure_outcome_store(captured) do
     current = capture_outcome_store()

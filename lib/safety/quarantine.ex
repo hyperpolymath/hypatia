@@ -94,21 +94,51 @@ defmodule Hypatia.Safety.Quarantine do
   end
 
   @doc """
-  The assumptions the current quarantine table retracts
-  (`Hypatia.Verdict.Retraction.parse/1` of every quarantined key).
+  The assumptions currently retracted: every quarantined key
+  (`Hypatia.Verdict.Retraction.parse/1`) and `{:outcome, id}` for
+  every withdrawn outcome row under the data root (E0-07).
+
+  An unreadable withdrawal store raises rather than answering without
+  the withdrawn rows: answering would keep findings resting on
+  evidence a person withdrew. When the quarantine server is not
+  running (for example `mix hypatia.withdraw_outcome` in a VM where
+  the application was not started) there is no quarantine table to
+  read, so only the withdrawn rows retract; that is stated here
+  rather than hidden.
   """
-  def retracted_assumptions do
-    list_quarantined()
-    |> Map.keys()
-    |> MapSet.new(&Hypatia.Verdict.Retraction.parse/1)
+  def retracted_assumptions(data_root \\ Hypatia.Paths.verisimdb_data()) do
+    quarantined =
+      if Process.whereis(__MODULE__) do
+        list_quarantined()
+        |> Map.keys()
+        |> MapSet.new(&Hypatia.Verdict.Retraction.parse/1)
+      else
+        MapSet.new()
+      end
+
+    case Hypatia.OutcomeTracker.withdrawn_ids(data_root) do
+      {:ok, ids} ->
+        MapSet.union(quarantined, MapSet.new(ids, &{:outcome, &1}))
+
+      {:error, reason} ->
+        raise "withdrawal store under #{data_root} is unreadable " <>
+                "(#{inspect(reason)}); refusing to say what is retracted"
+    end
   end
 
   @doc """
-  Retract the findings that rest only on quarantined bots, rules or provers.
+  Retract the findings that rest only on quarantined bots, rules or
+  provers, or on withdrawn outcome rows (E0-07).
   Returns `{kept, retracted}`; see `Hypatia.Verdict.Retraction.retract/2`.
+
+  Called by the withdrawal path
+  (`Hypatia.OutcomeTracker.withdraw_outcome/4`) with the findings the
+  caller holds. No scan or dispatch path calls it yet: nothing in
+  `lib/` issues a finding that cites an outcome row (that is E0-33),
+  so there is no live finding set to retract from.
   """
-  def retract_dependents(findings) do
-    Hypatia.Verdict.Retraction.retract(findings, retracted_assumptions())
+  def retract_dependents(findings, data_root \\ Hypatia.Paths.verisimdb_data()) do
+    Hypatia.Verdict.Retraction.retract(findings, retracted_assumptions(data_root))
   end
 
   @doc "Get reroute target for a quarantined bot"

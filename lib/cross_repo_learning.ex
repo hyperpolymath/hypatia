@@ -238,74 +238,55 @@ defmodule Hypatia.CrossRepoLearning do
   """
   @spec rebuild_index() :: {:ok, non_neg_integer()}
   def rebuild_index do
-    outcomes_dir = Path.join(Path.expand(@verisimdb_data_path), "outcomes")
     index_dir = Path.expand(@cross_repo_index_path)
     File.mkdir_p!(index_dir)
 
-    # Build repo→recipe→outcomes index from all JSONL files
+    # Build the repo/recipe index through the single loader (E0-07),
+    # so a withdrawn row is not indexed as evidence.
     index =
-      case File.ls(outcomes_dir) do
-        {:ok, files} ->
-          files
-          |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-          |> Enum.reduce(%{}, fn file, acc ->
-            path = Path.join(outcomes_dir, file)
+      @verisimdb_data_path
+      |> Hypatia.OutcomeTracker.load_outcome_rows()
+      |> Enum.filter(&Hypatia.OutcomeTracker.qualified_outcome?/1)
+      |> Enum.reduce(%{}, fn record, idx ->
+        repo = Map.get(record, "repo", "unknown")
+        recipe = Map.get(record, "recipe_id", Map.get(record, "pattern", "unknown"))
+        outcome = Map.get(record, "outcome", "unknown")
 
-            path
-            |> File.stream!()
-            |> Stream.map(fn line ->
-              case Jason.decode(String.trim(line)) do
-                {:ok, record} -> record
-                {:error, _} -> nil
-              end
-            end)
-            |> Stream.reject(&is_nil/1)
-            |> Stream.filter(&Hypatia.OutcomeTracker.qualified_outcome?/1)
-            |> Enum.reduce(acc, fn record, idx ->
-              repo = Map.get(record, "repo", "unknown")
-              recipe = Map.get(record, "recipe_id", Map.get(record, "pattern", "unknown"))
-              outcome = Map.get(record, "outcome", "unknown")
+        key = "#{recipe}:#{repo}"
 
-              key = "#{recipe}:#{repo}"
+        entry =
+          Map.get(idx, key, %{
+            "successes" => 0,
+            "failures" => 0,
+            "false_positives" => 0,
+            "total" => 0
+          })
 
-              entry =
-                Map.get(idx, key, %{
-                  "successes" => 0,
-                  "failures" => 0,
-                  "false_positives" => 0,
-                  "total" => 0
-                })
+        updated =
+          case outcome do
+            "success" ->
+              %{
+                entry
+                | "successes" => entry["successes"] + 1,
+                  "total" => entry["total"] + 1
+              }
 
-              updated =
-                case outcome do
-                  "success" ->
-                    %{
-                      entry
-                      | "successes" => entry["successes"] + 1,
-                        "total" => entry["total"] + 1
-                    }
+            "failure" ->
+              %{entry | "failures" => entry["failures"] + 1, "total" => entry["total"] + 1}
 
-                  "failure" ->
-                    %{entry | "failures" => entry["failures"] + 1, "total" => entry["total"] + 1}
+            "false_positive" ->
+              %{
+                entry
+                | "false_positives" => entry["false_positives"] + 1,
+                  "total" => entry["total"] + 1
+              }
 
-                  "false_positive" ->
-                    %{
-                      entry
-                      | "false_positives" => entry["false_positives"] + 1,
-                        "total" => entry["total"] + 1
-                    }
+            _ ->
+              %{entry | "total" => entry["total"] + 1}
+          end
 
-                  _ ->
-                    %{entry | "total" => entry["total"] + 1}
-                end
-
-              Map.put(idx, key, Map.merge(updated, %{"repo" => repo, "recipe_id" => recipe}))
-            end)
-          end)
-
-        {:error, _} ->
-          %{}
-      end
+        Map.put(idx, key, Map.merge(updated, %{"repo" => repo, "recipe_id" => recipe}))
+      end)
 
     # Write index as JSON
     index_path = Path.join(index_dir, "repo-recipe-index.json")
@@ -422,100 +403,33 @@ defmodule Hypatia.CrossRepoLearning do
 
   # --- Private: Outcome Loading ---
 
+  # All three loaders go through the single loader (E0-07), so a
+  # withdrawn row is not local evidence, transferable evidence, or an
+  # anomaly signal.
   defp load_repo_outcomes(recipe_id, repo) do
-    outcomes_dir = Path.join(Path.expand(@verisimdb_data_path), "outcomes")
-
-    case File.ls(outcomes_dir) do
-      {:ok, files} ->
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-        |> Enum.flat_map(fn f ->
-          path = Path.join(outcomes_dir, f)
-
-          path
-          |> File.stream!()
-          |> Stream.filter(&(String.contains?(&1, recipe_id) and String.contains?(&1, repo)))
-          |> Stream.map(fn line ->
-            case Jason.decode(String.trim(line)) do
-              {:ok, record} -> record
-              {:error, _} -> nil
-            end
-          end)
-          |> Stream.reject(&is_nil/1)
-          |> Stream.filter(fn r ->
-            (Map.get(r, "recipe_id") == recipe_id or Map.get(r, "pattern") == recipe_id) and
-              Map.get(r, "repo") == repo
-          end)
-          |> Enum.to_list()
-        end)
-
-      {:error, _} ->
-        []
-    end
+    @verisimdb_data_path
+    |> Hypatia.OutcomeTracker.load_outcome_rows()
+    |> Enum.filter(fn r ->
+      (Map.get(r, "recipe_id") == recipe_id or Map.get(r, "pattern") == recipe_id) and
+        Map.get(r, "repo") == repo
+    end)
   end
 
   defp load_all_outcomes_for_recipe(recipe_id) do
-    outcomes_dir = Path.join(Path.expand(@verisimdb_data_path), "outcomes")
-
-    case File.ls(outcomes_dir) do
-      {:ok, files} ->
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-        |> Enum.flat_map(fn f ->
-          path = Path.join(outcomes_dir, f)
-
-          path
-          |> File.stream!()
-          |> Stream.filter(&String.contains?(&1, recipe_id))
-          |> Stream.map(fn line ->
-            case Jason.decode(String.trim(line)) do
-              {:ok, record} -> record
-              {:error, _} -> nil
-            end
-          end)
-          |> Stream.reject(&is_nil/1)
-          |> Stream.filter(fn r ->
-            Map.get(r, "recipe_id") == recipe_id or Map.get(r, "pattern") == recipe_id
-          end)
-          |> Enum.to_list()
-        end)
-
-      {:error, _} ->
-        []
-    end
+    @verisimdb_data_path
+    |> Hypatia.OutcomeTracker.load_outcome_rows()
+    |> Enum.filter(fn r ->
+      Map.get(r, "recipe_id") == recipe_id or Map.get(r, "pattern") == recipe_id
+    end)
   end
 
   defp load_recent_outcomes(hours) do
-    outcomes_dir = Path.join(Path.expand(@verisimdb_data_path), "outcomes")
     cutoff = DateTime.utc_now() |> DateTime.add(-hours * 3600, :second)
     cutoff_str = DateTime.to_iso8601(cutoff)
 
-    case File.ls(outcomes_dir) do
-      {:ok, files} ->
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-        |> Enum.flat_map(fn f ->
-          path = Path.join(outcomes_dir, f)
-
-          path
-          |> File.stream!()
-          |> Stream.map(fn line ->
-            case Jason.decode(String.trim(line)) do
-              {:ok, record} -> record
-              {:error, _} -> nil
-            end
-          end)
-          |> Stream.reject(&is_nil/1)
-          |> Stream.filter(fn r ->
-            ts = Map.get(r, "timestamp", "")
-            ts >= cutoff_str
-          end)
-          |> Enum.to_list()
-        end)
-
-      {:error, _} ->
-        []
-    end
+    @verisimdb_data_path
+    |> Hypatia.OutcomeTracker.load_outcome_rows()
+    |> Enum.filter(fn r -> Map.get(r, "timestamp", "") >= cutoff_str end)
   end
 
   # --- Private: Anomaly Detection ---
