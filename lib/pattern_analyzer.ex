@@ -470,9 +470,10 @@ defmodule Hypatia.PatternAnalyzer do
   # for the tests.
   def dispatch_and_write(routed, opts \\ []) do
     dispatch = Keyword.get(opts, :dispatch, &FleetDispatcher.dispatch_routed_action/1)
-    write_opts = Keyword.take(opts, [:dispatch_dir])
+    write_opts = Keyword.take(opts, [:dispatch_dir, :data_root, :withdrawn_elements])
+    compile_opts = Keyword.take(opts, [:data_root, :withdrawn_elements])
 
-    with {:ok, _steps} <- DispatchManifest.compile(routed),
+    with {:ok, _steps} <- DispatchManifest.compile(routed, compile_opts),
          :ok <- Enum.each(routed, dispatch),
          {:ok, path, stats} <- DispatchManifest.write(routed, write_opts) do
       {path, stats}

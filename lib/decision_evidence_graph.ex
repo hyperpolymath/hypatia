@@ -44,9 +44,10 @@ defmodule Hypatia.DecisionEvidenceGraph do
   inherits that constraint conservatively.
 
   Pure functions over an immutable graph map; no process state. The
-  store and loader are E0-07's (`Hypatia.OutcomeTracker`); nothing
-  in dispatch consumes this yet (E0-33 consumes recipe-scope
-  fixed-point state, E0-35 receipts before/after states).
+  store and loader are E0-07's (`Hypatia.OutcomeTracker`). Dispatch
+  is the first caller (E0-33): `Hypatia.DispatchManifest` propagates
+  the recipe-tier fact over its outcome fibre at recipe scope before
+  emitting it. E0-35 receipts before/after states.
   """
 
   alias Hypatia.WithdrawalReason
@@ -334,8 +335,10 @@ defmodule Hypatia.DecisionEvidenceGraph do
   `findings` are maps with `:id`, optional `:claim`, and
   `:evidence` tokens carrying `:outcomes` row ids;
   `withdrawn_elements` is `Hypatia.OutcomeTracker.withdrawn_elements/1`'s
-  map. This is the bridge E0-33 will consume; nothing in dispatch
-  calls it yet.
+  map. Dispatch's recipe-tier graph is built by
+  `Hypatia.DispatchManifest.recipe_tier_graph/3` instead, because a
+  threshold fact cites its set by digest, not by row id; this bridge
+  remains for findings that cite rows directly.
   """
   @spec from_findings([map()], %{node_id() => WithdrawalReason.t()}) ::
           {:ok, t()} | {:error, term()}

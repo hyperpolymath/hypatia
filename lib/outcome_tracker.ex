@@ -614,6 +614,87 @@ defmodule Hypatia.OutcomeTracker do
   end
 
   @doc """
+  The qualified, non-withdrawn outcome set a recipe's stage and tier
+  rest on (E0-33), as `%{recipe_id, row_ids, count, stage, tier,
+  digest}`.
+
+  The rows are the ones annealing counts: the recipe's rows through
+  the E0-07 loader (`load_outcomes_for_recipe/2`, withdrawn rows
+  already removed, fail closed on an unreadable withdrawal store),
+  filtered to qualified outcomes (`qualified_outcome?/1`). `row_ids`
+  are their E0-34 ids, sorted; byte-identical legacy rows keep both
+  entries, as they are two rows sharing one derived id. `stage` and
+  `tier` are `Hypatia.ConfidenceAnnealing`'s stage and maximum
+  dispatch tier for the qualified counts, so the fact a manifest
+  carries names the same stage the gate computes, never a second
+  derivation of it.
+
+  `digest` names the set at fixed size: the SHA-256, in lower-case
+  hex, of the canonical JSON array of the sorted row ids
+  (`Jason.encode!/1` of the sorted list; the empty set digests
+  `"[]"`). Any withdrawal of a row in the set, and any new qualified
+  row, moves the digest; a withdrawal in another recipe does not.
+  The ids themselves stay here, as the fibre witnesses of the set;
+  the manifest fact carries only the digest.
+  """
+  @spec outcome_set(String.t(), Path.t()) :: %{
+          recipe_id: String.t(),
+          row_ids: [String.t()],
+          count: non_neg_integer(),
+          stage: Hypatia.ConfidenceAnnealing.stage(),
+          tier: :auto_execute | :review | :report_only,
+          digest: String.t()
+        }
+  def outcome_set(recipe_id, data_root \\ Paths.verisimdb_data())
+      when is_binary(recipe_id) do
+    rows =
+      recipe_id
+      |> load_outcomes_for_recipe(data_root)
+      |> Enum.filter(&qualified_outcome?/1)
+
+    counts = qualified_outcome_counts(rows)
+
+    state =
+      ConfidenceAnnealing.from_existing(
+        counts.successes,
+        counts.failures,
+        counts.false_positives
+      )
+
+    row_ids = rows |> Enum.map(&row_id/1) |> Enum.sort()
+
+    %{
+      recipe_id: recipe_id,
+      row_ids: row_ids,
+      count: length(row_ids),
+      stage: state.stage,
+      tier: ConfidenceAnnealing.max_dispatch_tier(state),
+      digest: outcome_set_digest_for_ids(row_ids)
+    }
+  end
+
+  @doc """
+  The current outcome-set digest of a recipe (E0-33): the `digest`
+  of `outcome_set/2`. This is the predicate a reader supplies to
+  `Hypatia.Verdict.Retraction.retract/3` as `:digest_of`, so a
+  `:threshold` recipe-tier fact built before a withdrawal is
+  retracted and one built after it survives.
+  """
+  @spec outcome_set_digest(String.t(), Path.t()) :: String.t()
+  def outcome_set_digest(recipe_id, data_root \\ Paths.verisimdb_data())
+      when is_binary(recipe_id) do
+    outcome_set(recipe_id, data_root).digest
+  end
+
+  # SHA-256 of the canonical JSON array of the sorted ids. Sorting
+  # here as well as in outcome_set/2 keeps the digest a function of
+  # the set, not of log order.
+  defp outcome_set_digest_for_ids(row_ids) do
+    :crypto.hash(:sha256, Jason.encode!(Enum.sort(row_ids)))
+    |> Base.encode16(case: :lower)
+  end
+
+  @doc """
   Withdraw the outcome row with this id (E0-07).
 
   `reason` is a hybrid lattice element (`Hypatia.WithdrawalReason`):

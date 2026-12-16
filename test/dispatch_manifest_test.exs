@@ -343,8 +343,7 @@ defmodule Hypatia.DispatchManifestTest do
 
       e0_33_seed(root, rows)
 
-      ids =
-        Enum.map(1..3, &"e0-33-#{recipe}-#{&1}") ++ [OutcomeTracker.row_id(legacy)]
+      ids = Enum.map(1..3, &"e0-33-#{recipe}-#{&1}") ++ [OutcomeTracker.row_id(legacy)]
 
       assert OutcomeTracker.outcome_set(recipe, root).row_ids == Enum.sort(ids)
       assert OutcomeTracker.outcome_set_digest(recipe, root) == e0_33_digest(ids)
@@ -466,8 +465,7 @@ defmodule Hypatia.DispatchManifestTest do
           Enum.map(1..3, &e0_33_row(other, &1))
       )
 
-      before_fact =
-        root |> e0_33_compile(recipe) |> DispatchManifest.recipe_tier_fact()
+      before_fact = root |> e0_33_compile(recipe) |> DispatchManifest.recipe_tier_fact()
 
       assert {:ok, %{status: :withdrawn}} =
                OutcomeTracker.withdraw_outcome(
@@ -477,8 +475,7 @@ defmodule Hypatia.DispatchManifestTest do
                  data_root: root
                )
 
-      after_fact =
-        root |> e0_33_compile(recipe) |> DispatchManifest.recipe_tier_fact()
+      after_fact = root |> e0_33_compile(recipe) |> DispatchManifest.recipe_tier_fact()
 
       assert after_fact == before_fact
 
@@ -532,8 +529,7 @@ defmodule Hypatia.DispatchManifestTest do
 
       # The graph the dispatch caller propagates: the threshold fact
       # rests on every row of its fibre, at recipe transfer scope.
-      assert {:ok, graph} =
-               DispatchManifest.recipe_tier_graph(recipe, set.row_ids, %{})
+      assert {:ok, graph} = DispatchManifest.recipe_tier_graph(recipe, set.row_ids, %{})
 
       fact_id = "recipe_tier:#{recipe}"
 
@@ -600,8 +596,7 @@ defmodule Hypatia.DispatchManifestTest do
       set = OutcomeTracker.outcome_set(recipe, root)
       fact_id = "recipe_tier:#{recipe}"
 
-      assert {:ok, graph} =
-               DispatchManifest.recipe_tier_graph(recipe, set.row_ids, %{})
+      assert {:ok, graph} = DispatchManifest.recipe_tier_graph(recipe, set.row_ids, %{})
 
       correction = %{
         id: "e0-33-correction-1",
