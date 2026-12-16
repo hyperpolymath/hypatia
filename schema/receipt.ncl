@@ -13,6 +13,12 @@
 #     (OutcomeTracker.qualified_outcome_counts/1) for the claimed outcome and the
 #     qualification, so a receipt cannot call an ignored row a credited one.
 #     `withdrawn` is the one other value and needs a parent receipt.
+#   * A `withdrawn` receipt is a revision (E0-35) and carries a `withdrawal`
+#     object, present exactly when the verdict is `withdrawn`: the lattice
+#     element before and after the join (never weakening), the hash-chained
+#     audit entry it rests on, the fibre (audit witnesses for the row) before
+#     and after (growing by exactly that entry, so no witness is dropped or
+#     invented), and the attempt classification the elements force.
 #   * `qualification` "verified" needs an evidence reference and observations.
 #   * `missing_evidence` is EXACT: a field that is absent is named, and a field
 #     that is named is absent. An empty list does not mean "complete", it means
@@ -119,6 +125,35 @@ in
 # A field that may be absent: present exactly when it is not in missing_evidence.
 let gap_exact = fun name present missing => (present == !(std.array.elem name missing)) in
 
+let grounds_c =
+  std.contract.from_predicate (fun arr =>
+    std.is_array arr
+    && sorted_unique arr
+    && std.array.all
+      (fun x =>
+        std.array.elem x ["duplicate", "recorded_in_error", "superseded", "verification_invalid"])
+      arr)
+in
+
+let element_c = { grounds | grounds_c, scope | one_of ["row", "outcome_set", "recipe", "fleet"] } in
+
+let fibre_c =
+  std.contract.from_predicate (fun arr =>
+    std.is_array arr
+    && std.array.all (fun x => std.is_string x && std.string.is_match "^[0-9a-f]{64}$" x) arr)
+in
+
+let withdrawal_c = {
+  audit_entry_sha256 | sha256_c,
+  audit_prev_sha256 | sha256_c,
+  classification | one_of ["withdrawn", "strengthened", "already_withdrawn"],
+  element_after | element_c,
+  element_before | element_c,
+  fibre_after | fibre_c,
+  fibre_before | fibre_c,
+}
+in
+
 let receipt_fields_c = {
   assertion
     | { claimed_outcome | claimed_outcome_c, file | ascii_c, recipe_id | ascii_c, repo | ascii_c },
@@ -150,6 +185,7 @@ let receipt_fields_c = {
   source | { kind | source_kind_c, line | decimal_c, log | rel_path_c },
   subject_id | event_id_c | optional,
   verdict | verdict_c,
+  withdrawal | withdrawal_c | optional,
 }
 in
 
@@ -185,12 +221,50 @@ let receipt_rules_c = std.contract.custom (fun label r =>
       # no stable finding identity exists yet (issue 984, E1)
       && (std.array.elem "subject_identity" m)
     in
+    # a withdrawal revision (E0-35): the object is present exactly
+    # when the verdict is withdrawn, the element never weakens, the
+    # fibre grows by exactly the audit entry, and the classification
+    # is the one the elements force
+    let scope_rank = fun scope =>
+      if scope == "row" then
+        0
+      else if scope == "outcome_set" then
+        1
+      else if scope == "recipe" then
+        2
+      else
+        3
+    in
+    let withdrawal_ok =
+      if r.verdict == "withdrawn" then
+        has "withdrawal" r
+        && (
+          let w = r.withdrawal in
+          let before = w.element_before in
+          let after = w.element_after in
+          (std.array.all (fun g => std.array.elem g after.grounds) before.grounds)
+          && (scope_rank before.scope) <= (scope_rank after.scope)
+          && w.fibre_after == (w.fibre_before @ [w.audit_entry_sha256])
+          && (
+            if before == after then
+              w.classification == "already_withdrawn"
+            else if before.grounds == [] then
+              w.classification == "withdrawn"
+            else
+              w.classification == "strengthened"
+          )
+        )
+      else
+        !(has "withdrawal" r)
+    in
     if !verdict_ok then
       'Error { message = "verdict is not the answer of the gate for this qualification and claimed outcome (and is not a withdrawal with a parent)" }
     else if !verified_ok then
       'Error { message = "qualification verified needs observations and an evidence reference" }
     else if !gaps_ok then
       'Error { message = "missing_evidence is not exact: a field that is absent is not named, or a field that is named is present" }
+    else if !withdrawal_ok then
+      'Error { message = "withdrawal object is not exact: present exactly when withdrawn, element never weakens, fibre grows by exactly the audit entry, classification is the one the elements force" }
     else
       'Ok r)
 in

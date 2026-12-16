@@ -38,8 +38,12 @@ defmodule Mix.Tasks.Hypatia.WithdrawOutcome do
   `Hypatia.Safety.Quarantine.retract_dependents/2`. Withdrawing a
   row that is already withdrawn at a weaker or equal reason is a
   state no-op (still audit-logged, still exits 0) and does not
-  re-trigger recompute. A revision receipt of the withdrawal is
-  E0-35, not this task.
+  re-trigger recompute. Every valid attempt also appends a
+  revision receipt (E0-35): verdict withdrawn, parent the receipt
+  of the row, recording the element before/after, the audit
+  entry, the fibre before/after and the classification; a row
+  with no receipt (a legacy row) gets none, the log says why, and
+  the withdrawal still succeeds.
 
   Exit codes:
       0   withdrawn, or already withdrawn
@@ -94,8 +98,11 @@ defmodule Mix.Tasks.Hypatia.WithdrawOutcome do
            Keyword.fetch!(opts, :by),
            withdraw_opts
          ) do
-      {:ok, %{status: :already_withdrawn, id: id}} ->
-        Mix.shell().info("already withdrawn: #{id} (state unchanged; attempt audit-logged)")
+      {:ok, %{status: :already_withdrawn, id: id} = result} ->
+        Mix.shell().info(
+          "already withdrawn: #{id} (state unchanged; attempt audit-logged) " <>
+            "revision_receipt=#{inspect(result.revision_receipt)}"
+        )
 
       {:ok, result} ->
         Mix.shell().info(
@@ -103,7 +110,8 @@ defmodule Mix.Tasks.Hypatia.WithdrawOutcome do
             "element=#{Hypatia.WithdrawalReason.name(result.element)} " <>
             "recipe=#{result.recipe_id} " <>
             "recompute=#{inspect(result.recompute)} " <>
-            "retracted_findings=#{length(result.retracted)}"
+            "retracted_findings=#{length(result.retracted)} " <>
+            "revision_receipt=#{inspect(result.revision_receipt)}"
         )
 
       {:error, reason} ->

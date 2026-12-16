@@ -652,8 +652,21 @@ defmodule Hypatia.OutcomeTracker do
 
   An id no row has, an id two identical legacy rows share, an
   unknown ground, a blank `by`, or a scope wider than `:row` is an
-  error and writes nothing. A revision receipt of the withdrawal
-  (element before and after the join) is E0-35, not this.
+  error and writes nothing.
+
+  Every valid attempt also appends a revision receipt (E0-35):
+  verdict `withdrawn`, its own `event_id`, parent the receipt of
+  the withdrawn row, recording the element before and after the
+  join, the hash-chained audit entry, the fibre (audit witnesses
+  for the row) before and after, and the classification. The
+  result's `:revision_receipt` is `{:ok, event_id}` of the
+  revision, or `{:skipped, :no_parent_receipt}` when the row has
+  no receipt to revise (a legacy row, or a receipt never written):
+  then no revision is written, a log line says why, and the
+  withdrawal still succeeds. A revision write that fails for
+  another reason is logged and reported as `{:error, reason}` in
+  the result; it never undoes the audit entry, which is the
+  commit of the withdrawal.
   """
   def withdraw_outcome(id, reason, by, opts \\ [])
 
@@ -704,7 +717,7 @@ defmodule Hypatia.OutcomeTracker do
         {:error, _} = error ->
           error
 
-        :ok ->
+        {:ok, audit_entry} ->
           recipe_id = Map.get(row, "recipe_id") || Map.get(row, "pattern")
 
           # A no-op does not re-trigger recompute or retraction:
@@ -728,6 +741,16 @@ defmodule Hypatia.OutcomeTracker do
               {recompute, kept, retracted}
             end
 
+          revision_receipt =
+            write_revision_receipt(data_root, row, id, %{
+              classification: classification,
+              element_before: existing,
+              element_after: joined,
+              audit_entry: audit_entry,
+              fibre_before: audit |> Enum.filter(&(&1.id == id)) |> Enum.map(& &1.entry_sha256),
+              by: by
+            })
+
           {:ok,
            %{
              status: classification,
@@ -736,7 +759,8 @@ defmodule Hypatia.OutcomeTracker do
              recipe_id: recipe_id,
              recompute: recompute,
              kept: kept,
-             retracted: retracted
+             retracted: retracted,
+             revision_receipt: revision_receipt
            }}
       end
     end
@@ -800,8 +824,75 @@ defmodule Hypatia.OutcomeTracker do
 
     record = Map.put(record, "entry_sha256", audit_digest(canonical_json(record)))
 
-    with :ok <- File.mkdir_p(Path.dirname(path)) do
-      File.write(path, canonical_json(record) <> "\n", [:append, :utf8])
+    line =
+      case File.read(path) do
+        {:ok, data} -> data |> String.split("\n", trim: true) |> length() |> Kernel.+(1)
+        {:error, _} -> 1
+      end
+
+    with :ok <- File.mkdir_p(Path.dirname(path)),
+         :ok <- File.write(path, canonical_json(record) <> "\n", [:append, :utf8]) do
+      {:ok,
+       %{
+         entry_sha256: record["entry_sha256"],
+         prev_sha256: attempt.prev_sha256,
+         log: "withdrawals/#{now.year}-#{month}.jsonl",
+         line: Integer.to_string(line)
+       }}
+    end
+  end
+
+  # E0-35: the revision receipt of a withdrawal attempt. The audit
+  # entry is already the commit; a row with no receipt (a legacy
+  # row has no event_id a parent could name, or the receipt was
+  # never written) gets no revision, the log says why, and the
+  # withdrawal stands.
+  defp write_revision_receipt(data_root, row, id, attempt) do
+    case Map.get(row, "event_id") do
+      event_id when is_binary(event_id) and event_id != "" ->
+        ctx = %{
+          event_id: Hypatia.EventId.generate(),
+          classification: attempt.classification,
+          element_before: attempt.element_before,
+          element_after: attempt.element_after,
+          audit_entry_sha256: attempt.audit_entry.entry_sha256,
+          audit_prev_sha256: attempt.audit_entry.prev_sha256,
+          fibre_before: attempt.fibre_before,
+          fibre_after: attempt.fibre_before ++ [attempt.audit_entry.entry_sha256],
+          by: attempt.by,
+          source_log: attempt.audit_entry.log,
+          source_line: attempt.audit_entry.line
+        }
+
+        case Hypatia.Receipt.write_withdrawal(data_root, event_id, ctx) do
+          {:ok, receipt} ->
+            {:ok, receipt["event_id"]}
+
+          {:error, :no_parent_receipt} ->
+            Logger.warning(
+              "withdrawal_revision_receipt_skipped id=#{id} reason=no_parent_receipt: " <>
+                "the row has no receipt to revise; the withdrawal is audit-logged"
+            )
+
+            {:skipped, :no_parent_receipt}
+
+          {:error, reason} ->
+            Logger.warning(
+              "withdrawal_revision_receipt_failed id=#{id} reason=#{inspect(reason)}: " <>
+                "the withdrawal is audit-logged"
+            )
+
+            {:error, reason}
+        end
+
+      _legacy ->
+        Logger.warning(
+          "withdrawal_revision_receipt_skipped id=#{id} reason=no_parent_receipt: " <>
+            "a legacy row has no event_id and no receipt to revise; " <>
+            "the withdrawal is audit-logged"
+        )
+
+        {:skipped, :no_parent_receipt}
     end
   end
 
