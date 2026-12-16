@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Kautz level: objective assessment and generated badge
+:toc:
+
+The front-page badge is *generated*, not hand-asserted:
+`kautz_level_check.py --evidence hypatia-evidence.json --badge badge.svg`
+The checker is fail-closed: a level is awarded only when every discriminant
+below plus its measured receipt is present. Architecture alone earns nothing.
+It can run against any repository (evidence JSON + optional `--scan <path>`
+code probes); most repositories should not display the badge, but the
+classification still gives a status. Target: Kautz 6. Current: see badge.
+
+== Discriminants and Hypatia score (2026-12-16, main 0a7f3923)
+
+[cols="1,4,3,2",options="header"]
+|===
+|Level |Operational criteria |Hypatia evidence |Verdict
+|none |Symbolic-only, neural-only (without symbol I/O), or neither |Both present |Not none
+|K0 (estate rung) |Symbolic checks enforced; SARIF from every reporter; verdict grid sole PR surface; fake gates caught |Rules/gate enforced (`lib/rules/`, DispatchGuard); SARIF ingest and grid completeness still holed (ultraplan); E0 true outcomes complete except owner acceptance (draft PR #1303, A2/A5/A6/A7 partly) |K0-partial
+|1 |Symbols in/out, all processing neural, no symbolic solver |Symbolic solver owns loop |No
+|2 Symbolic[Neuro] |Symbolic owns loop, calls neural subroutine, neural output measurably changes decisions on true outcomes; replay receipt (precision vs no-neural) |Design yes (`enhance_with_neural/1` demote-only, `lib/pattern_analyzer.ex`); README: GNN/VAE placeholders, Sequence unfed, ProverRecommender unqueried, none carries weight; no replay receipt |No — architecture only
+|3 Neuro\|Symbolic |Neural front-end emits symbolic IR; exact reasoner consumes and sometimes refuses; receipt |No IR-emitting front-end |No
+|4 |Symbolic generates training data (rules compiled away) or learned patterns distilled into rules with provenance receipt |Recipe generation is template transfer; no distilled rule points at outcome rows |No
+|5 |Logic in network structure/loss; ablation receipt |No constraint term in training |No
+|6 Neuro[Symbolic] |Learned invocation policy for exact reasoning inside one trained system; ablation-to-fixed-rule receipt shows learned policy wins |Invocation is scripted |No
+|===
+
+== What E0 changed, and the next discriminant
+
+E0 sorted the true-outcome chain (withdrawal, retraction, receipts, fibres),
+which was the stated prerequisite for K2: pools can now in principle train on
+rescan-verified outcomes. It does not itself award K2. Next evidence needed,
+in order: (1) owner acceptance of E0 (#1303) closing K0 holes; (2) a stream
+of verified outcomes; (3) E5 replay with/without `enhance_with_neural/1`
+showing dispatch precision change beyond ±1%, plus neural demotion changing
+a tier weekly with recorded reason. That receipt flips the checker to 2.
+
+Sources: `metadatastician/standards`
+`docs/ULTRAPLAN-KAUTZ-LADDER-2026-10-19.adoc` (ladder + falsifiers; honest
+position K0 with holes, K1 unmeasured), Hypatia `README.adoc`,
+`docs/operations/e0-closeout/README.adoc`, issue #984.
+
+Negative controls (fixtures/): symbolic-only -> none, neural-only symbol
+I/O -> 1, measured type-2 -> 2, IR type-3 -> 3, Hypatia -> K0-partial.
