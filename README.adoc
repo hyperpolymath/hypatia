@@ -10,6 +10,7 @@ image:https://img.shields.io/badge/docs-CC--BY--SA--4.0-lightgrey.svg[Docs: CC-B
 image:https://img.shields.io/badge/Elixir-Rules-purple.svg[Elixir]
 image:https://img.shields.io/badge/verisim--data-Flat--file-green.svg[verisim-data]
 image:https://img.shields.io/badge/Ada_2022-TUI-blue.svg[Ada]
+image:tools/kautz-level/badge.svg[Kautz level: K0-partial,link="tools/kautz-level/README.adoc"]
 
 🌐 *Website:* https://hypatia.reposystem.dev[hypatia.reposystem.dev] | Part of the link:https://reposystem.dev[reposystem] ecosystem
 
