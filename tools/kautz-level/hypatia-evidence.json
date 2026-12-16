@@ -1,0 +1,16 @@
+{
+ "symbolic_enforced": true,
+ "neural_present": true,
+ "symbolic_owns_loop": true,
+ "neural_called_as_subroutine": true,
+ "neural_output_changes_decisions": false,
+ "measured_receipt": null,
+ "k0_complete": false,
+ "sources": {
+  "symbolic": "README.adoc: Elixir rules lib/rules/, symbolic gate, DispatchGuard",
+  "neural": "README.adoc: 8 networks blackboard; GNN/VAE placeholders, Sequence unfed, ProverRecommender trained but unqueried, none carries confidence weight",
+  "integration": "lib/pattern_analyzer.ex enhance_with_neural/1 demote-only",
+  "e0": "E0 true-outcome programme complete except owner acceptance, draft PR #1303; A2/A5/A6/A7 partly verified",
+  "ultraplan": "metadatastician/standards docs/ULTRAPLAN-KAUTZ-LADDER-2026-10-19.adoc: estate K0 with holes, K1 unmeasured; K2 falsifier replay enhance_with_neural precision unchanged"
+ }
+}
