@@ -110,6 +110,143 @@ defmodule Hypatia.Receipt do
     Map.put(body, "receipt_sha256", digest)
   end
 
+  @withdrawal_classifications [:withdrawn, :strengthened, :already_withdrawn]
+
+  @doc """
+  Build the revision receipt of a withdrawal (E0-35).
+
+  `parent` is the receipt of the withdrawn row. The revision is a
+  new receipt with its own `event_id` (in `ctx`) and verdict
+  `withdrawn`, whose `parent_event_ids` names the parent; the
+  parent's assertion, qualification, observations,
+  `missing_evidence` and evidence reference are kept unchanged, so
+  appending the revision keeps every receipt before it and
+  overwrites nothing (P3/P4 of `src/Hypatia/ABI/Receipt.idr`).
+
+  `ctx` also carries the withdrawal itself: `:classification`
+  (`:withdrawn`, `:strengthened` or `:already_withdrawn`, as
+  `Hypatia.OutcomeTracker.withdraw_outcome/4` classified the
+  attempt), `:element_before` and `:element_after` (the hybrid
+  lattice elements around the join), `:audit_entry_sha256` and
+  `:audit_prev_sha256` (the hash-chained audit entry the revision
+  rests on), `:fibre_before` and `:fibre_after` (the witness set
+  of the element: the audit-entry digests for this row, before and
+  after this attempt), `:by`, and `:source_log` / `:source_line`
+  (where the audit entry sits).
+
+  The fibre may only grow by exactly the new audit entry: a
+  revision that drops or invents a witness, weakens the element,
+  or carries a classification the elements contradict is refused
+  with `ArgumentError`, never built. The Nickel contract
+  (`schema/receipt.ncl`) states the same rules for the written
+  receipt.
+  """
+  @spec build_withdrawal(map(), map()) :: map()
+  def build_withdrawal(parent, ctx) when is_map(parent) and is_map(ctx) do
+    parent_id = Map.fetch!(parent, "event_id")
+    classification = Map.fetch!(ctx, :classification)
+    before = Map.fetch!(ctx, :element_before)
+    after_element = Map.fetch!(ctx, :element_after)
+    entry = Map.fetch!(ctx, :audit_entry_sha256)
+    fibre_before = Map.fetch!(ctx, :fibre_before)
+    fibre_after = Map.fetch!(ctx, :fibre_after)
+
+    cond do
+      classification not in @withdrawal_classifications ->
+        raise ArgumentError, "unknown withdrawal classification: #{inspect(classification)}"
+
+      not Hypatia.WithdrawalReason.leq?(before, after_element) ->
+        raise ArgumentError,
+              "withdrawal element weakens: #{Hypatia.WithdrawalReason.name(before)} " <>
+                "to #{Hypatia.WithdrawalReason.name(after_element)}"
+
+      classification != withdrawal_classification(before, after_element) ->
+        raise ArgumentError,
+              "classification #{classification} contradicts the elements " <>
+                "#{Hypatia.WithdrawalReason.name(before)} to " <>
+                Hypatia.WithdrawalReason.name(after_element)
+
+      fibre_after != fibre_before ++ [entry] ->
+        raise ArgumentError,
+              "fibre must grow by exactly the audit entry: before " <>
+                "#{inspect(fibre_before)}, after #{inspect(fibre_after)}, entry #{entry}"
+
+      true ->
+        :ok
+    end
+
+    body =
+      parent
+      |> Map.delete("receipt_sha256")
+      |> Map.merge(%{
+        "event_id" => Map.fetch!(ctx, :event_id),
+        "parent_event_ids" => [parent_id],
+        "provenance" => %{
+          "event_id_source" => "hypatia",
+          "producer" => ascii(to_text(Map.fetch!(ctx, :by))),
+          "writer" => "hypatia"
+        },
+        "source" => %{
+          "kind" => "local_caller",
+          "line" => Map.fetch!(ctx, :source_line),
+          "log" => Map.fetch!(ctx, :source_log)
+        },
+        "verdict" => "withdrawn",
+        "withdrawal" => %{
+          "audit_entry_sha256" => entry,
+          "audit_prev_sha256" => Map.fetch!(ctx, :audit_prev_sha256),
+          "classification" => Atom.to_string(classification),
+          "element_after" => Hypatia.WithdrawalReason.to_record_fields(after_element),
+          "element_before" => Hypatia.WithdrawalReason.to_record_fields(before),
+          "fibre_after" => fibre_after,
+          "fibre_before" => fibre_before
+        }
+      })
+
+    {:ok, digest} = digest(body)
+    Map.put(body, "receipt_sha256", digest)
+  end
+
+  # The classification the elements force: a first withdrawal leaves
+  # bottom, a strengthening join moves, a no-op join does not.
+  defp withdrawal_classification(before, after_element) do
+    cond do
+      before == after_element -> :already_withdrawn
+      Hypatia.WithdrawalReason.bottom?(before) -> :withdrawn
+      true -> :strengthened
+    end
+  end
+
+  @doc "The receipt with this `event_id` under the data root, or `nil`."
+  @spec get(String.t(), String.t()) :: map() | nil
+  def get(data_root, event_id) do
+    Enum.find(all(data_root), &(&1["event_id"] == event_id))
+  end
+
+  @doc """
+  Append the revision receipt of a withdrawal (E0-35): build it
+  from the parent receipt (`build_withdrawal/2`) and append it,
+  keeping every receipt before it. Refuses, writing nothing, when
+  the parent receipt is not in the log
+  (`{:error, :no_parent_receipt}` — a legacy row, or a row whose
+  receipt was never written) or when the revision's own
+  `event_id` already has a receipt
+  (`{:error, :duplicate_event_id}`, P1).
+  """
+  @spec write_withdrawal(String.t(), String.t(), map()) ::
+          {:ok, map()} | {:error, term()}
+  def write_withdrawal(data_root, parent_event_id, ctx)
+      when is_binary(data_root) and is_binary(parent_event_id) and is_map(ctx) do
+    with %{} = parent <- get(data_root, parent_event_id) || {:error, :no_parent_receipt},
+         :ok <- not_yet_written(data_root, Map.fetch!(ctx, :event_id)),
+         receipt = build_withdrawal(parent, ctx),
+         :ok <- check(receipt),
+         {:ok, line} <- encode(receipt),
+         :ok <- append(data_root, line) do
+      {:ok, receipt}
+    end
+  end
+
   # The pattern and the kind of match of the dispatch (E0-18), when the row has
   # them. A row with no label, or with the kind "unknown", has neither: both are
   # then named in missing_evidence.

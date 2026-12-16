@@ -388,13 +388,13 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |proven
 |Idris2 0.7.0, idris2 --build src/abi/hypatia-abi.ipkg (--total)
 |`+src/Hypatia/ABI/Receipt.idr+`: `+appendKeepsHistory+`, `+reviseKeepsHistory+`, `+reviseKeepsClaim+`, `+reviseFill+`
-|Over the Idris2 types only. No run-time code builds a revision, a fill or a withdrawal yet (E0-07), so the mirror test has nothing to hold for P3. A withdrawal is modelled as a revision (an appended receipt), by event_id; retraction by position (Retraction.idr) and by name (the run time) is not proved here. Idempotence and order-independence of a withdrawal are not claimed
+|Over the Idris2 types; since E0-35 a revision has a run-time counterpart: a withdrawal appends a withdrawn revision receipt (Hypatia.Receipt.build_withdrawal/2, write_withdrawal/3, called by OutcomeTracker.withdraw_outcome/4) naming the row's receipt as parent, and the mirror test holds the run time to P3 (the appended revision keeps every receipt before it, unchanged). A withdrawal is modelled as a revision (an appended receipt), by event_id; retraction by position (Retraction.idr) and by name (the run time) is not proved here. Idempotence and order-independence of a withdrawal are not claimed
 
 |P4: a gap-filling revision keeps every present field, changes a field only if it was in missing_evidence, and every value it holds is the old one or one that came from the filler into a gap
 |proven
 |Idris2 0.7.0, idris2 --build src/abi/hypatia-abi.ipkg (--total)
 |`+src/Hypatia/ABI/Receipt.idr+`: `+fillNeverOverwrites+`, `+fillChangesOnlyGaps+`, `+fillValueIsFromExtra+`, `+reviseNeverOverwrites+`, `+fillBody+`
-|Over the Idris2 types only. Field values are natural numbers. No run-time code builds a fill yet (E0-07), so P4 has no run-time counterpart and the mirror test does not cover it
+|Over the Idris2 types only. Field values are natural numbers. Since E0-35 a revision has a run-time counterpart (the withdrawal revision receipt), and the mirror test checks it never overwrites its parent's claim fields; but no run-time code builds a gap fill yet, so the fill half of P4 still has no run-time counterpart and the mirror test does not cover it
 
 |P5: a field is named in missing_evidence exactly when it is absent, over the 14 names of the closed set; the set is empty exactly when every field is present; a receipt cannot be built with a missing_evidence that differs from the gaps of its body
 |proven

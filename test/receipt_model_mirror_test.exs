@@ -7,10 +7,13 @@ defmodule Hypatia.ReceiptModelMirrorTest do
   `src/Hypatia/ABI/Receipt.idr` (E0-10).
 
   The model covers the Idris2 types, not this run time. This test checks the
-  run time against it for P1, P2 and P5 of `docs/design/e0-receipt.adoc`
-  section 8. P3 (a revision keeps the history) and P4 (a fill never
-  overwrites) are properties of the model only: no run-time code builds a
-  revision, a fill or a withdrawal yet (E0-07), so there is nothing here to hold.
+  run time against it for P1, P2, P3 and P5 of `docs/design/e0-receipt.adoc`
+  section 8. Since E0-35 a withdrawal builds a revision at run time
+  (`Receipt.build_withdrawal/2`, appended by `Receipt.write_withdrawal/3`),
+  so P3 is held here: the appended revision keeps every receipt before it.
+  P4's gap-fill is still a property of the model only: no run-time code
+  builds a fill, so there is nothing here to hold for the fill; the
+  withdrawal revision never overwriting its parent is checked with P3.
 
   The gate table and the list of fields are READ FROM `Receipt.idr`, not copied,
   so the model and this test cannot drift apart without a failure.
@@ -402,6 +405,64 @@ defmodule Hypatia.ReceiptModelMirrorTest do
 
       assert {:error, :no_event_id} = Receipt.write(root, %{"outcome" => "success"}, ctx: @ctx)
       assert Receipt.all(root) == []
+    end
+  end
+
+  # ── P3: an appended revision keeps the history ───────────────────────────
+
+  describe "P3: a withdrawal revision keeps every receipt before it (E0-35)" do
+    setup do
+      root =
+        Path.join(System.tmp_dir!(), "receipt_p3_#{System.unique_integer([:positive])}")
+
+      File.mkdir_p!(root)
+      on_exit(fn -> File.rm_rf!(root) end)
+      {:ok, root: root}
+    end
+
+    test "the revision is appended after, and changes, no earlier receipt", %{root: root} do
+      rows = for _ <- 1..5, do: row("QFailed", "CFailure")
+      for r <- rows, do: assert(:ok = Receipt.write(root, r, ctx: @ctx))
+      before = Receipt.all(root)
+      parent = Enum.at(before, 2)
+      entry = String.duplicate("c", 64)
+
+      ctx = %{
+        event_id: EventId.generate(),
+        classification: :withdrawn,
+        element_before: Hypatia.WithdrawalReason.bottom(),
+        element_after: %{grounds: MapSet.new(["duplicate"]), scope: :row},
+        audit_entry_sha256: entry,
+        audit_prev_sha256: String.duplicate("0", 64),
+        fibre_before: [],
+        fibre_after: [entry],
+        by: "Jonathan",
+        source_log: "withdrawals/2026-12.jsonl",
+        source_line: "1"
+      }
+
+      assert {:ok, revision} = Receipt.write_withdrawal(root, parent["event_id"], ctx)
+      assert revision["verdict"] == "withdrawn"
+      assert revision["parent_event_ids"] == [parent["event_id"]]
+      # P4's never-overwrites, for the revision that now exists: the
+      # parent's claim fields are carried, not rewritten.
+      assert revision["assertion"] == parent["assertion"]
+      assert revision["qualification"] == parent["qualification"]
+      assert revision["missing_evidence"] == parent["missing_evidence"]
+
+      after_receipts = Receipt.all(root)
+      assert length(after_receipts) == length(before) + 1
+      assert Enum.take(after_receipts, length(before)) == before
+      assert List.last(after_receipts) == revision
+
+      # No parent, no revision; and a revision id cannot be replayed (P1).
+      assert {:error, :no_parent_receipt} =
+               Receipt.write_withdrawal(root, EventId.generate(), ctx)
+
+      assert {:error, :duplicate_event_id} =
+               Receipt.write_withdrawal(root, parent["event_id"], ctx)
+
+      assert Receipt.all(root) == after_receipts
     end
   end
 end
