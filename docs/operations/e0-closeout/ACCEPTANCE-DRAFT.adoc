@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Copyright (c) 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
+= E0 acceptance: DRAFT preparation (not the acceptance receipt)
+:date: 2026-12-16
+
+WARNING: This is preparation for work order `E0-16`, not its receipt.
+E0 is not done. Nothing in this file verifies an acceptance statement.
+The final receipt is `ACCEPTANCE.adoc`, written by the E0-16 run at one
+exact tested commit of `main`, in a pull request adding that one file,
+and accepted by the owner. This draft exists so that run starts from a
+checked structure instead of a blank page. Delete or supersede this
+file in that run; do not rename it into place without re-running the
+evidence at the tested commit.
+
+== State at preparation
+
+* Prepared against `main` `b48a70a862f4b7af3390576351c4b606a3b44646`
+  (2026-12-16, includes E0-32 merged as PR 1295). No statement below was
+  re-run for this draft: the preparation environment had no Elixir or
+  Idris 2 toolchain, so every status is at most `partly verified` and
+  the E0-16 run must re-run the named tests and copy result lines.
+* Pending work orders: `E0-07` (withdrawn evidence; being implemented
+  separately), `E0-35` (withdrawal revision receipt; depends on E0-07),
+  `E0-33` (recipe-tier threshold fact by digest; depends on
+  E0-07/E0-32/E0-34). `E0-16` itself is this acceptance, last.
+* `E0-02` is closed by supersession, not literal acceptance: see the
+  amendment dated 2026-12-16 in
+  `work-orders/E0-02-fleet-verdict-pass-through.adoc` (gitbot-fleet
+  PR 683 implemented it; PR 709 found duplicate admission; owner
+  direction 2026-11-23 chose sole admission, PR 710; consumer hypatia
+  PR 1247). Do not restore `--verdict` calls.
+* `E0-12` producer identity merged (gitbot-fleet PR 709 and PR 710,
+  consumer hypatia PR 1247), but dispatch remains quarantined
+  (exit 78) and deployment/root pairing is unverified, so there is no
+  production evidence yet.
+* Merged-PR title evidence is not acceptance. The links below are
+  starting points for the E0-16 run to re-verify, not receipts.
+
+== Status table (preparation only)
+
+[cols="1,5,2,4",options="header"]
+|===
+|# |Statement (short form, `README.adoc`) |Draft status |Evidence to re-run / gap
+
+|A1
+|One verified event credits one outcome and one learning update across poll, restart and replay.
+|partly verified
+|Tests said to exist in README; E0-16 must name and re-run them at the tested commit. Not re-run for this draft.
+
+|A2
+|Two distinct attempts with identical outcomes credit twice if both verified; a replay never credits twice.
+|partly verified
+|E0-11 (hypatia PR 1165), E0-31 (PR 1213), E0-34 derived row ids (PR 1291, format fixed PR 1293), E0-12 fleet identity (gitbot-fleet PR 709/710, hypatia PR 1247). Gap: production deployment unverified; dispatch quarantined.
+
+|A3
+|Exit zero, absent verifier, or contradictory evidence gives zero positive learning and zero maturity increase.
+|partly verified
+|E0-01 (PR 1141), E0-03 (PR 1145), E0-04 (PR 1148), E0-05 (PR 1156). E0-02 superseded (see above): judge against sole admission, not `--verdict` pass-through.
+
+|A4
+|A true failed attempt lowers confidence; a failed write does not commit or acknowledge an event.
+|partly verified
+|E0-06 (PR 1140). Re-run and read the test at E0-16.
+
+|A5
+|Missing, unreadable or corrupt evidence causes visible failure or unknown, never silent success.
+|partly verified
+|E0-03 (PR 1145), E0-13 (PR 1142). Re-run at E0-16.
+
+|A6
+|Cross-repo consumers cannot bring back unqualified confidence.
+|partly verified
+|E0-14 test-pin/docs-truth (PR 1144) and E0-28 (PR 1159). Policy gaps pinned, not ruled: a source with 3 verified successes and 0 failures transfers confidence 1.0 with no prior, and a qualified `false_positive` counts as a failure in the anomaly rate. At most partly verified until the owner rules and E0-16 checks whether E0-28 changed either behaviour.
+
+|A7
+|A receipt names its exact evidence and supports retraction without loss of audit history.
+|not verified
+|E0-08 design (PR 1149), E0-09 emitter (PR 1161), E0-10 Idris2 model (PR 1164), E0-29 refusals (PR 1170), E0-32 outcome assumption (PR 1295). Blocking gaps: E0-07, E0-35 and E0-33 are pending, so withdrawal changing confidence/tier, its revision receipt, and the recipe-tier fact are not yet evidenced.
+|===
+
+== What the E0-16 run still owes
+
+. Wait for E0-07, E0-35 and E0-33 to merge, or list them as not done.
+. Check out `main`; record full commit, toolchain versions, date.
+. For A1 to A7: name the tests, run them, copy result lines, read each
+  test to confirm it checks the statement and not only a part, then set
+  `verified`, `partly verified` or `not verified` per
+  `templates/result-receipt.adoc` (anything under "Not run" caps the
+  status at `partly verified`).
+. Run `mix test` and `bash scripts/check-verdicts.sh`; copy result lines.
+. Find the CI run of the same commit; record link and conclusion. Stop
+  if it is red or absent.
+. Obtain the owner's ruling on the two E0-14 policy gaps, or keep A6 at
+  most `partly verified`.
+. Write `ACCEPTANCE.adoc` attesting the tested commit (not its own
+  commit); that pull request adds that one file only, does not close
+  issue 984 and does not comment on it.
+. List what E0 does not cover (README, "Not in this folder").
+
+== Owner acceptance
+
+Owner: ______________________  Date: ____________
+
+Decision: [ ] accept E0  [ ] accept with listed exceptions  [ ] reject
+
+Exceptions / notes: ______________________________________________

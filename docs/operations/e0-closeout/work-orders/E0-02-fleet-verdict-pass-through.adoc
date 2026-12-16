@@ -82,3 +82,37 @@ gitbot-fleet commit `7fc2778`, read on 2026-11-14.
 * Any step needs a change to the quarantine or to the licence refusal gate.
 * The interface of `E0-01` differs from this work order.
 * The cost reaches the cap before the acceptance checks pass.
+
+== Amendment 2026-12-16: implemented, then superseded (sole admission)
+
+This amendment records history. It does not change the goal above, and it
+must not be read as an instruction to restore it.
+
+* Implemented as written:
+  https://github.com/hyperpolymath/gitbot-fleet/pull/683[gitbot-fleet PR 683]
+  (merged 2026-11-15) made `scripts/dispatch-runner.sh` pass `--verdict` to
+  `mix hypatia.record_outcome` and record `no_op` and `unverified`.
+* Counterexample: independently recording an attempt and then importing it
+  could create two qualified contributions from one attempt
+  (duplicate admission), found while doing E0-12 in
+  https://github.com/hyperpolymath/gitbot-fleet/pull/709[gitbot-fleet PR 709]
+  (merged 2026-11-26).
+* Owner direction, 2026-11-23: sole fleet admission with correlated rescan
+  evidence. Implemented in
+  https://github.com/hyperpolymath/gitbot-fleet/pull/710[gitbot-fleet PR 710]
+  (merged 2026-11-27): identified attempts are delivered through the sole
+  fleet admission route and make zero independent
+  `mix hypatia.record_outcome` calls; the separate policy-refusal callback
+  retains its legacy behaviour. The Hypatia consumer merged as
+  https://github.com/hyperpolymath/hypatia/pull/1247[hypatia PR 1247]
+  (2026-12-07); the earlier consumer PR 1227 closed unmerged.
+* Consequence: the literal acceptance above ("shows the `--verdict`
+  argument for each of the 5 verdicts") no longer holds for identified
+  attempts and must not be re-imposed. Do NOT restore `--verdict` calls to
+  satisfy this work order; that would re-create the duplicate-admission
+  defect. E0-02 is closed by supersession, not by its literal acceptance.
+* Still unverified, and not claimed here: production deployment and root
+  pairing of producer and consumer, and any production evidence while
+  dispatch remains quarantined (exit 78). Acceptance statements A3 and A5
+  must be judged at E0-16 against the sole-admission route, not against
+  this work order's original mechanism.
