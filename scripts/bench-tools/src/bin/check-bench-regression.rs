@@ -9,8 +9,10 @@
 // Usage:
 //     check-bench-regression <bencher-output> <baselines.json>
 //
-// Exit status:  0 = no regressions over threshold (or no baselines yet),
-//               1 = at least one regression,  2 = usage / file error.
+// Exit status:  0 = no regressions over threshold (or empty baselines: advisory),
+//               1 = at least one regression,  2 = usage / file / parse error.
+// A run with no parsed bench lines, or a missing/invalid baselines file,
+// is NOT a pass: it produced no evidence (fail closed).
 //
 // Markdown summary -> stdout (for $GITHUB_STEP_SUMMARY); `::error::`
 // annotations -> stderr.
@@ -39,25 +41,25 @@ fn main() {
     current.sort_by(|a, b| a.0.cmp(&b.0)); // Python iterates `sorted(current.items())`
 
     if current.is_empty() {
-        println!(
-            "::warning::no bench lines parsed from current run \u{2014} \
-             did criterion use --output-format bencher?"
+        eprintln!(
+            "::error::no bench lines parsed from current run \u{2014} \
+             did criterion use --output-format bencher? No evidence, not a pass."
         );
-        exit(0);
+        exit(2);
     }
 
     let baseline_doc: Json = match std::fs::read_to_string(baselines_path) {
         Ok(t) => match parse_json(&t) {
             Ok(v) => v,
             Err(_) => {
-                println!(
-                    "::warning::{baselines_path} is not valid JSON; \
-                     treating as empty baseline"
-                );
-                Json::Obj(vec![])
+                eprintln!("::error::{baselines_path} is not valid JSON; not a pass");
+                exit(2);
             }
         },
-        Err(_) => Json::Obj(vec![]),
+        Err(_) => {
+            eprintln!("::error::{baselines_path} missing; not a pass");
+            exit(2);
+        }
     };
 
     let baselines: Vec<(String, f64)> = match baseline_doc.get("baselines") {
