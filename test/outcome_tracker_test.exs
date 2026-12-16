@@ -897,4 +897,436 @@ defmodule Hypatia.OutcomeTrackerTest do
                OutcomeTracker.find_row("legacy:" <> String.duplicate("0", 64), root)
     end
   end
+
+  describe "withdrawn evidence (E0-07)" do
+    setup do
+      root =
+        System.tmp_dir!()
+        |> Path.join("hypatia_e0_07_#{:erlang.unique_integer([:positive])}")
+
+      File.mkdir_p!(Path.join(root, "outcomes"))
+      File.mkdir_p!(Path.join(root, "recipes"))
+      on_exit(fn -> File.rm_rf!(root) end)
+
+      %{root: root}
+    end
+
+    defp e0_07_row(recipe, n, outcome \\ "success", verification \\ "verified") do
+      %{
+        "event_id" => "e0-07-#{recipe}-#{n}",
+        "recipe_id" => recipe,
+        "repo" => "repo-a",
+        "bot" => "bot-a",
+        "outcome" => outcome,
+        "verification" => verification,
+        "timestamp" => "2026-01-#{String.pad_leading("#{n}", 2, "0")}T00:00:00Z"
+      }
+    end
+
+    defp e0_07_seed(root, rows) do
+      log = Path.join([root, "outcomes", "2026-01.jsonl"])
+      File.write!(log, Enum.map_join(rows, "\n", &Jason.encode!/1) <> "\n")
+      log
+    end
+
+    defp e0_07_recipe(root, recipe) do
+      path = Path.join([root, "recipes", "recipe-#{recipe}.json"])
+      File.write!(path, Jason.encode!(%{"id" => recipe, "confidence" => 0.5}))
+      path
+    end
+
+    defp e0_07_withdrawals(root) do
+      dir = Path.join(root, "withdrawals")
+
+      case File.ls(dir) do
+        {:ok, files} ->
+          Enum.flat_map(files, fn file ->
+            dir
+            |> Path.join(file)
+            |> File.read!()
+            |> String.split("\n", trim: true)
+          end)
+
+        {:error, _} ->
+          []
+      end
+    end
+
+    test "5 verified successes cross to adolescent/review; withdrawing 1 returns " <>
+           "confidence, stage and tier to the values after 4 rows",
+         %{root: root} do
+      recipe = "recipe-e0-07-threshold"
+      recipe_path = e0_07_recipe(root, recipe)
+      rows = Enum.map(1..5, &e0_07_row(recipe, &1))
+
+      e0_07_seed(root, Enum.take(rows, 4))
+
+      assert {:ok, confidence_4} =
+               OutcomeTracker.update_recipe_confidence_from_store(recipe, root)
+
+      assert OutcomeTracker.annealed_strategy_from_store(recipe, :auto_execute, root) ==
+               :report_only
+
+      e0_07_seed(root, rows)
+
+      assert {:ok, confidence_5} =
+               OutcomeTracker.update_recipe_confidence_from_store(recipe, root)
+
+      assert confidence_5 > confidence_4
+
+      assert OutcomeTracker.annealed_strategy_from_store(recipe, :auto_execute, root) ==
+               :review
+
+      stored_5 = recipe_path |> File.read!() |> Jason.decode!()
+      assert stored_5["annealing"]["stage"] == "adolescent"
+      assert stored_5["annealing"]["max_tier"] == "review"
+
+      assert {:ok, result} =
+               OutcomeTracker.withdraw_outcome(
+                 "e0-07-#{recipe}-5",
+                 "recorded_in_error",
+                 "Jonathan",
+                 data_root: root
+               )
+
+      assert result.status == :withdrawn
+      assert result.recipe_id == recipe
+      assert {:ok, confidence_after} = result.recompute
+      assert confidence_after == confidence_4
+
+      assert OutcomeTracker.annealed_strategy_from_store(recipe, :auto_execute, root) ==
+               :report_only
+
+      stored = recipe_path |> File.read!() |> Jason.decode!()
+      assert stored["annealing"]["stage"] == "nascent"
+      assert stored["annealing"]["max_tier"] == "report_only"
+      assert stored["successful_fixes"] == 4
+
+      # The log still has the 5 rows; the loader and the counts do not.
+      log = Path.join([root, "outcomes", "2026-01.jsonl"])
+      assert log |> File.read!() |> String.split("\n", trim: true) |> length() == 5
+      assert length(OutcomeTracker.load_outcome_rows(root)) == 4
+
+      assert OutcomeTracker.qualified_outcome_counts(OutcomeTracker.load_outcome_rows(root)) == %{
+               successes: 4,
+               failures: 0,
+               false_positives: 0,
+               ignored: 0
+             }
+
+      # The withdrawal store has the one canonical record.
+      assert [line] = e0_07_withdrawals(root)
+      record = Jason.decode!(line)
+      assert record["id"] == "e0-07-#{recipe}-5"
+      assert record["grounds"] == ["recorded_in_error"]
+      assert record["scope"] == "row"
+      assert record["by"] == "Jonathan"
+      assert is_binary(record["withdrawn_at"])
+
+      assert line =~
+               ~s({"attempted":{"grounds":["recorded_in_error"],"scope":"row"},"by":"Jonathan",)
+    end
+
+    test "a withdrawn failure row raises confidence; stage and tier follow the counts",
+         %{root: root} do
+      recipe = "recipe-e0-07-failure"
+      e0_07_recipe(root, recipe)
+
+      rows =
+        Enum.map(1..4, &e0_07_row(recipe, &1)) ++
+          [e0_07_row(recipe, 5, "failure", "failed")]
+
+      e0_07_seed(root, rows)
+
+      assert {:ok, confidence_before} =
+               OutcomeTracker.update_recipe_confidence_from_store(recipe, root)
+
+      # 5 qualified rows: adolescent, tier review.
+      assert OutcomeTracker.annealed_strategy_from_store(recipe, :auto_execute, root) ==
+               :review
+
+      assert {:ok, result} =
+               OutcomeTracker.withdraw_outcome(
+                 "e0-07-#{recipe}-5",
+                 :verification_invalid,
+                 "Jonathan",
+                 data_root: root
+               )
+
+      assert {:ok, confidence_after} = result.recompute
+      assert confidence_after > confidence_before
+
+      # 4 qualified rows remain: nascent, tier report_only.
+      assert OutcomeTracker.annealed_strategy_from_store(recipe, :auto_execute, root) ==
+               :report_only
+    end
+
+    test "withdrawing a row that does not exist, or an ambiguous legacy id, " <>
+           "returns an error and writes nothing",
+         %{root: root} do
+      legacy = %{"outcome" => "success", "recipe_id" => "twice", "verification" => "verified"}
+      e0_07_seed(root, [legacy, legacy])
+
+      assert {:error, :not_found} =
+               OutcomeTracker.withdraw_outcome("no-such-row", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      assert {:error, {:ambiguous, 2}} =
+               OutcomeTracker.withdraw_outcome(
+                 OutcomeTracker.row_id(legacy),
+                 "duplicate",
+                 "Jonathan",
+                 data_root: root
+               )
+
+      assert e0_07_withdrawals(root) == []
+    end
+
+    test "a reason outside the closed set, or a blank by, writes nothing", %{root: root} do
+      recipe = "recipe-e0-07-reason"
+      e0_07_seed(root, [e0_07_row(recipe, 1)])
+
+      # Negative control: a non-lattice ground is refused, never
+      # silently mapped to bottom.
+      assert {:error, {:unknown_grounds, ["other"], atoms}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "other", "Jonathan",
+                 data_root: root
+               )
+
+      assert atoms == OutcomeTracker.withdrawal_reasons()
+      refute "other" in atoms
+
+      assert {:error, :invalid_by} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "duplicate", "  ",
+                 data_root: root
+               )
+
+      assert e0_07_withdrawals(root) == []
+      assert length(OutcomeTracker.load_outcome_rows(root)) == 1
+    end
+
+    test "double withdrawal joins: weaker changes nothing, stronger strengthens",
+         %{root: root} do
+      recipe = "recipe-e0-07-twice"
+      e0_07_recipe(root, recipe)
+      e0_07_seed(root, [e0_07_row(recipe, 1), e0_07_row(recipe, 2)])
+
+      assert {:ok, %{status: :withdrawn}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      # Equal reason: join is the existing element, a state no-op.
+      # The attempt is still audit-logged.
+      assert {:ok, %{status: :already_withdrawn, element: element}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      assert element.grounds == MapSet.new(["duplicate"])
+      assert length(e0_07_withdrawals(root)) == 2
+
+      # Stronger reason: the element joins, a record carrying the
+      # joined element is appended, and the row stays withdrawn.
+      # There is no un-join back to the weaker element.
+      assert {:ok, %{status: :strengthened, element: joined}} =
+               OutcomeTracker.withdraw_outcome(
+                 "e0-07-#{recipe}-1",
+                 "superseded",
+                 "Jonathan",
+                 data_root: root,
+                 evidence: "issue-984"
+               )
+
+      assert joined.grounds == MapSet.new(["duplicate", "superseded"])
+      assert length(e0_07_withdrawals(root)) == 3
+      assert length(OutcomeTracker.load_outcome_rows(root)) == 1
+
+      assert {:ok, elements} = OutcomeTracker.withdrawn_elements(root)
+      assert elements["e0-07-#{recipe}-1"] == joined
+
+      # A weaker reason after strengthening still changes nothing.
+      assert {:ok, %{status: :already_withdrawn, element: ^joined}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      assert length(e0_07_withdrawals(root)) == 4
+
+      # The audit log classifies every attempt, in order, with
+      # before/after elements; it never shrinks.
+      assert {:ok, audit} = OutcomeTracker.withdrawal_audit(root)
+
+      assert Enum.map(audit, & &1.classification) == [
+               :withdrawn,
+               :already_withdrawn,
+               :strengthened,
+               :already_withdrawn
+             ]
+
+      assert Enum.at(audit, 1).element_before == Enum.at(audit, 1).element_after
+      assert Enum.at(audit, 2).attempted.grounds == MapSet.new(["superseded"])
+      assert Enum.at(audit, 2).evidence == "issue-984"
+    end
+
+    test "identical double withdrawal: state equal, two audit entries, " <>
+           "fixed point identical",
+         %{root: root} do
+      recipe = "recipe-e0-07-audit"
+      e0_07_recipe(root, recipe)
+      e0_07_seed(root, [e0_07_row(recipe, 1), e0_07_row(recipe, 2)])
+
+      findings = [
+        %{
+          id: "finding-audit",
+          claim: :threshold,
+          evidence: [%{outcomes: ["e0-07-#{recipe}-1"]}]
+        }
+      ]
+
+      fixed_point = fn ->
+        {:ok, elements} = OutcomeTracker.withdrawn_elements(root)
+        {:ok, graph} = Hypatia.DecisionEvidenceGraph.from_findings(findings, elements)
+        {:ok, %{states: states}} = Hypatia.DecisionEvidenceGraph.propagate(graph)
+        states
+      end
+
+      assert {:ok, %{status: :withdrawn}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      states_before = fixed_point.()
+      {:ok, elements_before} = OutcomeTracker.withdrawn_elements(root)
+
+      assert {:ok, %{status: :already_withdrawn, recompute: :not_retriggered}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      # State and propagation fixed point are identical; the audit
+      # log grew by the no-op attempt.
+      assert {:ok, ^elements_before} = OutcomeTracker.withdrawn_elements(root)
+      assert fixed_point.() == states_before
+
+      assert {:ok, audit} = OutcomeTracker.withdrawal_audit(root)
+      assert length(audit) == 2
+      assert Enum.map(audit, & &1.classification) == [:withdrawn, :already_withdrawn]
+      assert hd(audit).element_before == Hypatia.WithdrawalReason.bottom()
+    end
+
+    test "a tampered audit entry breaks the hash chain and credits no row",
+         %{root: root} do
+      recipe = "recipe-e0-07-tamper"
+      e0_07_seed(root, [e0_07_row(recipe, 1)])
+
+      assert {:ok, %{status: :withdrawn}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-1", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      assert {:ok, [_entry]} = OutcomeTracker.withdrawal_audit(root)
+
+      dir = Path.join(root, "withdrawals")
+      [file] = File.ls!(dir)
+      path = Path.join(dir, file)
+      tampered = path |> File.read!() |> String.replace("Jonathan", "Mallory")
+      File.write!(path, tampered)
+
+      assert {:error, {:invalid_withdrawal_record, _path}} =
+               OutcomeTracker.withdrawal_audit(root)
+
+      assert {:error, _} = OutcomeTracker.withdrawn_elements(root)
+      assert OutcomeTracker.load_outcome_rows(root) == []
+    end
+
+    test "a single legacy row can be withdrawn by its derived id", %{root: root} do
+      legacy = %{
+        "outcome" => "success",
+        "recipe_id" => "legacy-recipe",
+        "repo" => "repo-a",
+        "verification" => "verified"
+      }
+
+      e0_07_seed(root, [legacy])
+
+      assert {:ok, %{status: :withdrawn}} =
+               OutcomeTracker.withdraw_outcome(
+                 OutcomeTracker.row_id(legacy),
+                 "superseded",
+                 "Jonathan",
+                 data_root: root
+               )
+
+      assert OutcomeTracker.load_outcome_rows(root) == []
+      # Still findable for audit.
+      assert {:ok, ^legacy} = OutcomeTracker.find_row(OutcomeTracker.row_id(legacy), root)
+    end
+
+    test "an unreadable withdrawal store credits no row (fail closed)", %{root: root} do
+      recipe = "recipe-e0-07-corrupt"
+      e0_07_seed(root, [e0_07_row(recipe, 1)])
+      assert length(OutcomeTracker.load_outcome_rows(root)) == 1
+
+      dir = Path.join(root, "withdrawals")
+      File.mkdir_p!(dir)
+      File.write!(Path.join(dir, "2026-01.jsonl"), "not json\n")
+
+      assert {:error, {:invalid_withdrawal_record, _path}} =
+               OutcomeTracker.withdrawn_ids(root)
+
+      assert OutcomeTracker.load_outcome_rows(root) == []
+      assert OutcomeTracker.reject_withdrawn([e0_07_row(recipe, 1)], root) == []
+    end
+
+    test "the other gate readers do not count a withdrawn row", %{root: root} do
+      # Training pipeline: 10 qualified successes make a series;
+      # withdrawing 1 leaves 9, below its minimum.
+      recipe = "recipe-e0-07-training"
+      rows = Enum.map(1..10, &e0_07_row(recipe, &1))
+      e0_07_seed(root, rows)
+
+      assert [%{recipe_id: ^recipe, count: 10}] =
+               Hypatia.Neural.TrainingPipeline.build_esn_training_data(root)
+
+      assert {:ok, %{status: :withdrawn}} =
+               OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-10", "duplicate", "Jonathan",
+                 data_root: root
+               )
+
+      assert Hypatia.Neural.TrainingPipeline.build_esn_training_data(root) == []
+
+      # Graph of trust: the withdrawn success creates no edge; the
+      # surviving successes still do.
+      graph = Hypatia.Neural.GraphOfTrust.build_from_store(root)
+      assert graph.edges != []
+
+      for n <- 1..9 do
+        assert {:ok, %{status: :withdrawn}} =
+                 OutcomeTracker.withdraw_outcome("e0-07-#{recipe}-#{n}", "duplicate", "Jonathan",
+                   data_root: root
+                 )
+      end
+
+      graph = Hypatia.Neural.GraphOfTrust.build_from_store(root)
+      assert graph.edges == []
+      refute Map.has_key?(graph.nodes, "repo-a")
+
+      # Rebalancer: a withdrawn failure is not a dip template.
+      failure_recipe = "recipe-e0-07-rebalancer"
+      e0_07_seed(root, [e0_07_row(failure_recipe, 1, "failure", "failed")])
+      assert [_template] = Hypatia.Neural.Rebalancer.load_failure_templates(root)
+
+      assert {:ok, %{status: :withdrawn}} =
+               OutcomeTracker.withdraw_outcome(
+                 "e0-07-#{failure_recipe}-1",
+                 "recorded_in_error",
+                 "Jonathan",
+                 data_root: root
+               )
+
+      assert Hypatia.Neural.Rebalancer.load_failure_templates(root) == []
+    end
+  end
 end

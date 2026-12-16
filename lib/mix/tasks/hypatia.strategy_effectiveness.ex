@@ -95,28 +95,35 @@ defmodule Mix.Tasks.Hypatia.StrategyEffectiveness do
   # ─── Outcome ingestion ────────────────────────────────────────────────
 
   defp load_outcomes_since(dir, cutoff_ms) do
-    case File.ls(dir) do
-      {:ok, files} ->
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-        |> Enum.flat_map(fn f ->
-          dir
-          |> Path.join(f)
-          |> File.stream!()
-          |> Stream.map(fn line ->
-            case Jason.decode(String.trim(line)) do
-              {:ok, record} -> record
-              _ -> nil
-            end
-          end)
-          |> Stream.reject(&is_nil/1)
-          |> Stream.filter(fn r -> outcome_ts(r) >= cutoff_ms end)
-          |> Enum.to_list()
-        end)
+    # Withdrawn rows are not ground truth (E0-07). The withdrawal
+    # store sits beside the outcomes directory, under its parent.
+    data_root = Path.dirname(Path.expand(dir))
 
-      _ ->
-        []
-    end
+    rows =
+      case File.ls(dir) do
+        {:ok, files} ->
+          files
+          |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
+          |> Enum.flat_map(fn f ->
+            dir
+            |> Path.join(f)
+            |> File.stream!()
+            |> Stream.map(fn line ->
+              case Jason.decode(String.trim(line)) do
+                {:ok, record} -> record
+                _ -> nil
+              end
+            end)
+            |> Stream.reject(&is_nil/1)
+            |> Stream.filter(fn r -> outcome_ts(r) >= cutoff_ms end)
+            |> Enum.to_list()
+          end)
+
+        _ ->
+          []
+      end
+
+    Hypatia.OutcomeTracker.reject_withdrawn(rows, data_root)
   end
 
   defp outcome_ts(record) do

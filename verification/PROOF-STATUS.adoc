@@ -60,7 +60,7 @@ receipts (`+scripts/proof-ledger.sh derive+`) and fails on an overclaim or
 a stale underclaim.
 Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice/PROOF-POLICY.adoc b8f60511e76c9015d86990317162dce653c92fe1+`.
 
-*Census:* 41 proven of 68; 0 proven-with-postulates, 17 tested-only, 2 argued, 8 open. Theory rows: 4 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 2, ungraded 2).
+*Census:* 42 proven of 74; 0 proven-with-postulates, 22 tested-only, 2 argued, 8 open. Theory rows: 4 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 2, ungraded 2).
 
 [cols="3,1,2,2,2",options="header"]
 |===
@@ -473,6 +473,42 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |-
 |-
 |Not modelled. RE001 compares the literal side as :warn findings (tested in test/research_extensions_test.exs, "harden-runner's allowed-endpoints and the declaration must agree"): hosts outside GitHub named in steps must be declared, and harden-runner allowed-endpoints must agree with the declared literal endpoints in both directions. Open: endpoints in secrets or variables, hosts reached only at run time, and no proof of exact equality
+
+|Withdrawal-reason join is idempotent and commutative, and an element is below its join with any other (joining never weakens a withdrawal)
+|proven
+|Idris2 0.7.0, idris2 --build src/abi/hypatia-abi.ipkg (--total)
+|`+src/Hypatia/ABI/DecisionEvidenceGraph.idr+`: `+joinIdempotent+`, `+joinCommutative+`, `+joinUpperBound+`
+|transfer/step monotonicity, fixed-point soundness and leastness, and termination by finite height are stated obligations, not proved here; the Elixir mirror property-tests them over the finite lattice; Over the Idris2 types (node ids abstracted to Nat); provenance, timestamps, the live store and claim evaluation over it are runtime-only and not modelled, and the runtime mirror is a separate row
+
+|Joining a second reason strengthens a withdrawal, propagation reaches a sound fixed point, a threshold finding citing the withdrawn row falls and an any-claim finding survives through its other support
+|tested-only
+|Idris2 0.7.0, scripts/check-verdicts.sh
+|`+tests/accept/PropagationJoinsAndThresholdFalls.idr+`: `+joinStrengthens+`, `+thresholdState+`, `+sound+`, `+thresholdFalls+`, `+anySurvives+`
+|One positive example. Bounds: one positive control per CI run
+
+|A joined withdrawal element is refused as below its weaker input (no un-join)
+|tested-only
+|Idris2 0.7.0, scripts/check-verdicts.sh
+|`+tests/reject/WeakeningWithdrawal.idr+`: `+invalid+`
+|One negative example. Bounds: one expected-rejection check per CI run
+
+|A threshold finding citing a withdrawn row is refused as surviving propagation
+|tested-only
+|Idris2 0.7.0, scripts/check-verdicts.sh
+|`+tests/reject/ThresholdSurvivorAfterWithdrawal.idr+`: `+invalid+`
+|One negative example. Bounds: one expected-rejection check per CI run
+
+|Relabelling a node kind preserves every fibre (echo witness set), and the echo over a support names the specific witness resting on it
+|tested-only
+|Idris2 0.7.0, scripts/check-verdicts.sh
+|`+tests/accept/FibrePreservingRelabel.idr+`: `+relabelPreserves+`, `+echoWitness+`
+|One positive example; general fibre-preservation of transfer/propagate/retype is a stated obligation in the ABI module, checked at runtime by Hypatia.TypingCorrection, not proved over all graphs. Bounds: one positive control per CI run
+
+|A correction dropping a support witness is refused as fibre-preserving (unrecorded fibre loss)
+|tested-only
+|Idris2 0.7.0, scripts/check-verdicts.sh
+|`+tests/reject/FibreDroppingCorrection.idr+`: `+invalid+`
+|One negative example. Bounds: one expected-rejection check per CI run
 |===
 // END GENERATED: proof ledger
 

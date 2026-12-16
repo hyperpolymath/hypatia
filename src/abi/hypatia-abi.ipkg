@@ -28,6 +28,7 @@ modules = Hypatia.ABI.Types
         , Hypatia.ABI.SecretAlerts
         , Hypatia.ABI.RsrProfile
         , Hypatia.ABI.Receipt
+        , Hypatia.ABI.DecisionEvidenceGraph
 
 builddir = "../../build/abi"
 

@@ -94,6 +94,56 @@ defmodule Hypatia.CrossRepoLearningTest do
     end
   end
 
+  describe "withdrawn evidence (E0-07)" do
+    setup do
+      data = Application.fetch_env!(:hypatia, :verisimdb_data_path) |> Path.expand()
+      tag = "e0-07-#{System.unique_integer([:positive])}"
+      outcomes_dir = Path.join(data, "outcomes")
+      File.mkdir_p!(outcomes_dir)
+      log = Path.join(outcomes_dir, "#{tag}.jsonl")
+
+      on_exit(fn -> File.rm(log) end)
+
+      %{tag: tag, log: log}
+    end
+
+    test "a withdrawn row is not local or transferable evidence", ctx do
+      recipe = "recipe-#{ctx.tag}"
+      repo = "#{ctx.tag}-repo"
+
+      rows =
+        for n <- 1..3 do
+          %{
+            "event_id" => "#{ctx.tag}-row-#{n}",
+            "recipe_id" => recipe,
+            "repo" => repo,
+            "file" => "a.txt",
+            "outcome" => "success",
+            "verification" => "verified",
+            "timestamp" => "2026-01-01T00:00:00Z",
+            "bot" => "hypatia"
+          }
+        end
+
+      File.write!(ctx.log, Enum.map_join(rows, "\n", &Jason.encode!/1) <> "\n")
+
+      assert CrossRepoLearning.repos_with_fix(recipe) == [{repo, 3, 3}]
+      assert CrossRepoLearning.repo_confidence(recipe, repo).local_outcomes == 3
+
+      assert {:ok, %{status: :withdrawn}} =
+               Hypatia.OutcomeTracker.withdraw_outcome(
+                 "#{ctx.tag}-row-3",
+                 "recorded_in_error",
+                 "Jonathan"
+               )
+
+      # 2 rows remain: below the transfer minimum, and local
+      # confidence is computed from 2 rows, not 3.
+      assert CrossRepoLearning.repos_with_fix(recipe) == []
+      assert CrossRepoLearning.repo_confidence(recipe, repo).local_outcomes == 2
+    end
+  end
+
   describe "detect_ecosystem_anomalies/0" do
     test "returns a list" do
       result = CrossRepoLearning.detect_ecosystem_anomalies()

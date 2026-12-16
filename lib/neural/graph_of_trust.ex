@@ -447,32 +447,9 @@ defmodule Hypatia.Neural.GraphOfTrust do
   end
 
   defp load_all_outcomes(source) do
-    outcomes_dir = Path.join(source, "outcomes")
-
-    case File.ls(outcomes_dir) do
-      {:ok, files} ->
-        # Stream JSONL files line-by-line to avoid loading entire files
-        # into memory. Prevents timeout cascades on large datasets.
-        files
-        |> Enum.filter(&String.ends_with?(&1, ".jsonl"))
-        |> Enum.flat_map(fn f ->
-          path = Path.join(outcomes_dir, f)
-
-          path
-          |> File.stream!()
-          |> Stream.map(fn line ->
-            case Jason.decode(String.trim(line)) do
-              {:ok, record} -> record
-              _ -> nil
-            end
-          end)
-          |> Stream.reject(&is_nil/1)
-          |> Enum.to_list()
-        end)
-
-      _ ->
-        []
-    end
+    # Through the single loader (E0-07): a withdrawn row creates no
+    # node, edge or trust.
+    OutcomeTracker.load_outcome_rows(source)
   end
 
   defp load_all_recipes(source) do
