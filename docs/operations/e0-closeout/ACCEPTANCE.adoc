@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+// Copyright (c) 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
+= E0 acceptance receipt (work order E0-16)
+:date: 2026-12-16
+
+This document states, for each acceptance statement A1 to A7 of
+https://github.com/hyperpolymath/hypatia/issues/984[issue 984], whether it
+is verified at one exact commit, with the tests that show it. It does not
+by itself make E0 done: E0 is done only when the owner accepts this
+receipt (see "Owner acceptance" below, left blank for the owner). This
+pull request adds this one file only, so the tested code is its parent;
+it does not close issue 984 and does not comment on it.
+`ACCEPTANCE-DRAFT.adoc` is superseded by this file; deleting it is left
+to the owner so this pull request keeps the one-file shape the work
+order requires.
+
+== Tested commit and toolchain
+
+* Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716` (`main`, the merge of
+  PR 1302, E0-33), tested 2026-12-16.
+* Local toolchain: Elixir 1.17.3, Erlang/OTP 25, `LANG=C.UTF-8`. No local
+  Idris 2 or Nickel: `scripts/check-verdicts.sh` and the Nickel receipt
+  contract were not run locally and are listed under "Not run" where a
+  statement needs them; their receipt is CI (below).
+* CI of the tested commit: PR 1302 check runs, 108 total = 102 success /
+  6 skipped / 0 failure (ledger read at merge; first page re-read
+  2026-12-16 consistent: completed success/skipped only, `CI/gate`
+  success). Link:
+  https://github.com/hyperpolymath/hypatia/pull/1302 (checks tab);
+  `CI/gate` job:
+  https://github.com/hyperpolymath/hypatia/actions/runs/49791952423/job/153408035057
+* Full local suite at the tested commit:
+  `mix test` -> `3 doctests, 4394 tests, 23 failures, 246 excluded, 4 skipped`
+  (170.9 seconds). The 23 failures are not E0 tests: 21
+  `HttpcRedirectCredentialsTest`/`ReviewerRedirectTest` HTTP-redirect
+  environment failures and 2 code-safety linear-time/scaling timing
+  failures. The same commit's CI `Test` lane is green (above), so the
+  local red is recorded as an environment receipt, not hidden and not
+  treated as an E0 failure. Every E0 test file named below was re-run
+  locally at the tested commit and passed; result lines are copied.
+
+== Work orders E0-01 to E0-17, E0-32 to E0-35
+
+All are merged or closed by supersession; none is listed not done.
+E0-01 to E0-15 and E0-17 merged earlier (title census in the evidence
+ledger, 2026-12-15), except E0-02, closed by supersession: implemented
+in gitbot-fleet PR 683, duplicate admission found by PR 709, owner
+sole-admission direction 2026-11-23 (PR 710; consumer hypatia PR 1247);
+see the 2026-12-16 amendment in
+`work-orders/E0-02-fleet-verdict-pass-through.adoc`. Do not restore
+`--verdict` calls. E0-32 merged as PR 1295, E0-34 as PR 1291 (format
+fixed by PR 1293), E0-07 as PRs 1298/1299, E0-35 as PR 1300, E0-33 as
+PRs 1301/1302, and the E0-02/E0-16-preparation draft as PR 1297.
+
+Honest merge record: PRs 1295, 1297, 1298, 1299, 1300, 1301 and 1302
+were each merged by hyperpolymath with 0 reviews. PR 1301 (tests only)
+merged with checks incomplete; PR 1300 merged with checks still
+running/red (2 lanes inherited red from PR 1301's base); PR 1298 merged
+while checks were queued, with 3 failures fixed afterwards by PR 1299.
+PR 1302 is the green receipt (108 = 102/6/0) but was not genuinely
+reviewed. Merged is therefore not read here as reviewed; the statuses
+below rest on the re-run tests and CI, not on the merges.
+
+== A1: one verified event credits once across poll, restart and replay
+
+Claim: One verified event credits one outcome and one learning update
+across poll, restart and replay.
+Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716`
+Ran: `mix test test/learning_scheduler_test.exs` -> `45 tests, 0 failures`
+Tests read: "poll B completes the record and credits it exactly once",
+"same events replayed after restart are not double-counted",
+"appending a new record after poll only credits the new one",
+"a replay of the same log imports nothing more". These check poll,
+restart and replay crediting, not only a part.
+Not run: nothing this statement needs.
+Status: verified
+
+== A2: distinct identical attempts credit twice; a replay never does
+
+Claim: Two distinct attempts with identical outcomes credit twice if
+both are verified. A replay of one event never credits twice.
+Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716`
+Ran: `mix test test/learning_scheduler_test.exs` -> `45 tests, 0 failures`;
+`mix test test/outcome_tracker_test.exs test/cross_repo_learning_test.exs test/outcome_tracker_runtime_store_test.exs test/learning_runtime_store_test.exs`
+-> `113 tests, 0 failures`
+Tests read: "two separate records with identical payloads are counted
+twice", "two rows with the same content and different event_ids are
+imported twice", "two rows with the same event_id on different lines
+are imported once", "distinct identical fleet attempts retain distinct
+append-only row identities", E0-34 derived row ids (identical legacy
+rows share an id and `find_row` answers ambiguous rather than guessing).
+Not run / gap: production deployment and root pairing of the fleet
+producer (E0-12, gitbot-fleet PRs 709/710, consumer PR 1247) are
+unverified and dispatch remains quarantined (exit 78), so there is no
+production evidence that distinct fleet attempts arrive with distinct
+ids. The in-repository behaviour is shown; the deployed chain is not.
+Status: partly verified
+
+== A3: no positive learning without qualified evidence
+
+Claim: An exit code of zero, an absent verifier, or contradictory
+evidence gives zero positive learning and zero increase in maturity.
+Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716`
+Ran: the 113-test batch above -> `113 tests, 0 failures`;
+`mix test test/neural_training_qualification_test.exs` -> `5 tests, 0 failures`;
+`mix test test/graph_of_trust_qualification_test.exs` -> `10 tests, 0 failures`
+Tests read: "unverified or contradictory successes cannot increase
+recipe confidence", "only postcondition-qualified events may advance
+learning", "legacy veteran maturity is invalidated by lack of qualified
+outcomes", "an absent scanner gives scan_failed and no credit, not a
+crash", "a caller's verification of verified does not survive
+record_outcome/5", "fleet import insists on predicate evidence and
+matching exit-status outcomes". Judged against sole fleet admission
+(E0-02 supersession), not `--verdict` pass-through.
+Not run: nothing this statement needs.
+Status: verified
+
+== A4: a true failure lowers confidence; a failed write does not commit
+
+Claim: A true failed attempt lowers confidence. A failed write does not
+commit or acknowledge an event.
+Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716`
+Ran: `mix test test/learning_scheduler_test.exs` -> `45 tests, 0 failures`;
+the 113-test batch above -> `113 tests, 0 failures`
+Tests read: "a failed write leaves the fleet row unacknowledged and the
+next poll imports it once", "locally observed failed fixer is qualified
+negative evidence", "a withdrawn failure row raises confidence; stage
+and tier follow the counts" (the converse direction, E0-07).
+Not run: nothing this statement needs.
+Status: verified
+
+== A5: missing or corrupt evidence never silently succeeds
+
+Claim: Missing, unreadable or corrupt evidence causes a visible failure
+or unknown, never a silent success.
+Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716`
+Ran: `mix test test/learning_scheduler_test.exs` -> `45 tests, 0 failures`;
+the 113-test batch above -> `113 tests, 0 failures`
+Tests read: "a read error preserves the position and is reported",
+"malformed complete rows are skipped but do not block valid rows",
+"non-map JSON (array) is quarantined", "a malformed event_id is not
+imported and is reported with its line", "a row whose verdict and
+outcome disagree is audit evidence and is named in a warning".
+Gap: a missing outcomes directory returns zero ("missing outcomes
+directory returns zero") with no visible failure, so one missing-evidence
+case is indistinguishable from "no evidence yet". That part of the
+statement is not shown.
+Status: partly verified
+
+== A6: cross-repo consumers cannot bring back unqualified confidence
+
+Claim: Cross-repo consumers cannot bring back unqualified confidence.
+Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716`
+Ran: `mix test test/cross_repo_learning_test.exs` -> `25 tests, 0 failures`
+Tests read: "unverified successes cannot become local or transferable
+confidence", "three legacy successes do not satisfy the transfer
+evidence minimum", "a withdrawn row is not local or transferable
+evidence", "case 3: unqualified rows change no confidence/anomaly".
+E0-14 policy gaps, as they stand at this commit: case 1 changed under
+E0-28 (owner ruling 9A) — 3 verified successes and 0 failures now
+transfer the smoothed rate `bayesian_update(0.5, 3, 0)`, strictly below
+1.0, and 10 clean rows still stay below 1.0. Case 2 stands in part: a
+qualified `false_positive` still counts as a failure in the anomaly
+rate (`failure_rate == 0.4` in the test), now also reported separately
+as `false_positive_share`. Whether that remaining behaviour is the
+owner's intended policy is for the owner to rule; until then this
+statement is capped.
+Status: partly verified
+
+== A7: a receipt names its evidence and supports retraction with audit
+
+Claim: A receipt names its exact evidence and supports retraction
+without loss of audit history.
+Head: `0a7f3923a814db91da1c5292156fcbd07f8a9716`
+Ran: `mix test test/receipt_test.exs` -> `34 tests, 0 failures, 3 skipped`;
+`mix test test/withdrawal_receipt_test.exs` -> `8 tests, 0 failures, 1 skipped`;
+`mix test test/retraction_test.exs` -> `17 tests, 0 failures`;
+`mix test test/dispatch_manifest_test.exs` -> `16 tests, 0 failures`;
+`mix test test/decision_evidence_graph_test.exs` -> `11 tests, 0 failures`;
+`mix test test/withdrawal_reason_test.exs` -> `12 tests, 0 failures`;
+`mix test test/receipt_model_mirror_test.exs` -> `13 tests, 0 failures`
+What now exists: E0-07 withdrawal through a single loader with a
+hash-chained audit log (every valid attempt logged, double withdrawal a
+logged no-op that does not re-trigger recompute), E0-35 withdrawal
+revision receipts (element before/after, audit hash chain, fibre
+before/after), E0-32 outcome assumption with `:claim`, and E0-33
+recipe-tier `:threshold` fact by outcome-set digest, retracted by the
+real `Retraction.retract/3` digest check.
+Not run / gaps: the 3 skipped receipt tests and 1 skipped
+withdrawal-receipt test are the Nickel contract (`nickel is not
+installed: the contract was NOT checked` locally; CI is that receipt).
+`bash scripts/check-verdicts.sh` was not run locally (no Idris 2); the
+CI `idris2 --check` lane on the tested commit is the receipt. A legacy
+row with no parent receipt gets no revision receipt
+(`{:skipped, :no_parent_receipt}`, logged) while the withdrawal
+succeeds. No fleet/external module reads the E0-33 `recipe_tier` fact
+yet. General monotonicity/soundness/termination/fibre-preservation in
+the Idris ABI remain stated obligations, not proved (proof ledger: 42
+proven, 22 tested-only, 2 argued, 8 open at E0-07).
+Status: partly verified
+
+== What E0 does not cover
+
+From the README, "Not in this folder":
+
+* Marking the historical outcome log `unverified` (the log is in the
+  `verisim-data` repository).
+* The safety modules (`RateLimiter`, `Safety.Quarantine`,
+  `BatchRollback`) on the dispatch path (Waves 2 and 3).
+* VeriSimDB deployment, the `(ladder)` deed clause, and experiment E1b
+  (these need the owner).
+
+Also not covered by this receipt: production fleet deployment/root
+pairing and the quarantined dispatch path (A2), the missing-directory
+case (A5), the remaining E0-14 anomaly policy (A6), a fleet reader for
+the recipe-tier fact and the unproved Idris obligations (A7), and any
+neural utilisation claim — E0-23/E0-24 are fail-closed guards, not
+utilisation evidence.
+
+== Summary
+
+[cols="1,2",options="header"]
+|===
+|Statement |Status at `0a7f392`
+
+|A1 |verified
+|A2 |partly verified
+|A3 |verified
+|A4 |verified
+|A5 |partly verified
+|A6 |partly verified
+|A7 |partly verified
+|===
+
+== Owner acceptance
+
+Owner: ______________________  Date: ____________
+
+Decision: [ ] accept E0  [ ] accept with listed exceptions  [ ] reject
+
+Exceptions / notes: ______________________________________________
