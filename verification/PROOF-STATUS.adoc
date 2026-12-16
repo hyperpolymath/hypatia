@@ -208,7 +208,7 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |proven
 |Idris2 0.7.0, idris2 --build src/abi/hypatia-abi.ipkg (--total)
 |`+src/Hypatia/ABI/Retraction.idr+`: `+retractThin+`, `+survivesDependent+`, `+thinElem+`, `+retractedSupportDies+`, `+survivor+`, `+noTokensNoSurvival+`
-|Over the Idris2 types; the runtime mirror is a separate row
+|Over the Idris2 types, including outcome rows named as support (OutcomeA, E0-32); the any/threshold claim field is runtime-only and not modelled here, and the runtime mirror is a separate row
 
 |A token resting on the retracted rule is refused as surviving
 |tested-only
