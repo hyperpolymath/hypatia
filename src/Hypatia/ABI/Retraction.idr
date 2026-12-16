@@ -6,7 +6,8 @@
 -- Quarantining a bot or a rule retracts an assumption.  Each evidence token
 -- a finding was issued on rests on assumptions: the rule that fired and,
 -- for a fleet finding, the bot that reported it; a confirming prover
--- re-check rests on the prover.  A token survives a retraction exactly when
+-- re-check rests on the prover; a token citing an outcome row rests on
+-- that row (E0-32).  A token survives a retraction exactly when
 -- its support thins into what remains, and a finding survives while one of
 -- its tokens does.  lib/hypatia/verdict/retraction.ex is the runtime mirror.
 --
@@ -46,7 +47,7 @@ import Data.List.Elem
 
 ||| What an evidence token can rest on.
 public export
-data Assumption = RuleA String | BotA String | ProverA String
+data Assumption = RuleA String | BotA String | ProverA String | OutcomeA String
 
 ||| Order-preserving embedding: `Thin s g` says `g` assumes everything `s`
 ||| does, in order, and possibly more (Context.agda `_⊆_`).
