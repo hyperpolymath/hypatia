@@ -192,4 +192,77 @@ defmodule Hypatia.RetractionTest do
       assert {[], [_]} = Quarantine.retract_dependents([finding([rule])])
     end
   end
+
+  describe "E0-32: outcome rows as support" do
+    defp outcome_finding(claim, rows) do
+      base = finding(List.duplicate("code_safety/rule_a", length(rows)))
+
+      evidence =
+        Enum.zip_with(base.evidence, rows, fn token, row ->
+          Map.put(token, :outcomes, [row])
+        end)
+
+      base
+      |> Map.put(:evidence, evidence)
+      |> Map.put(:claim, claim)
+    end
+
+    test "(a) outcome keys parse and name back; a bare name is still a bot" do
+      assert Retraction.parse("outcome:row-1") == {:outcome, "row-1"}
+      assert Retraction.name({:outcome, "row-1"}) == "outcome:row-1"
+      assert Retraction.parse("rhodibot") == {:bot, "rhodibot"}
+      assert Retraction.parse("bot:rhodibot") == {:bot, "rhodibot"}
+    end
+
+    test "(b) an :any finding keeps its surviving row tokens, level re-derived" do
+      f = outcome_finding(:any, ["row-1", "row-2", "row-3"])
+
+      assert {[kept], []} = Retraction.retract([f], [{:outcome, "row-2"}])
+      assert length(kept.evidence) == 2
+      assert kept.level == Verdict.level(kept.support, kept.evidence)
+      assert [%{outcomes: ["row-2"]}] = kept.retracted_evidence
+    end
+
+    test "(c) a :threshold finding is retracted whole when any cited row goes" do
+      f = outcome_finding(:threshold, ["row-1", "row-2", "row-3"])
+
+      assert {[], [gone]} = Retraction.retract([f], [{:outcome, "row-2"}])
+      assert gone.retracted_by == ["outcome:row-2"]
+      # Not kept with fewer tokens; original evidence kept for audit.
+      assert gone.evidence == f.evidence
+    end
+
+    test "(d) a :threshold outcome_set survives only while its digest is current" do
+      token = %{
+        rule: "code_safety/rule_a",
+        outcome_set: %{recipe_id: "recipe-x", digest: "digest-1"}
+      }
+
+      f =
+        finding(["code_safety/rule_a"])
+        |> Map.put(:evidence, [token])
+        |> Map.put(:claim, :threshold)
+
+      current = %{digest_of: fn "recipe-x" -> "digest-1" end}
+      assert {[^f], []} = Retraction.retract([f], [], current)
+
+      stale = %{digest_of: fn "recipe-x" -> "digest-2" end}
+      assert {[], [gone]} = Retraction.retract([f], [], stale)
+      assert gone.retracted_by == ["outcome_set:recipe-x"]
+
+      # No predicate: the set cannot be verified, so it is not kept on trust.
+      assert {[], [_gone]} = Retraction.retract([f], [])
+    end
+
+    test "(e) no :claim and no :outcomes behaves as before" do
+      f = finding(["code_safety/rule_a", "code_safety/rule_b"])
+      refute Map.has_key?(f, :claim)
+
+      assert {[^f], []} = Retraction.retract([f], [{:outcome, "row-1"}])
+
+      assert {[kept], []} = Retraction.retract([f], [{:rule, "code_safety/rule_a"}])
+      assert [%{rule: "code_safety/rule_b"}] = kept.evidence
+      assert kept.level == "epi"
+    end
+  end
 end
