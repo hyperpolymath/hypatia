@@ -100,7 +100,7 @@ workflows:
         - 'docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069'
         - 'docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1'
         - 'dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31'
-        - 'softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60'
+        - 'softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5'
     '.github/workflows/roadmap-sync.yml':
         - 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
         - 'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab'
@@ -367,9 +367,9 @@ dependencies:
         commit: 'sha1-d04e0ade5751d863a3a446549819cebffb0a6973'
         owner_id: 210414
         repo_id: 231208785
-    'softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60':
-        ref: 'v3.0.5'
-        commit: 'sha1-88b783939ccdbabad21b9a37510aed7fad5f2e60'
+    'softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5':
+        ref: 'v3.0.6'
+        commit: 'sha1-76df9a0d4636bcedaa4271df5a97749b18adabf5'
         owner_id: 2242
         repo_id: 204253808
     'step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab':
