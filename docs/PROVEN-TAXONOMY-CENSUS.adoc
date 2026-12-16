@@ -39,3 +39,39 @@ The Rust ClusterFuzzLite workflow is dormant (no `fuzz/Cargo.toml` or
 `.clusterfuzzlite/build.sh` harness, so its jobs skip) and is explicitly
 *not* claimed as fuzz evidence; language-native Elixir fuzzing is the right
 stack for Hypatia's main parser surface, with no duplicate fuzz stack.
+
+== Audit 2026-12-16 (tests, benches, panic-attack, Pons Asinorum)
+
+Not all tests are proven yet, and benches are not in an exceptional range:
+
+* Tests passing (receipt): PR #1295 head checks 117 = 109 success,
+  8 skipped, 0 failure. Skipped includes bridge-gate and ClusterFuzzLite
+  batch/pr fuzzing; skipped is not evidence. 215 Elixir test files /
+  ~4,526 test/property/describe declarations by text census.
+* Proven compliance: `.proven.toml` declares unit/build/fuzz/property/
+  regression/proof-regression enforced; e2e, reflexive, drift, contract,
+  lifecycle, mutation, compatibility, type-safe and chaos are planned
+  (2027-01-31 to 2027-03-31), not enforced. No proven umbrella caller
+  workflow and no proven-coverage-collect yet (maintainer workflow step).
+  Rust/Zig/Idris2 are umbrella-ignored with reasons, gated by their own
+  workflows instead.
+* Benches: 8 criterion functions in `fixer/benches/hypatia_bench.rs`;
+  `tests.yml` bench job runs quick mode (warm-up 1s, measurement 2s,
+  sample 10). `.machine_readable/benchmarks/baselines.json` is EMPTY, so
+  the baseline gate is advisory only and cannot fail on regression;
+  threshold is 50% once seeded. No bench range can be claimed acceptable
+  or exceptional until baselines are seeded from a main-branch run
+  (manual `regenerate-baseline` dispatch, review artefact, commit) and
+  the threshold tightened deliberately. This change makes no-evidence
+  bench runs (no parsed lines, missing/invalid baselines file) fail
+  closed instead of passing.
+* panic-attack: present and pinned in `bridge-gate.yml` (Patch-Bridge
+  triage) and `estate-rescan.yml` (estate scan), plus Justfile
+  `panic-scan`/`assail` local routes. It was skipped on PR #1295, so that
+  PR carries no panic-attack receipt. No panic-attack aggregate of
+  proven-tests reports is wired here.
+* Pons Asinorum (`pons`): absent. No pons/ponsbot workflow, no
+  `.gitbot-fleet/enrolment.json`, and no `custom-tools-check` gate in
+  this repo; the only mention is a draft design doc. Enrolling ponsbot
+  (gating) via gitbot-fleet, with pons installed by the reusable
+  workflow, is the route; until then pons evidence is not claimed.
