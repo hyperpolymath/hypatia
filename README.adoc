@@ -434,6 +434,17 @@ built but not yet invoked by any dispatch path.
 
 == Related projects
 
+* link:https://github.com/hyperpolymath/synesius[synesius] — *her student.*
+  Synesius of Cyrene was Hypatia's pupil; the repository named for him is
+  her pupil in architecture too. Hypatia is Kautz *type 2*
+  (`Symbolic[Neuro]`): the symbolic system leads and calls neural
+  subroutines. Synesius is the greenfield *type 6* (`Neuro[Symbolic]`)
+  companion: the neural system leads and calls Hypatia, the symbolic
+  reasoner, as a subroutine — the pupil writing to his teacher for advice.
+  Types, not levels: opposite architectures, not successive rungs.
+  Private and greenfield at first; no capability is claimed for it, and it
+  builds on Hypatia only once the E0 true-outcome chain is owner-accepted.
+
 * link:https://github.com/hyperpolymath/robot-repo-automaton[robot-repo-automaton] — automated repository management
 * link:https://github.com/hyperpolymath/git-hud[git-hud] — CI/CD intelligence system
 * link:https://github.com/hyperpolymath/rhodium-standard-repositories[rhodium-standard-repositories] — repository standards
