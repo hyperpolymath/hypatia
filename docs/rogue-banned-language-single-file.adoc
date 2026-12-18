@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Rogue banned-language single-file rule
+
+18/12/2026. One rogue banned-language file can redden multiple
+governance checks (Hypatia: one Python checker, two reds, fixed by
+porting it in PR #1313). Rule: exactly one banned file and not
+host-required => port/delete that file, never baseline/ignore it.
+Exactly one and host-required (Sublime, Nautilus, Ansible plugins)
+=> do not delete; a named exemption is Jonathan's decision only,
+red stands until then. More than one => population (bindings,
+fixtures, migration), not rogue. No weakening of any ban.
