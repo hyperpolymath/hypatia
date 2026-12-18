@@ -6,6 +6,13 @@ governance checks (Hypatia: one Python checker, two reds, fixed by
 porting it in PR #1313). Rule: exactly one banned file and not
 host-required => port/delete that file, never baseline/ignore it.
 Exactly one and host-required (Sublime, Nautilus, Ansible plugins)
-=> do not delete; a named exemption is Jonathan's decision only,
-red stands until then. More than one => population (bindings,
+=> do not delete; named exemption is Jonathan's decision only.
+Jonathan 18/12/2026: Ansible named exception for the moment, watch
+so Ansible eventually goes; Ansible removed in almost all cases in
+favour of Nix/Guix. More than one => population (bindings,
 fixtures, migration), not rogue. No weakening of any ban.
+
+== Nix ruling (Jonathan, 18/12/2026)
+Nix is not proprietary; relax any Nix ban. Guix first, Nix second.
+This records the ruling; removing a Nix gate still needs the usual
+approval and is not done by this rule alone.
