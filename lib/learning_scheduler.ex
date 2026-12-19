@@ -603,7 +603,15 @@ defmodule Hypatia.LearningScheduler do
         end)
 
       {:error, :enoent} ->
-        # Outcomes directory does not exist yet — nothing to ingest.
+        # A5: missing evidence must never silently succeed. A missing
+        # outcomes directory is not the same fact as an empty one
+        # ("no evidence yet"), so say so visibly while ingesting
+        # nothing and preserving every cursor for when it reappears.
+        Logger.warning(
+          "LearningScheduler: outcomes directory #{outcomes_dir} does not exist; " <>
+            "ingesting nothing — missing evidence is not zero evidence"
+        )
+
         {last_positions, 0, MapSet.new()}
 
       {:error, reason} ->
