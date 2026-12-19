@@ -48,6 +48,7 @@ if [ -n "$scan" ]; then
     (cd "$scan" && grep -rilE --include='*.ex' --include='*.exs' \
       --include='*.rs' --include='*.adoc' --include='*.md' \
       --include='*.json' --include='*.idr' --include='*.agda' \
+      --include='*.py' \
       -e "$pat" . 2>/dev/null | sed 's|^\./||' | sort | jq -R . | jq -s .)
   }
   hits=$(jq -n \
@@ -68,7 +69,7 @@ if [ -n "$scan" ]; then
 fi
 
 result=$(printf '%s' "$ev" | jq '
-  def truthy(k): .[k] != null and .[k] != false;
+  def truthy(k): .[k] as $v | $v != null and $v != false and $v != 0 and $v != "" and $v != [] and $v != {};
   . as $ev
   | (if ($ev | truthy("neural_present")) and ($ev | truthy("neural_all_processing"))
         and ($ev | truthy("symbols_in_out")) and (($ev | truthy("symbolic_enforced")) | not)
