@@ -3,7 +3,7 @@
 :toc:
 
 The front-page badge is *generated*, not hand-asserted:
-`kautz_level_check.py --evidence hypatia-evidence.json --badge badge.svg`
+`kautz_level_check.sh --evidence hypatia-evidence.json --badge badge.svg`
 The checker is fail-closed: a level is awarded only when every discriminant
 below plus its measured receipt is present. Architecture alone earns nothing.
 It can run against any repository (evidence JSON + optional `--scan <path>`
