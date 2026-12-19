@@ -431,21 +431,35 @@ defmodule Hypatia.LearningSchedulerTest do
 
   describe "missing and unreadable files" do
     test "empty outcomes directory returns zero" do
-      # No JSONL files exist.
-      {positions, count, recipes} = LearningScheduler.ingest_new_outcomes(%{})
-      assert count == 0
-      assert MapSet.size(recipes) == 0
-      assert positions == %{}
+      # No JSONL files exist. Empty is a true zero: no missing-evidence
+      # warning, unlike the missing-directory case below (A5).
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          {positions, count, recipes} = LearningScheduler.ingest_new_outcomes(%{})
+          assert count == 0
+          assert MapSet.size(recipes) == 0
+          assert positions == %{}
+        end)
+
+      refute log =~ "missing evidence is not zero evidence"
     end
 
-    test "missing outcomes directory returns zero", %{tmp: tmp} do
-      # Remove the outcomes directory.
+    test "missing outcomes directory returns zero but is reported, not silent", %{tmp: tmp} do
+      # Remove the outcomes directory. A5: missing evidence must never
+      # silently succeed — zero ingested, cursors preserved, and a
+      # visible warning naming the missing directory.
       File.rm_rf!(outcomes_dir(tmp))
+      kept = %{"keep.jsonl" => %{offset: 7, incomplete_tail: "", source_path: "keep"}}
 
-      {positions, count, recipes} = LearningScheduler.ingest_new_outcomes(%{})
-      assert count == 0
-      assert MapSet.size(recipes) == 0
-      assert positions == %{}
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {^kept, 0, recipes} = LearningScheduler.ingest_new_outcomes(kept)
+          assert MapSet.size(recipes) == 0
+        end)
+
+      assert log =~ "outcomes directory"
+      assert log =~ "does not exist"
+      assert log =~ "missing evidence is not zero evidence"
     end
 
     test "a read error preserves the position and is reported", %{tmp: tmp} do
