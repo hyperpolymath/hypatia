@@ -1680,7 +1680,7 @@ defmodule Hypatia.Rules.CicdRules do
   #
   # POLICY — Manual Only (owner directive 2026-06-02; triggered by neurophone#99)
   # ----------------------------------------------------------------------------
-  # Findings emitted by this section are **report-only / review-strategy**.
+  # Findings emitted by this section are **report-only** (flag for a person).
   # They MUST NEVER reach `:auto_execute` confidence, regardless of how
   # cleanly the SPDX validator fires. Licence / SPDX remediation is
   # manual, per-file, owner-only. Every prior LLM-driven sweep has
@@ -1708,8 +1708,13 @@ defmodule Hypatia.Rules.CicdRules do
   #
   # Downstream consumers (recipe-generator, dispatch-runner) MUST treat
   # any licence-category finding as `auto_fixable: false` / strategy
-  # `:review`. The `license_finding_severity_cap/1` and
+  # `:report_only`. The `license_finding_severity_cap/1` and
   # `license_finding_strategy/0` functions below encode that cap.
+  # `license_related_finding?/1` and `license_finding_strategy/0` are
+  # called by `Hypatia.TriangleRouter` (the routing choke point) and
+  # `license_related_finding?/1` by `Hypatia.RecipeGenerator.generate_recipe/2`.
+  # `license_finding_severity_cap/1` has no caller yet: no severity is
+  # capped by it.
   # ----------------------------------------------------------------------------
 
   @required_spdx "MPL-2.0"
@@ -1777,14 +1782,22 @@ defmodule Hypatia.Rules.CicdRules do
   # ---------------------------------------------------------------------------
   #
   # License/SPDX findings MUST NEVER drive auto-execute fixes. These helpers
-  # are the canonical cap consulted by downstream pipelines (recipe-generator,
-  # dispatch-runner). Do not bypass.
+  # are the canonical cap. Hypatia.TriangleRouter applies the strategy cap at
+  # the routing choke point (ownership_cap/1,2, so recipe_strategy/2,
+  # action_strategy/2, the dispatch manifest and FleetDispatcher all see it),
+  # and Hypatia.RecipeGenerator never marks a licence category auto_fixable.
+  # Do not bypass.
 
   @doc """
-  Strategy for any licence-related finding. Always `:review` (never
-  `:auto_execute`). Owner must approve and apply licence edits manually.
+  Strategy for any licence-related finding. Always `:report_only`: flagged
+  for a person, never `:auto_execute` and never `:review` (the review tier
+  lets rhodibot open a PR, and a bot-opened licence PR is what neurophone#99
+  was). Owner must approve and apply licence edits manually.
+
+  This matches `.machine_readable/fix-ownership-policy.json`, whose
+  `flag_only` group routes every shipped licence recipe to `:report_only`.
   """
-  def license_finding_strategy, do: :review
+  def license_finding_strategy, do: :report_only
 
   @doc """
   Maximum severity any licence-related finding may carry. Capped at `:warn`
@@ -1794,13 +1807,17 @@ defmodule Hypatia.Rules.CicdRules do
 
   @doc """
   Returns true if a finding category / recipe / pattern id is licence-related
-  and therefore subject to the auto-fix refusal gate. Mirrors the regex used
-  in `gitbot-fleet/scripts/dispatch-runner.sh`.
+  and therefore subject to the auto-fix refusal gate. Both spellings count:
+  "license" and the British "licence" (the estate writes "licence"), as do
+  SPDX, PMPL, MPL-2, AGPL and Palimpsest, in any case. Its counterpart is the
+  refusal gate in `gitbot-fleet/scripts/dispatch-runner.sh`; nothing in this
+  repository checks that the two match the same words.
   """
   def license_related_finding?(category_or_recipe) when is_binary(category_or_recipe) do
     lower = String.downcase(category_or_recipe)
 
     String.contains?(lower, "license") or
+      String.contains?(lower, "licence") or
       String.contains?(lower, "spdx") or
       String.contains?(lower, "pmpl") or
       String.contains?(lower, "mpl-2") or

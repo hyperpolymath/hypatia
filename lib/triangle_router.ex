@@ -18,6 +18,7 @@ defmodule Hypatia.TriangleRouter do
   """
 
   alias Hypatia.RecipeMatcher
+  alias Hypatia.Rules.CicdRules
 
   require Logger
 
@@ -105,6 +106,10 @@ defmodule Hypatia.TriangleRouter do
   # the licence cap makes flag-only, or that only the owner can act on
   # (repository settings) never auto-execute. Read at compile
   # time, so a missing or malformed policy stops the build (fail closed).
+  # The policy's "$comment" says unlisted recipes keep their confidence tier;
+  # that is no longer quite true: ownership_cap/1,2 also caps any unlisted
+  # licence-related recipe or finding as :flag_only (the licence cap by content).
+  # The comment shares a line with the file's SPDX identifier, so it is left as is.
   @ownership_policy_path Path.expand("../.machine_readable/fix-ownership-policy.json", __DIR__)
   @external_resource @ownership_policy_path
   @ownership_policy @ownership_policy_path |> File.read!() |> Jason.decode!()
@@ -118,16 +123,85 @@ defmodule Hypatia.TriangleRouter do
                       into: %{},
                       do: {id, cap}
 
+  # The fields that say what a recipe or a finding is about, as opposed to free
+  # text (a description) that may mention a licence in passing. The licence cap
+  # reads these, whatever the confidence or the kind of match. Each is read
+  # under its string key and its atom key.
+  @licence_subject_fields [
+    {"id", :id},
+    {"category", :category},
+    {"target_categories", :target_categories},
+    {"fix_script", :fix_script},
+    {"recipe_id", :recipe_id},
+    {"rule_id", :rule_id}
+  ]
+
   @doc """
-  The ownership cap for a recipe, from `.machine_readable/fix-ownership-policy.json`:
+  The ownership cap for a recipe:
 
   - `:squabbler_owned` -- cicd-squabbler fixes it first; Hypatia reports and refers
   - `:report_to_owner` -- repository settings: no commit can fix it; report to the owner
   - `:flag_only` -- licence/SPDX: flag for a person, never auto-fix
   - `nil` -- no cap; the confidence tier applies
+
+  A recipe listed in `.machine_readable/fix-ownership-policy.json` takes the cap
+  of its group. A recipe not listed there is still `:flag_only` when it is
+  licence-related (`licence_related?/1`): the estate's licence cap
+  (`Hypatia.Rules.CicdRules.license_finding_strategy/0`) is by content, not only
+  by id, so a generated recipe such as `recipe-missinglicense` is capped too.
   """
-  def ownership_cap(%{"id" => id}), do: Map.get(@ownership_caps, id)
-  def ownership_cap(_), do: nil
+  def ownership_cap(%{"id" => id} = recipe) do
+    case Map.get(@ownership_caps, id) do
+      nil -> licence_cap(recipe)
+      cap -> cap
+    end
+  end
+
+  def ownership_cap(recipe), do: licence_cap(recipe)
+
+  @doc """
+  The ownership cap for a routed action: the cap of its recipe
+  (`ownership_cap/1`), or `:flag_only` when the finding the recipe was chosen
+  for is licence-related, whatever recipe a match chose for it.
+  """
+  def ownership_cap(recipe, pattern) do
+    case ownership_cap(recipe) do
+      nil -> licence_cap(pattern)
+      cap -> cap
+    end
+  end
+
+  @doc """
+  True when a recipe or a finding is licence-related: one of its subject fields
+  (`id`, `category`, `target_categories`, `fix_script`, `recipe_id`, `rule_id`,
+  under a string or an atom key) is a licence term by
+  `Hypatia.Rules.CicdRules.license_related_finding?/1`. A description is not
+  read. A registry pattern id can carry a slug of its description
+  (`PA-<category>-<slug>`), so a pattern whose description names a licence is
+  capped too: a wrong cap only sends a finding to a person, the safe direction.
+  """
+  def licence_related?(subject) when is_map(subject) do
+    Enum.any?(@licence_subject_fields, fn {string_key, atom_key} ->
+      subject
+      |> Map.get(string_key, Map.get(subject, atom_key))
+      |> List.wrap()
+      |> Enum.any?(&CicdRules.license_related_finding?/1)
+    end)
+  end
+
+  def licence_related?(_), do: false
+
+  @doc """
+  A strategy through the licence cap: the lower of `strategy` and
+  `Hypatia.Rules.CicdRules.license_finding_strategy/0` when `subject` is
+  licence-related (`licence_related?/1`), otherwise `strategy` unchanged. Like
+  `cap_strategy/2`, it can only lower a tier.
+  """
+  def licence_capped(strategy, subject) do
+    if licence_related?(subject),
+      do: lower_tier(strategy, CicdRules.license_finding_strategy()),
+      else: strategy
+  end
 
   @doc """
   The dispatch strategy for a recipe: `:report_only` when the recipe has an
@@ -141,7 +215,26 @@ defmodule Hypatia.TriangleRouter do
     end
   end
 
+  @doc """
+  The dispatch strategy for a routed `{tier, recipe, pattern}` action: `:report_only`
+  when the action has an ownership cap (`ownership_cap/2`, which reads the finding
+  as well as the recipe), otherwise the recipe's confidence tier capped by the kind
+  of match recorded on the pattern (`"match_kind"`).
+  """
+  def action_strategy(recipe, pattern) do
+    case ownership_cap(recipe, pattern) do
+      nil -> strategy_for(Map.get(recipe, "confidence", 0.0), Map.get(pattern, "match_kind"))
+      _cap -> :report_only
+    end
+  end
+
   # --- Private ---
+
+  defp licence_cap(subject), do: if(licence_related?(subject), do: :flag_only)
+
+  @tier_rank %{report_only: 0, review: 1, auto_execute: 2}
+
+  defp lower_tier(a, b), do: Enum.min_by([a, b], &Map.get(@tier_rank, &1, 0))
 
   # The routed pattern names the kind of match that chose its recipe (E0-18), the
   # way it already names `routed_repo`. The tuple keeps its shape.

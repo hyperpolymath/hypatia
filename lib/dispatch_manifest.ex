@@ -346,9 +346,10 @@ defmodule Hypatia.DispatchManifest do
 
   defp action_to_manifest_entry({:eliminate, recipe, pattern}, context) do
     confidence = Map.get(recipe, "confidence", 0.0)
-    # Capped recipes (owner ruling R1) are report_only whatever their confidence.
-    strategy = TriangleRouter.recipe_strategy(recipe, Map.get(pattern, "match_kind"))
-    cap = TriangleRouter.ownership_cap(recipe)
+    # Capped actions (owner ruling R1, and the licence cap on the recipe or the
+    # finding) are report_only whatever their confidence.
+    strategy = TriangleRouter.action_strategy(recipe, pattern)
+    cap = TriangleRouter.ownership_cap(recipe, pattern)
     repo = get_repo(pattern)
 
     %{
@@ -381,8 +382,9 @@ defmodule Hypatia.DispatchManifest do
 
     %{
       "tier" => "substitute",
-      "strategy" => if(TriangleRouter.ownership_cap(recipe), do: "report_only", else: "review"),
-      "ownership_cap" => cap_name(recipe),
+      "strategy" =>
+        if(TriangleRouter.ownership_cap(recipe, pattern), do: "report_only", else: "review"),
+      "ownership_cap" => cap_name(recipe, pattern),
       "pattern_id" => Map.get(pattern, "id", "unknown"),
       "match_kind" => Map.get(pattern, "match_kind"),
       "category" => Map.get(pattern, "category", "unknown"),
@@ -427,8 +429,8 @@ defmodule Hypatia.DispatchManifest do
   # pattern matched, `occurrences` times across the fleet: `observed` support
   # at level epi. Without a pattern id there is nothing to name, and the step
   # is factless (compile/1 refuses the manifest).
-  defp cap_name(recipe) do
-    case TriangleRouter.ownership_cap(recipe) do
+  defp cap_name(recipe, pattern) do
+    case TriangleRouter.ownership_cap(recipe, pattern) do
       nil -> nil
       cap -> Atom.to_string(cap)
     end
