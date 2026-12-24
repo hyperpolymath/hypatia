@@ -343,7 +343,8 @@ jobs:
         run: |
           set -euo pipefail
           agda --version
-          agda --version | head -1 | grep -qxF "Agda version ${AGDA_VERSION}"
+          version="$(agda --version)"
+          grep -qxF "Agda version ${AGDA_VERSION}" <<<"$version"
 
       - name: Check AlertTableCorrespondence.agda (strict profile)
         working-directory: verification/proofs/agda
@@ -431,7 +432,8 @@ jobs:
         run: |
           set -euo pipefail
           agda --version
-          agda --version | head -1 | grep -qxF "Agda version ${AGDA_VERSION}"
+          version="$(agda --version)"
+          grep -qxF "Agda version ${AGDA_VERSION}" <<<"$version"
 
       # The image build checked the tag and commit (its .git is not kept);
       # the source manifest is re-checked here, so a receipt binds to the
