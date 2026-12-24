@@ -134,6 +134,9 @@ CMD ["/bin/bash"]
 FROM proofs AS smoke
 
 COPY --chown=rocq:rocq deploy/proofs/smoke/ /home/rocq/smoke/
+# The negative controls are deliberate known-bad samples, so they live with
+# the others under test/soundness/fixtures/ (scripts/check-trusted-base.sh).
+COPY --chown=rocq:rocq test/soundness/fixtures/proof-image/ /home/rocq/smoke/
 WORKDIR /home/rocq/smoke
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN agda --version \

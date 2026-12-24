@@ -37,11 +37,13 @@ another base takes most of an hour per build.
 
 * `Containerfile` has three stages: `fetch` downloads and verifies, `proofs`
   is the image, and `smoke` checks the image.
-* `smoke/` holds the files the smoke stage checks. They include three
-  negative controls, each of which must be caught: a `postulate` that
-  `--safe` must reject, a Rocq `Axiom` that `rocqchk` must list, and a Lean
-  `sorry` that `#print axioms` must report. The Rocq files sit in
-  `smoke/theories/`, Rocq's usual source directory.
+* `smoke/` holds the files the smoke stage checks with each checker. The
+  Rocq file sits in `smoke/theories/`, Rocq's usual source directory.
+* The smoke stage also runs three negative controls, each of which must be
+  caught: a `postulate` that `--safe` must reject, a Rocq `Axiom` that
+  `rocqchk` must list, and a Lean `sorry` that `#print axioms` must report.
+  They are deliberate known-bad samples, so they live with the others in
+  `test/soundness/fixtures/proof-image/`.
 
 == Build
 
