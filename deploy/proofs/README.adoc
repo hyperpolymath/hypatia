@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= deploy/proofs/ — proof toolchain image
+
+One image holds the checkers that Hypatia's theory proofs are checked and
+rechecked with (PROOF-POLICY §2 and §6):
+
+[cols="1,2,3"]
+|===
+| Checker | Version | Pinned by
+
+| Agda
+| 2.8.0.2
+| SHA-256 of the official Linux release archive
+
+| agda-stdlib
+| v2.3
+| tag, commit `8326c74…` and a SHA-256 manifest of its sources (the same pins `verify-proofs.yml` enforces)
+
+| Rocq, with Rocq Stdlib
+| 9.3.1, Stdlib 9.2.0
+| digest of the `docker.io/rocq/rocq-prover:9.3.1` base image
+
+| Lean 4 (core only, no Mathlib)
+| 4.36.0
+| SHA-256 of the official Linux release archive
+|===
+
+The release archives' digests were recorded on first download
+(2026-12-24), because neither project publishes a checksum file. A changed
+input fails the build; nothing falls back to an unpinned download.
+
+The base is the Rocq project's own image (Debian), not Chainguard: Rocq and
+its Stdlib come built for that image, and rebuilding them from opam on
+another base takes most of an hour per build.
+
+== Files
+
+* `Containerfile` has three stages: `fetch` downloads and verifies, `proofs`
+  is the image, and `smoke` checks the image.
+* `smoke/` holds the files the smoke stage checks. They include three
+  negative controls, each of which must be caught: a `postulate` that
+  `--safe` must reject, a Rocq `Axiom` that `rocqchk` must list, and a Lean
+  `sorry` that `#print axioms` must report. The Rocq files sit in
+  `smoke/theories/`, Rocq's usual source directory.
+
+== Build
+
+[source,bash]
+----
+podman build --format docker -f deploy/proofs/Containerfile --target smoke .
+podman build --format docker -f deploy/proofs/Containerfile -t hypatia-proofs .
+----
+
+`--format docker` is needed with podman: the OCI format drops the
+Containerfile's `SHELL` line (bash with `pipefail`), which the checks rely
+on.
+
+== CI and publishing
+
+`verify-proofs.yml` builds the smoke stage on every run (job `proof-image`),
+so a pin that moves or disappears upstream fails the weekly run. On `main`,
+job `proof-image-publish` pushes the image to
+`ghcr.io/hyperpolymath/hypatia-proofs`. The tag is `c-` followed by the
+first 16 hex digits of the Containerfile's SHA-256, and an existing tag is
+never overwritten. The job summary prints the digest. A proof lane pins that
+digest, never the tag.
+
+The lanes do not use the image yet. They move to it in a later change,
+once a published digest exists to pin.

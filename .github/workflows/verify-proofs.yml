@@ -14,6 +14,7 @@ on:
     - verification/proofs/idris2/**
     - verification/proofs/tlaplus/**
     - verification/proofs/agda/**
+    - deploy/proofs/**
     - verification/PROOF-STATUS.adoc
     - scripts/check-proof-status.sh
     - verification/proof-ledger.jsonl
@@ -45,6 +46,7 @@ on:
     - verification/proofs/idris2/**
     - verification/proofs/tlaplus/**
     - verification/proofs/agda/**
+    - deploy/proofs/**
     - verification/PROOF-STATUS.adoc
     - scripts/check-proof-status.sh
     - verification/proof-ledger.jsonl
@@ -652,3 +654,85 @@ jobs:
 
       - name: Every citation resolves at its pin
         run: bash scripts/check-sibling-citations.sh
+
+  # The pinned proof toolchain image (deploy/proofs/Containerfile): Agda with
+  # agda-stdlib, Rocq with its Stdlib, and Lean 4, every input pinned by
+  # digest or SHA-256. Every run builds the smoke stage, which checks one
+  # file with each checker and three negative controls (a postulate under
+  # --safe, a Rocq Axiom, a Lean sorry), so a moved or deleted upstream pin
+  # is caught weekly. Publishing is the separate job below, on main only.
+  proof-image:
+    name: proof toolchain image (build + smoke)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # --format docker: the OCI format drops the Containerfile's SHELL
+      # (bash with pipefail), which its checks rely on.
+      - name: Build the smoke stage (checks with every checker)
+        run: |
+          set -euo pipefail
+          command -v podman > /dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
+          podman --version
+          podman build --format docker -f deploy/proofs/Containerfile --target smoke -t hypatia-proofs-smoke .
+
+      - name: Build the image
+        run: |
+          set -euo pipefail
+          podman build --format docker -f deploy/proofs/Containerfile --target proofs -t hypatia-proofs .
+          podman image inspect hypatia-proofs --format '{{.Id}}'
+
+  # Publishes the image built from main. The tag is derived from the
+  # Containerfile's SHA-256, so one set of pins has one tag. A tag that
+  # exists already is never overwritten. The lanes that use the image pin
+  # its digest, which this job prints in its summary.
+  proof-image-publish:
+    name: proof toolchain image (publish)
+    needs: proof-image
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/hyperpolymath/hypatia-proofs
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          command -v podman > /dev/null || { sudo apt-get update && sudo apt-get install -y podman; }
+          command -v skopeo > /dev/null || { sudo apt-get update && sudo apt-get install -y skopeo; }
+          tag="c-$(sha256sum deploy/proofs/Containerfile | cut -c1-16)"
+          printf '%s' "$GH_TOKEN" | podman login ghcr.io --username "$ACTOR" --password-stdin
+          if digest="$(skopeo inspect --format '{{.Digest}}' "docker://$IMAGE:$tag" 2>/dev/null)"; then
+            echo "::notice::$IMAGE:$tag exists already; it is not overwritten"
+          else
+            podman build --format docker -f deploy/proofs/Containerfile --target proofs -t "$IMAGE:$tag" .
+            podman push --digestfile "$RUNNER_TEMP/proofs-image.digest" "$IMAGE:$tag"
+            digest="$(cat "$RUNNER_TEMP/proofs-image.digest")"
+          fi
+          case "$digest" in
+            sha256:*) ;;
+            *) echo "::error::no digest for $IMAGE:$tag"; exit 1 ;;
+          esac
+          {
+            echo "## Proof toolchain image"
+            echo ""
+            echo "- Image: \`$IMAGE:$tag\`"
+            echo "- Pin: \`$IMAGE@$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"
