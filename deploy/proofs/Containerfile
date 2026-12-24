@@ -61,9 +61,18 @@ RUN curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /tmp/agda.ta
 
 RUN git clone --quiet --depth 1 --branch "${STDLIB_TAG}" https://github.com/agda/agda-stdlib.git /out/opt/agda-stdlib \
  && got="$(git -C /out/opt/agda-stdlib rev-parse HEAD)" \
- && { [ "$got" = "${STDLIB_COMMIT}" ] || { echo "agda-stdlib ${STDLIB_TAG} is $got; the pin is ${STDLIB_COMMIT}" >&2; exit 1; }; } \
- && manifest="$(cd /out/opt/agda-stdlib && { find src -type f -name '*.agda' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; sha256sum standard-library.agda-lib; } | sha256sum | cut -d' ' -f1)" \
- && { [ "$manifest" = "${STDLIB_MANIFEST_SHA256}" ] || { echo "agda-stdlib source manifest is $manifest; the pin is ${STDLIB_MANIFEST_SHA256}" >&2; exit 1; }; } \
+ && if [ "$got" != "${STDLIB_COMMIT}" ]; then \
+      echo "agda-stdlib ${STDLIB_TAG} is $got; the pin is ${STDLIB_COMMIT}" >&2; \
+      exit 1; \
+    fi \
+ && manifest="$(cd /out/opt/agda-stdlib \
+      && { find src -type f -name '*.agda' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; \
+           sha256sum standard-library.agda-lib; } \
+      | sha256sum | cut -d' ' -f1)" \
+ && if [ "$manifest" != "${STDLIB_MANIFEST_SHA256}" ]; then \
+      echo "agda-stdlib source manifest is $manifest; the pin is ${STDLIB_MANIFEST_SHA256}" >&2; \
+      exit 1; \
+    fi \
  && rm -rf /out/opt/agda-stdlib/.git
 
 RUN curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /tmp/lean.tar.zst \
