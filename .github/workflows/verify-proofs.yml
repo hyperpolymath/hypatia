@@ -328,6 +328,11 @@ jobs:
       image: ghcr.io/hyperpolymath/hypatia-proofs@sha256:461276607c241699d94590cf4305c97225a00fff538a920756a81631bba4fe2f
       options: --user root
 
+    # A container job runs steps with sh by default; every step here is bash.
+    defaults:
+      run:
+        shell: bash
+
     env:
       # Latest stable Agda release at implementation time, pinned so the
       # Grade 3 receipt names an exact checker (estate PROOF-POLICY).
@@ -413,6 +418,11 @@ jobs:
     container:
       image: ghcr.io/hyperpolymath/hypatia-proofs@sha256:461276607c241699d94590cf4305c97225a00fff538a920756a81631bba4fe2f
       options: --user root
+
+    # A container job runs steps with sh by default; every step here is bash.
+    defaults:
+      run:
+        shell: bash
 
     env:
       AGDA_VERSION: 2.8.0.2
