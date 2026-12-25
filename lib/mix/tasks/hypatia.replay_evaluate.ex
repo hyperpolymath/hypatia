@@ -99,8 +99,10 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
   end
 
   defp evaluate(corpus, receipt, fresh) do
+    # `unique_integer` repeats between VMs, so two runs could share a store. `mkdir!`
+    # stops when the directory is there already.
     store = Path.join(System.tmp_dir!(), "hypatia-e5-#{System.pid()}")
-    File.mkdir_p!(store)
+    File.mkdir!(store)
     File.cp_r!(Hypatia.Paths.recipes(), Path.join(store, "recipes"))
     Application.put_env(:hypatia, :verisimdb_data_path, store)
 
