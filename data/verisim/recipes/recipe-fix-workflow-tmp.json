@@ -1,0 +1,26 @@
+{
+  "id": "recipe-fix-workflow-tmp",
+  "name": "Use the temporary directory of the runner in workflows",
+  "description": "Replace a fixed name in the shared temporary directory of a GitHub workflow step with one in runner.temp",
+  "triangle_tier": "substitute",
+  "pattern_ids": [],
+  "target_categories": [
+    "PathTraversal"
+  ],
+  "languages": [
+    "*"
+  ],
+  "confidence": 0.85,
+  "auto_fixable": false,
+  "fix_script": "fix-workflow-tmp.sh",
+  "fix_scope": {
+    "files": "^\\.github/workflows/[^/]+\\.ya?ml$"
+  },
+  "action": "replace",
+  "match": "A fixed name in the shared temporary directory",
+  "replacement": "${{ runner.temp }}/name",
+  "proven_module": null,
+  "formally_proven": false,
+  "successful_fixes": 0,
+  "failed_fixes": 0
+}

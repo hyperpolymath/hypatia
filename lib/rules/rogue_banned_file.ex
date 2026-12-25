@@ -4,7 +4,9 @@ defmodule Hypatia.Rules.RogueBannedFile do
   Rogue banned-language single-file rule (18/12/2026).
 
   Evidence: Hypatia governance reds were both caused by exactly one
-  banned Python checker; porting it (PR #1313) turned both green.
+  banned Python checker; porting it (PR #1313) cleared the language
+  policy red. The Validate Baseline red remained: this module's own
+  syntax error broke the scanner build, so the scan never ran.
   Estate survey: remaining single .py files are host-required
   (Sublime/Nautilus/Ansible plugins) and must NOT be deleted.
 
@@ -25,8 +27,9 @@ defmodule Hypatia.Rules.RogueBannedFile do
     String.ends_with?(path, @banned_exts) or Path.basename(path) in @banned_names
   end
 
-  def classify(paths, host_required \ []) do
+  def classify(paths, host_required \\ []) do
     banned = Enum.filter(paths, &banned?/1)
+
     case banned do
       [] -> :none
       [one] -> if one in host_required, do: {:host_required, one}, else: {:rogue_single, one}

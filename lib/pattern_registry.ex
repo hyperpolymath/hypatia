@@ -200,8 +200,7 @@ defmodule Hypatia.PatternRegistry do
         description = Map.get(wp, "description", category)
         severity = cap_severity(category, Map.get(wp, "severity", "Medium"))
 
-        pa_rule = Map.get(@pa_rule_map, category, "PA000")
-        pattern_id = "#{pa_rule}-#{fingerprint(description)}"
+        {pa_rule, pattern_id} = identify(category, description)
 
         entry =
           Map.get(inner, pattern_id, %{
@@ -222,6 +221,31 @@ defmodule Hypatia.PatternRegistry do
         Map.put(inner, pattern_id, entry)
       end)
     end)
+  end
+
+  defp identify(category, description) do
+    pa_rule = Map.get(@pa_rule_map, category, "PA000")
+    {pa_rule, "#{pa_rule}-#{fingerprint(description)}"}
+  end
+
+  @doc """
+  The distinct descriptions behind each pattern in each scanned repository:
+  `%{{pattern_id, repo} => [description]}`.
+
+  A pattern keeps one description for all repositories, and a description names a
+  file. Whatever depends on the file has to read it from here.
+  """
+  def descriptions_by_repo(scans) do
+    for scan <- scans,
+        point <- Map.get(scan.scan, "weak_points", []),
+        Map.get(point, "suppressed", false) != true,
+        category = Map.get(point, "category", "unknown"),
+        description = Map.get(point, "description", category),
+        uniq: true do
+      {_, pattern_id} = identify(category, description)
+      {{pattern_id, scan.repo}, description}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
   # Merge one pattern's previous state with its fresh aggregation.
