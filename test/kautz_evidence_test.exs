@@ -71,6 +71,12 @@ defmodule Hypatia.KautzEvidenceTest do
     assert evidence["measured_receipt"] =~ "precision 0.9 with the network, 0.1 without, n=500"
   end
 
+  test "so does a pass of the weekly live test, and nothing less than a pass", %{dir: dir} do
+    assert {"2", _} = level(dir, receipt("live_weekly", true), weekly())
+    assert {"K0-partial", _} = level(dir, receipt("live_weekly", false), weekly())
+    assert {"K0-partial", _} = level(dir, receipt("live_weekly", true), Enum.drop(weekly(), 1))
+  end
+
   test "a pass on sandbox outcomes is provisional and earns nothing", %{dir: dir} do
     assert {"K0-partial", evidence} = level(dir, receipt("sandbox_replay", true), weekly())
     assert evidence["measured_receipt"] == nil

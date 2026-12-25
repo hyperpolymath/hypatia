@@ -45,8 +45,7 @@ defmodule Hypatia.Replay.Evaluate do
   """
   def run(rows, store, fresh \\ nil) do
     {train, held_out} = parts(rows, fresh)
-    install(train, store)
-    head = learn()
+    head = train(train, store)
     judged = judge_all(held_out, head, store)
 
     result = compare(judged)
@@ -85,6 +84,12 @@ defmodule Hypatia.Replay.Evaluate do
 
     rows = Enum.sort_by(rows, & &1["id"])
     {Enum.filter(rows, &(&1["part"] == "train")), Enum.filter(rows, &(&1["part"] == "held_out"))}
+  end
+
+  @doc "Train the network of the running coordinator on these rows, through one cycle."
+  def train(rows, store) do
+    install(rows, store)
+    learn()
   end
 
   # ── The training outcomes, as production would hold them ──
@@ -129,7 +134,8 @@ defmodule Hypatia.Replay.Evaluate do
 
   # ── One finding through every arm ──────────────────────
 
-  defp judge_all(rows, head, store) do
+  @doc "The decision of every arm on each row, in the order of the rows."
+  def judge_all(rows, head, store) do
     symbolic = recipe_table(rows, store)
 
     for row <- rows do
@@ -143,6 +149,7 @@ defmodule Hypatia.Replay.Evaluate do
       end
 
       s1 = without and table.unlocked
+      [enhanced] = PatternAnalyzer.enhance_with_neural([action])
 
       %{
         repo: row["repo"],
@@ -153,7 +160,8 @@ defmodule Hypatia.Replay.Evaluate do
         s0: without,
         s1: s1,
         b: s1 and table.rate >= @review,
-        n: [action] |> PatternAnalyzer.enhance_with_neural() |> hd() |> dispatched?(),
+        n: dispatched?(enhanced),
+        decision: elem(enhanced, tuple_size(enhanced) - 1)["neural_decision"],
         table: neural_decision(s1, probability, novel)
       }
     end
@@ -397,7 +405,8 @@ defmodule Hypatia.Replay.Evaluate do
     end
   end
 
-  defp describe(%FixOutcome{trained: true} = head) do
+  @doc false
+  def describe(%FixOutcome{trained: true} = head) do
     %{
       "component" => "FixOutcome (outcome head of the RBF network)",
       "trained" => true,
@@ -408,7 +417,7 @@ defmodule Hypatia.Replay.Evaluate do
     }
   end
 
-  defp describe(head), do: %{"trained" => false, "reason" => inspect(head.reason)}
+  def describe(head), do: %{"trained" => false, "reason" => inspect(head.reason)}
 
   defp corpus_digest(rows) do
     rows

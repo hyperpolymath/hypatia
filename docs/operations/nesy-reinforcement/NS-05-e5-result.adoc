@@ -210,6 +210,6 @@ evidence file.
 
 == Data
 
-* Corpus: `data/verisim/replay/e5-2026-12-25.jsonl`, 4,678 rows.
+* Corpus: `data/verisim/replay/archive/e5-2026-12-25.jsonl`, 4,678 rows.
 * Receipt: `tools/kautz-level/e5-receipt.json`.
 * Not kept: the clones, the scanned files and the 9,966 identical copies.

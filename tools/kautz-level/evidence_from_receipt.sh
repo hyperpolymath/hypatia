@@ -4,12 +4,14 @@
 # record, so that nobody types them. The rule is that of NS-04
 # (docs/operations/nesy-reinforcement/NS-04-e5-preregistration.adoc):
 #
-#   measured_receipt                  E5 passes on outcomes of production dispatch
+#   measured_receipt                  E5 passes on outcomes of production dispatch, or on
+#                                     the weekly live test (NS-08; owner's ruling of
+#                                     2026-12-25)
 #   neural_output_changes_decisions   the same, and a network changed a dispatch
 #                                     tier, with its cause on record, in each of
 #                                     the last 4 weeks
 #
-# A pass on sandbox outcomes is a provisional reading. It is reported under
+# A pass on a replay of past findings (`sandbox_replay`) is a provisional reading. It is reported under
 # `provisional_k2`, which the checker does not read, and sets neither field.
 # Every other field of the evidence file is copied unchanged.
 #
@@ -57,7 +59,7 @@ jq -S --indent 1 -n \
   | [range(0; 4) as $w
      | [$changes[] | select(. < $now - $w * 604800 and . >= $now - ($w + 1) * 604800)] | length]
     as $weeks
-  | ($r.pass and $r.basis == "production") as $measured
+  | ($r.pass and ($r.basis | IN("production", "live_weekly"))) as $measured
   | $e + {
       measured_receipt:
         (if $measured

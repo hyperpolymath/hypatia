@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= NS-08: the weekly live test of Kautz 2, fixed before the first week
+:toc:
+:toclevels: 2
+
+Date: 2026-12-25. This page was pushed before the first week of the test. A later
+change needs a dated amendment at the end, and an amendment that touches the network,
+the rules or the repositories starts the test again.
+
+== The ruling
+
+NS-04 asked for outcomes of _production_ dispatch before level 2 can be claimed. The
+fleet is quarantined, so there are none, and no scheduled job ran the network at all.
+On 2026-12-25 the owner, Jonathan, was asked whether a weekly live test on throwaway
+copies counts as proof for level 2, and answered: start it.
+
+So `evidence_from_receipt.sh` now takes a pass of this test (`live_weekly`) as it takes
+one of production dispatch. A replay of past findings still earns nothing. The checker
+and the rules R0 to R7 of NS-04 are not changed, and neither is any threshold.
+
+== The question
+
+Hypatia decides each week on what repositories hold that day. Are its decisions better
+with the network than without it?
+
+== What is fixed
+
+* *The network.* The outcome head of NS-05 with the same settings (80 centers, ridge
+  0.001), trained on the training repositories with the recipes of NS-07. It is the
+  network that production trains from the shipped corpus. `data/verisim/live/network.json`
+  has its mark, and the weekly run stops when the network has another one.
+* *The tools.* `gitbot-fleet` at `bd4350c3` with `fix-workflow-tmp.sh` added, and
+  `panic-attack` at `ffbc6b71`: those of the training outcomes. The script got one repair
+  after the training outcomes and before the first week: in a `run: |` block it also moves
+  a line that starts with `#`. On the 1,583 collected workflows with such a finding it takes
+  the same decision on each. The text differs in two, in a comment, and a rescan of those
+  two reports the same.
+* *The repositories.* The 183 public repositories in `data/verisim/live/repositories.txt`:
+  the 82 of NS-06 and 101 that the split of E5 holds out. The network has trained
+  on none of them.
+* *The files that do not count.* A near copy of a training file, and every file that
+  the network of E5 has already judged (`data/verisim/live/known.jsonl`).
+
+== One week
+
+. The workflow `live-k2.yml` clones the repositories as they are that day. The clones
+  are thrown away. Nothing is pushed to them and the fleet's quarantine is not touched.
+. The production path decides on each finding, with and without the network.
+. The fix script runs on the clone, without network, and a second scan says whether the
+  finding is gone.
+. The new findings go into the ledger on the branch `live-k2-ledger`. A finding counts
+  once, in the week in which it is first seen. An edited file is not a new finding.
+
+== When the ledger is read
+
+Once, by the first weekly run after which all of this holds. That run takes the reading
+itself and puts it on the ledger branch as `receipt.json`, pass or fail. No later run
+adds a row or reads again. The evidence for level 2 is written as of the day after.
+
+
+* at least 200 findings in 20 repositories, 30 that held and 30 that did not (R1);
+* at least 25 dispatches without the network that did not hold. R3 asks for 20 changed
+  decisions, and with fewer wrong ones a network has nothing to change;
+* findings in each of the last 4 weeks.
+
+These counts come from routing and outcomes. They do not look at the network, so
+nobody can stop the test at a moment that suits it. The decisions of the network are in
+the ledger for everyone to see, and they are no reason to read early or to wait.
+
+The reading applies R0 to R7 of NS-04. Level 2 also needs a dispatch tier that the
+network changed, with its cause, in each of the last 4 weeks. The counts are of
+findings first seen in that week, so one old decision cannot be counted four times.
+
+A failed reading is a result and is published like a pass. A new network then needs a
+new test with a new ledger.
+
+== What was already known on 2026-12-25
+
+* The findings of the 183 repositories on that day were collected once, to see whether
+  the test can be decided. Only routing and outcomes were looked at. The network was
+  not run on them. 132 findings count, in 45
+  repositories, and 37 of them held. Without the network 54 would be dispatched, and 18
+  of those did not hold.
+* On the training repositories alone, in a cross-validation by repository, 805 findings are
+  dispatched without the network and 693 hold (86.1%). With it 686 are, and 648 hold
+  (94.5%), so it keeps 93.5% of the good fixes. This is no evidence for level 2.
+* So the first week brings most of the findings, and the rest depends on how fast the
+  repositories change. The test needs at least 4 weekly runs, and probably more.
+
+== What a pass will not show
+
+* That a fix is _good_. "Held" means that the scanner no longer reports the finding.
+* That the network is needed for ever. Most of what is left for it is workflows that the
+  script itself refuses to change. A person could teach the recipe to ask the script
+  first. Then the network would have less to add, and this page would say so.

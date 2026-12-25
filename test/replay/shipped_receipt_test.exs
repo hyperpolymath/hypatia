@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
-# The corpus and the receipt in this repository belong together: the network that
-# production trains is the one that the receipt measured, and the evidence of the
-# Kautz checker is what the script writes from that receipt.
+# The network that production trains is the one that the weekly live test has fixed
+# (NS-08). The archived corpus and the receipt of E5 belong together, and the evidence
+# of the Kautz checker is what the script writes from that receipt.
 
 defmodule Hypatia.Replay.ShippedReceiptTest do
   use ExUnit.Case, async: true
@@ -11,15 +11,32 @@ defmodule Hypatia.Replay.ShippedReceiptTest do
 
   @repo Path.expand("../..", __DIR__)
   @tool Path.join(@repo, "tools/kautz-level")
-  @corpus Path.join(@repo, "data/verisim/replay/e5-2026-12-25.jsonl")
+  @corpus Path.join(@repo, "data/verisim/replay/archive/e5-2026-12-25.jsonl")
 
   setup_all do
     receipt = @tool |> Path.join("e5-receipt.json") |> File.read!() |> Jason.decode!()
     %{receipt: receipt, rows: Corpus.load(@corpus)}
   end
 
-  test "production trains on exactly the examples that the receipt names", %{receipt: receipt} do
+  test "production trains the network of the live test, and on none of its repositories" do
+    live = Path.join(@repo, "data/verisim/live")
     examples = FixOutcome.training_examples(Path.join(@repo, "data/verisim"))
+    mark = live |> Path.join("network.json") |> File.read!() |> Jason.decode!()
+    assert FixOutcome.digest(examples) == mark["training_digest"]
+
+    tested =
+      live |> Path.join("repositories.txt") |> File.read!() |> String.split("\n", trim: true)
+
+    assert length(tested) == 183
+    trained = MapSet.new(examples, fn {row, _} -> row["repo"] end)
+    assert Enum.filter(tested, &(&1 in trained)) == []
+  end
+
+  test "the receipt of E5 names the examples of its archived corpus", %{
+    receipt: receipt,
+    rows: rows
+  } do
+    examples = for row <- rows, row["part"] == "train", do: {row, Corpus.verified?(row)}
     assert length(examples) == receipt["network"]["training_rows"]
     assert FixOutcome.digest(examples) == receipt["network"]["training_digest"]
   end

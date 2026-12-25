@@ -33,6 +33,7 @@ fixed=0 left=0
 rewrite() {
   local workflow=$1
   awk -v bare="${shared%/}" '
+    BEGIN { block = -1 }
     # Is the end of this text inside an expression that began in it, or before it?
     function inside(text, was,    from, to) {
       while (1) {
@@ -45,7 +46,16 @@ rewrite() {
       line = $0; within = carry; carry = inside(line, within)
       match(line, /^ */); indent = RLENGTH
       body = substr(line, indent + 1)
-      if (body == "" || body ~ /^#/) { print line; next }
+      if (body == "") { print line; next }
+      # In a block of text (`run: |`) a line that starts with `#` can be a line of
+      # C or Markdown for a file, so it moves with the others.
+      if (block >= 0 && indent <= block) block = -1
+      if (block < 0) {
+        if (body ~ /^#/) { print line; next }
+        if (body ~ /^(- +)*[A-Za-z0-9_."\047-]+ *: *[|>][-+0-9]* *(#.*)?$/) {
+          match(body, /^(- +)*/); block = indent + RLENGTH
+        }
+      }
       if (body ~ /^runs-on:.*[Ww]indows/) refuse("a Windows job")
       if (body ~ /^container:/) refuse("a job in a container")
       if (body ~ /^(- +)?uses: *["\047]?docker:/) refuse("a step in a container")
