@@ -32,6 +32,18 @@ Nothing in this plan was built or tested: every test or build command below is "
 
 == Packets, most important first
 
+Suggested order: P19 and P11 first, because both failures are on `main` and so on every PR; then P01, and P02 to P04 as their dependencies allow. Packet numbers were given before the second pass and are kept so that references stay valid.
+
+=== P19. Make `CI/gate` green on `main`: Elixir formatting
+
+* Goal: the `elixir-format` job passes.
+* Checked: on `main` at 120da96 the `CI/gate` check fails with the annotation "elixir-format did not succeed (result: failure)". Not checked: which files are unformatted.
+* Change: run `mix format --check-formatted` to list the files, then `mix format` on those files only. Formatting only: no other edit.
+* Command: `mix format --check-formatted` (not tested).
+* Done when: that command exits 0 and `CI/gate` passes on the PR.
+* Do not touch: files changed by PR 1324 (listed under "Reserved"). If one of them is among the unformatted files, leave it and say so: PR 1324 must carry that fix.
+* Depends on: none. Suits: Haiku.
+
 === P01. Fix the binary_to_term rule (absorbs 1042)
 
 * Goal: the rule must not fire on calls that pass `[:safe]`.
@@ -160,7 +172,7 @@ Nothing in this plan was built or tested: every test or build command below is "
 * Depends on: none (P07 is independent after all). Suits: Sonnet.
 * Also in the issue, separate small job: `lib/direct_github_pr.ex` uses a fixed delay (default 5 seconds, per its own doc comment) with no `Retry-After`. Suits: Haiku.
 
-=== P13. ci-health sweep honesty (absorbs 1251; 683 and 638 not read)
+=== P13. ci-health sweep honesty (absorbs 1251)
 
 * Goal: a repository the sweep could not read is never counted as healthy, and a failed repair is reported.
 * Files: `scripts/ci-health/sweep.sh`, `scripts/ci-health/detect.sh`, `scripts/ci-health/README.adoc`.
@@ -245,6 +257,7 @@ These cannot be done inside this repo by a helper, or are open-ended programmes.
 * Estate CI and rulesets: 463 (billing wall, p0), 585, 519, 473, 520, 523, 464, 556, 990, 991, 471. These overlap heavily; 585, 519, 473 and 990 look like one problem (required checks that cannot be satisfied, leading to bypass merges) and could be one tracking issue. Judged from titles only.
 * Programmes and designs: 1275, 1217, 1051, 1277 (gated on another decision), 886 (roadmap tracker), 1316.
 * Owner queues: 465, 466, 485.
+* Issue 638 (allow-list wiped after the sweep heals it): read. The issue itself says the cause is outside this repo and that every step needs the owner. Not a packet. Issue 683 (the standing failure-class report) was not read.
 
 == Decisions only Jonathan can make
 
