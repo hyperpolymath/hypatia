@@ -9,8 +9,15 @@
     "PA010-yaml-load",
     "PA010-elixir-binary-to-term"
   ],
-  "target_categories": ["UnsafeDeserialization"],
-  "languages": ["rescript", "javascript", "python", "elixir"],
+  "target_categories": [
+    "UnsafeDeserialization"
+  ],
+  "languages": [
+    "rescript",
+    "javascript",
+    "python",
+    "elixir"
+  ],
   "confidence": 0.70,
   "auto_fixable": false,
   "fix_script": "fix-unsafe-deserialize.sh",
@@ -20,5 +27,8 @@
   "proven_module": "SafeJson",
   "formally_proven": false,
   "successful_fixes": 0,
-  "failed_fixes": 0
+  "failed_fixes": 0,
+  "fix_scope": {
+    "hold": "0 of 26 findings removed; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+  }
 }

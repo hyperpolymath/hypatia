@@ -7,8 +7,13 @@
     "PA013-dynamic-atom-creation",
     "PA013-string-to-atom"
   ],
-  "target_categories": ["AtomExhaustion"],
-  "languages": ["elixir", "erlang"],
+  "target_categories": [
+    "AtomExhaustion"
+  ],
+  "languages": [
+    "elixir",
+    "erlang"
+  ],
   "confidence": 0.90,
   "auto_fixable": true,
   "fix_script": "fix-atom-exhaustion.sh",
@@ -18,5 +23,8 @@
   "proven_module": null,
   "formally_proven": false,
   "successful_fixes": 0,
-  "failed_fixes": 0
+  "failed_fixes": 0,
+  "fix_scope": {
+    "hold": "0 of 34 findings removed; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+  }
 }
