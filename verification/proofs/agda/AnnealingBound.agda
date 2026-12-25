@@ -2,7 +2,10 @@
 -- SPDX-License-Identifier: MPL-2.0
 -- Copyright (c) 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
 --
--- The one arithmetic step of annealing that can be stated exactly:
+-- One arithmetic lemma.  This file models NO source function: annealing
+-- itself is not modelled, so the range of the stored confidence is NOT
+-- proved.  The lemma is about the one step of annealing that can be stated
+-- exactly:
 -- lib/confidence_annealing.ex, anneal_with_temperature/2 (lines 333-346).
 -- Builtins only.
 --

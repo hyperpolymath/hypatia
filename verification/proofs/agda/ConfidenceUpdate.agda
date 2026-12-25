@@ -180,6 +180,9 @@ orderIndependent p q = updCong p (csPerm q) (cfPerm q)
 -- 3. Composition with dispatch.  `toC` is any way of turning the learned
 -- value into the confidence that the router reads (annealing, rounding).
 -- No log of outcomes lifts an ownership cap or the cap on a non-exact match.
+-- These two are instances of the DispatchCaps theorems, which hold for every
+-- confidence: they follow because the caps ignore confidence.  They use no
+-- property of the update and are not facts about learning.
 learningCannotLiftOwnershipCap :
   ∀ (toC : Frac → Nat) {cap} → Capped cap → ∀ p xs k →
   recipeStrategy cap (toC (learned p xs)) k ≡ reportOnly
