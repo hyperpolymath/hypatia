@@ -70,6 +70,7 @@ defmodule Hypatia.Neural.FixOutcomeTest do
         row.(%{"verdict" => "verified", "part" => "train"}),
         row.(%{"verdict" => "no_op", "part" => "train"}),
         row.(%{"verdict" => "verified", "part" => "held_out"}),
+        row.(%{"verdict" => "verified", "part" => "near_copy"}),
         row.(%{"verdict" => "unjudged", "part" => "train"})
       ])
     )

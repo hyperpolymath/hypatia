@@ -146,8 +146,9 @@ defmodule Hypatia.Neural.FixOutcome do
     replay ++ logged_examples(data_root)
   end
 
-  # A row that was held out from training for an evaluation stays out of it.
-  defp replay_truth(%{"part" => "held_out"}), do: nil
+  # What an evaluation kept out of training stays out of it: the held-out rows,
+  # and the near copies, which come from held-out repositories too.
+  defp replay_truth(%{"part" => part}) when part != "train", do: nil
   defp replay_truth(%{"verdict" => "verified"}), do: true
   defp replay_truth(%{"verdict" => v}) when v in ["incomplete", "no_op", "failed"], do: false
   defp replay_truth(_), do: nil
@@ -299,7 +300,8 @@ defmodule Hypatia.Neural.FixOutcome do
     end
   end
 
-  defp digest(examples) do
+  @doc "Names a set of training examples by content. The order does not matter."
+  def digest(examples) do
     examples
     |> Enum.map(fn {finding, held} ->
       Enum.map_join(~w(recipe_id category severity description), <<0>>, &text(finding, &1)) <>

@@ -288,8 +288,12 @@ defmodule Hypatia.Neural.RadialNeuralNetwork do
     end)
   end
 
-  defp axpy(y, x, a), do: Enum.zip_with(y, x, fn yi, xi -> yi + a * xi end)
-  defp dot(a, b), do: Enum.zip_reduce(a, b, 0.0, fn x, y, acc -> acc + x * y end)
+  defp axpy([y | ys], [x | xs], a), do: [y + a * x | axpy(ys, xs, a)]
+  defp axpy([], _, _a), do: []
+
+  defp dot(a, b), do: dot(a, b, 0.0)
+  defp dot([a | as], [b | bs], acc), do: dot(as, bs, acc + a * b)
+  defp dot(_, _, acc), do: acc
   defp unit(size, i, value), do: for(j <- 0..(size - 1), do: if(i == j, do: value, else: 0.0))
 
   @doc "Find the nearest center to an input (for classification / similarity)"
@@ -407,20 +411,20 @@ defmodule Hypatia.Neural.RadialNeuralNetwork do
   # --- RBF Kernel ---
 
   defp gaussian(input, center, width) do
-    dist_sq =
-      Enum.zip(input, center)
-      |> Enum.reduce(0.0, fn {i, c}, acc -> acc + (i - c) * (i - c) end)
-
-    :math.exp(-dist_sq / (2.0 * width * width))
+    :math.exp(-squared_distance(input, center, 0.0) / (2.0 * width * width))
   end
 
   # --- Linear Algebra ---
 
-  defp euclidean_distance(a, b) do
-    Enum.zip(a, b)
-    |> Enum.reduce(0.0, fn {ai, bi}, acc -> acc + (ai - bi) * (ai - bi) end)
-    |> :math.sqrt()
-  end
+  defp euclidean_distance(a, b), do: a |> squared_distance(b, 0.0) |> :math.sqrt()
+
+  # Plain recursion: this is the inner loop of the clustering, and a zipped list
+  # for each call made training several times slower. Like a zip, it stops at the
+  # end of the shorter list.
+  defp squared_distance([a | as], [b | bs], acc),
+    do: squared_distance(as, bs, acc + (a - b) * (a - b))
+
+  defp squared_distance(_, _, acc), do: acc
 
   defp solve_least_squares(activations, targets) do
     # Gradient descent for output weights
