@@ -22,7 +22,8 @@ defmodule Hypatia.ConfidenceAnnealingTest do
       state = ConfidenceAnnealing.from_existing(45, 5, 2)
 
       assert state.outcome_count == 52
-      assert state.stage == :veteran
+      # 45 successes: the 7 others do not count towards the stage.
+      assert state.stage == :mature
       # Should be well cooled by 52 outcomes
       assert state.temperature < 0.1
     end
@@ -257,6 +258,39 @@ defmodule Hypatia.ConfidenceAnnealingTest do
       assert summary.stage == :adolescent
       assert summary.max_tier == :review
       assert is_boolean(summary.drift_detected)
+    end
+  end
+
+  # NS-05: every outcome used to count, so failures unlocked a tier.
+  describe "the stage follows the successes" do
+    test "no number of refuted fixes unlocks a tier" do
+      for failures <- [5, 15, 50, 377] do
+        assert %{stage: :nascent} = state = ConfidenceAnnealing.from_existing(0, 0, failures)
+        assert ConfidenceAnnealing.clamp_strategy(:auto_execute, state) == :report_only
+        assert %{stage: :nascent} = ConfidenceAnnealing.from_existing(0, failures, 0)
+      end
+    end
+
+    test "one outcome at a time gives the same stage as the counts" do
+      outcomes = for i <- 1..60, do: if(rem(i, 4) == 0, do: :success, else: :false_positive)
+
+      state =
+        Enum.reduce(
+          outcomes,
+          ConfidenceAnnealing.new_state(),
+          &ConfidenceAnnealing.record_outcome(&2, &1)
+        )
+
+      assert %{success_count: 15, outcome_count: 60, stage: :mature} = state
+      assert ConfidenceAnnealing.from_existing(15, 0, 45).stage == :mature
+    end
+
+    test "a failure never raises the stage, and still cools the temperature" do
+      before = ConfidenceAnnealing.from_existing(4, 0, 0)
+      later = ConfidenceAnnealing.record_outcome(before, :failure)
+      assert before.stage == :nascent and later.stage == :nascent
+      assert later.temperature < before.temperature
+      assert ConfidenceAnnealing.record_outcome(later, :success).stage == :adolescent
     end
   end
 end
