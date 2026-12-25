@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MPL-2.0
+# Controlled inputs: they test the learner, and are no evidence about any recipe.
+
+defmodule Hypatia.Neural.FixOutcomeTest do
+  use ExUnit.Case, async: true
+
+  alias Hypatia.Neural.{FixOutcome, RadialNeuralNetwork}
+
+  defp finding(ext, i, overrides \\ %{}) do
+    Map.merge(
+      %{
+        "recipe_id" => "recipe-tmp",
+        "category" => "PathTraversal",
+        "severity" => "Medium",
+        "description" => "Hardcoded temporary path without mktemp in scripts/job#{i}#{ext}"
+      },
+      overrides
+    )
+  end
+
+  # The fix holds in shell files and never in workflow files.
+  defp examples do
+    for(i <- 1..150, do: {finding(".sh", i), rem(i, 25) != 0}) ++
+      for i <- 1..150, do: {finding(".yml", i), false}
+  end
+
+  test "it learns a difference that one confidence per recipe cannot express" do
+    head = FixOutcome.train(examples())
+    assert head.trained
+    shell = FixOutcome.predict(head, finding(".sh", 999))
+    workflow = FixOutcome.predict(head, finding(".yml", 999))
+    assert_in_delta shell.probability, 0.96, 0.03
+    assert workflow.probability < 0.05
+    refute shell.is_novel or workflow.is_novel
+  end
+
+  test "a recipe without outcomes is novel" do
+    head = FixOutcome.train(examples())
+    assert FixOutcome.predict(head, finding(".sh", 1, %{"recipe_id" => "recipe-new"})).is_novel
+    assert FixOutcome.predict(head, %{}).is_novel
+  end
+
+  test "the same examples in any order give the same network" do
+    a = FixOutcome.train(examples())
+    b = examples() |> Enum.reverse() |> FixOutcome.train()
+    assert a == b
+  end
+
+  test "too few outcomes, or outcomes of one kind, leave it untrained with a reason" do
+    few = FixOutcome.train(Enum.take(examples(), 50))
+    refute few.trained
+    assert {:insufficient_outcomes, %{rows: 50}} = few.reason
+
+    refute FixOutcome.train(for i <- 1..500, do: {finding(".sh", i), true}).trained
+    refute FixOutcome.train([]).trained
+  end
+
+  test "the store gives rescan truth only, and never a held-out row" do
+    root = Path.join(System.tmp_dir!(), "fix-outcome-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(root) end)
+    File.mkdir_p!(Path.join(root, "replay"))
+    File.mkdir_p!(Path.join(root, "outcomes"))
+
+    jsonl = fn rows -> Enum.map(rows, &[Jason.encode!(&1), "\n"]) end
+    row = fn extra -> Map.merge(finding(".sh", 1), extra) end
+
+    File.write!(
+      Path.join(root, "replay/a.jsonl"),
+      jsonl.([
+        row.(%{"verdict" => "verified", "part" => "train"}),
+        row.(%{"verdict" => "no_op", "part" => "train"}),
+        row.(%{"verdict" => "verified", "part" => "held_out"}),
+        row.(%{"verdict" => "unjudged", "part" => "train"})
+      ])
+    )
+
+    File.write!(
+      Path.join(root, "outcomes/a.jsonl"),
+      jsonl.([
+        # An exit code is not an outcome.
+        row.(%{"outcome" => "success"}),
+        row.(%{"outcome" => "success", "verification" => "verified"}),
+        row.(%{"outcome" => "false_positive", "verification" => "still_present"}),
+        %{"recipe_id" => "recipe-tmp", "outcome" => "success", "verification" => "verified"}
+      ])
+    )
+
+    assert root |> FixOutcome.training_examples() |> Enum.map(&elem(&1, 1)) ==
+             [true, false, true, false]
+  end
+
+  test "the file is read out of the description" do
+    file = &FixOutcome.file(%{"description" => &1})
+    assert file.("3 HTTP (non-HTTPS) URLs in docs/a b.md") == ""
+    assert file.("3 HTTP (non-HTTPS) URLs in docs/ab.md") == "docs/ab.md"
+
+    assert file.("Path in .github/workflows/x.yml (embedded Shell input at y)") ==
+             ".github/workflows/x.yml"
+
+    assert file.("no file here") == ""
+  end
+
+  test "a logistic fit gives the share of yes, which the squashed regression cannot" do
+    examples = [{[0.0, 0.0], 90, 100}, {[5.0, 5.0], 5, 100}]
+
+    network =
+      RadialNeuralNetwork.train_outcomes(RadialNeuralNetwork.init(), examples, ridge: 0.001)
+
+    assert_in_delta RadialNeuralNetwork.probability(network, [0.0, 0.0]), 0.9, 0.01
+    assert_in_delta RadialNeuralNetwork.probability(network, [5.0, 5.0]), 0.05, 0.01
+  end
+end

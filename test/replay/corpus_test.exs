@@ -14,7 +14,8 @@ defmodule Hypatia.Replay.CorpusTest do
         "category" => "PathTraversal",
         "blob_sha256" => :crypto.hash(:sha256, text) |> Base.encode16(),
         "sketch" => Collector.sketch(text),
-        "verdict" => "no_op"
+        "verdict" => "no_op",
+        "snapshot" => "2026-12-25"
       },
       overrides
     )
@@ -56,42 +57,46 @@ defmodule Hypatia.Replay.CorpusTest do
 
   test "no repository is on both sides" do
     rows = for i <- 1..400, do: row("#{i}", "r#{rem(i, 40)}", "distinct text #{i}")
-    split = Corpus.split(rows)
-    train = MapSet.new(split.train, & &1["repo"])
-    held = MapSet.new(split.held_out, & &1["repo"])
-    assert MapSet.disjoint?(train, held)
-    assert MapSet.size(train) > 0 and MapSet.size(held) > 0
+    {built, _} = Corpus.build(rows)
+    repos = fn part -> for r <- built, r["part"] == part, into: MapSet.new(), do: r["repo"] end
+    assert MapSet.disjoint?(repos.("train"), repos.("held_out"))
+    assert MapSet.size(repos.("train")) > 0 and MapSet.size(repos.("held_out")) > 0
   end
 
-  test "an identical copy is one row, whatever the order" do
-    rows = for id <- ~w(c a b), do: row(id, "r-#{id}", "same text")
-    one = Corpus.split(rows)
-    two = Corpus.split(Enum.reverse(rows))
-    assert one == two
-    assert [%{"id" => "a"}] = one.train ++ one.held_out
-    assert one.counts["identical_copies"] == 2
+  test "an identical copy is one row that names its snapshots, whatever the order" do
+    rows =
+      for {id, day} <- [{"c", "3"}, {"a", "1"}, {"b", "2"}],
+          do: row(id, "r-#{id}", "same text", %{"snapshot" => day})
+
+    one = Corpus.build(rows)
+    assert one == Corpus.build(Enum.reverse(rows))
+    assert {[%{"id" => "a", "snapshots" => ["1", "2", "3"]}], %{"identical_copies" => 2}} = one
   end
 
   test "a near copy of a training file is not held out, a different file is" do
     train = row("1", repo(false), text(1, 100))
     near = row("2", repo(true), text(1, 100) <> "\none more line")
     far = row("3", repo(true), text(500, 600))
-    split = Corpus.split([train, near, far])
-    assert Enum.map(split.held_out, & &1["id"]) == ["3"]
-    assert split.counts["near_copies_of_training"] == 1
+    {rows, counts} = Corpus.build([train, near, far])
+
+    assert Enum.map(rows, &{&1["id"], &1["part"]}) == [
+             {"1", "train"},
+             {"2", "near_copy"},
+             {"3", "held_out"}
+           ]
+
+    assert counts["near_copies_of_training"] == 1
   end
 
   test "a near copy under another recipe stays" do
     train = row("1", repo(false), text(1, 100))
     other = row("2", repo(true), text(1, 101), %{"recipe_id" => "recipe-b"})
-    assert [%{"id" => "2"}] = Corpus.split([train, other]).held_out
+    assert {[_, %{"id" => "2", "part" => "held_out"}], _} = Corpus.build([train, other])
   end
 
   test "an unjudged row is counted and not used" do
-    split = Corpus.split([row("1", "r", "x", %{"verdict" => "unjudged"})])
-    assert split.train == [] and split.held_out == []
-    assert split.counts["unjudged"] == 1
-    assert split.counts["collected"] == 1
+    assert {[], %{"unjudged" => 1, "collected" => 1}} =
+             Corpus.build([row("1", "r", "x", %{"verdict" => "unjudged"})])
   end
 
   test "similarity estimates the Jaccard index" do

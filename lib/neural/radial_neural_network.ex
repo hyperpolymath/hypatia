@@ -32,6 +32,7 @@ defmodule Hypatia.Neural.RadialNeuralNetwork do
 
   @default_num_centers 20
   @kmeans_max_iterations 50
+  @newton_max_iterations 60
   # Scale factor for RBF widths
   @width_scale 1.5
 
@@ -128,6 +129,168 @@ defmodule Hypatia.Neural.RadialNeuralNetwork do
 
     {sigmoid(output), confidence}
   end
+
+  @doc """
+  Fit the network to counted yes/no outcomes, with a logistic output.
+
+  `examples` is a list of `{vector, yes, total}` with distinct vectors. Unlike
+  `train/3`, which regresses a raw target and then squashes it (so an output
+  never leaves 0.5..0.74 for targets in 0..1), the output weights here maximise
+  the penalised likelihood of the outcomes, so `probability/2` estimates the
+  share of yes. The first weight is the intercept and is not penalised.
+
+  The same examples and options always give the same network. Options:
+  `:num_centers` (default 20), `:ridge` (default 1.0), `:seed` (default 1).
+  """
+  def train_outcomes(%__MODULE__{} = rbf, [_ | _] = examples, opts \\ []) do
+    examples = Enum.sort(examples)
+    vectors = Enum.map(examples, &elem(&1, 0))
+    k = min(Keyword.get(opts, :num_centers, @default_num_centers), length(vectors))
+    seed = Keyword.get(opts, :seed, 1)
+
+    centers = vectors |> spread_centers(k, seed) |> refine_centers(vectors)
+    widths = compute_widths(centers)
+    fitted = %{rbf | centers: centers, widths: widths}
+
+    rows =
+      Enum.map(examples, fn {vector, yes, total} -> {activations(fitted, vector), yes, total} end)
+
+    weights = fit_logistic(rows, length(centers) + 1, Keyword.get(opts, :ridge, 1.0))
+    samples = Enum.reduce(examples, 0, fn {_, _, total}, acc -> acc + total end)
+
+    %{
+      fitted
+      | output_weights: weights,
+        num_inputs: length(hd(vectors)),
+        num_centers: length(centers),
+        trained: true,
+        training_stats: %{samples: samples, distinct: length(vectors), centers: length(centers)}
+    }
+  end
+
+  @doc "The estimated share of yes for an input of a `train_outcomes/3` network."
+  def probability(%__MODULE__{trained: true} = rbf, input) do
+    rbf |> activations(input) |> dot(rbf.output_weights) |> sigmoid()
+  end
+
+  # The intercept, then one activation for each center.
+  defp activations(rbf, input) do
+    [1.0 | Enum.zip_with(rbf.centers, rbf.widths, &gaussian(input, &1, &2))]
+  end
+
+  # k-means++ on the distinct vectors: each next center is drawn with a chance
+  # in proportion to its squared distance from the centers so far.
+  defp spread_centers(vectors, k, seed) do
+    state = :rand.seed_s(:exsss, {seed, seed + 1, seed + 2})
+    {first, state} = :rand.uniform_s(length(vectors), state)
+    start = Enum.at(vectors, first - 1)
+    distances = Enum.map(vectors, &(euclidean_distance(&1, start) ** 2))
+
+    {centers, _, _} =
+      Enum.reduce(2..k//1, {[start], distances, state}, fn _, {centers, distances, state} ->
+        {draw, state} = :rand.uniform_s(state)
+        next = Enum.at(vectors, pick(distances, draw * Enum.sum(distances)))
+
+        distances =
+          Enum.zip_with(vectors, distances, &min(euclidean_distance(&1, next) ** 2, &2))
+
+        {[next | centers], distances, state}
+      end)
+
+    Enum.reverse(centers)
+  end
+
+  defp pick(distances, target) do
+    distances
+    |> Enum.with_index()
+    |> Enum.reduce_while(0.0, fn {d, i}, acc ->
+      if d > 0.0 and acc + d >= target, do: {:halt, {:at, i}}, else: {:cont, acc + d}
+    end)
+    |> case do
+      {:at, i} -> i
+      _ -> length(distances) - 1
+    end
+  end
+
+  defp refine_centers(centers, vectors) do
+    Enum.reduce_while(1..@kmeans_max_iterations, centers, fn _, centers ->
+      indexed = Enum.with_index(centers)
+
+      clusters =
+        Enum.group_by(vectors, fn v ->
+          indexed |> Enum.min_by(fn {c, _} -> euclidean_distance(v, c) end) |> elem(1)
+        end)
+
+      moved =
+        Enum.map(indexed, fn {center, i} ->
+          case clusters do
+            %{^i => members} -> centroid(members)
+            _ -> center
+          end
+        end)
+
+      if moved == centers, do: {:halt, moved}, else: {:cont, moved}
+    end)
+  end
+
+  # Newton steps for ridge logistic regression on counted outcomes.
+  defp fit_logistic(rows, size, ridge) do
+    start = List.duplicate(0.0, size)
+
+    Enum.reduce_while(1..@newton_max_iterations, start, fn _, weights ->
+      penalty = [1.0e-9 | List.duplicate(ridge, size - 1)]
+
+      gradient0 = Enum.zip_with(penalty, weights, &(-&1 * &2))
+      hessian0 = for {p, i} <- Enum.with_index(penalty), do: unit(size, i, p)
+
+      {gradient, hessian} =
+        Enum.reduce(rows, {gradient0, hessian0}, fn {x, yes, total}, {g, h} ->
+          p = sigmoid(dot(x, weights))
+          residual = yes - total * p
+          curvature = max(total * p * (1.0 - p), 1.0e-12)
+
+          {axpy(g, x, residual),
+           Enum.zip_with(h, x, fn row, xi -> axpy(row, x, curvature * xi) end)}
+        end)
+
+      step = solve(hessian, gradient)
+      # A bounded step keeps separable data from overshooting.
+      scale = min(1.0, 4.0 / max(Enum.max(Enum.map(step, &abs/1)), 1.0e-12))
+      updated = axpy(weights, step, scale)
+
+      if Enum.all?(step, &(abs(&1) < 1.0e-8)), do: {:halt, updated}, else: {:cont, updated}
+    end)
+  end
+
+  # Gaussian elimination with partial pivoting.
+  defp solve(matrix, vector) do
+    rows = Enum.zip_with(matrix, vector, fn row, b -> row ++ [b] end)
+    rows |> eliminate([]) |> back_substitute()
+  end
+
+  defp eliminate([], done), do: done
+
+  defp eliminate(rows, done) do
+    pivot = Enum.max_by(rows, &abs(hd(&1)))
+    [head | tail] = pivot
+
+    rest =
+      for [h | t] <- List.delete(rows, pivot), do: axpy(t, tail, -h / head)
+
+    eliminate(rest, [[head | tail] | done])
+  end
+
+  # `rows` is the triangle, last unknown first.
+  defp back_substitute(rows) do
+    Enum.reduce(rows, [], fn [head | tail], solved ->
+      {coefficients, [b]} = Enum.split(tail, length(solved))
+      [(b - dot(coefficients, solved)) / head | solved]
+    end)
+  end
+
+  defp axpy(y, x, a), do: Enum.zip_with(y, x, fn yi, xi -> yi + a * xi end)
+  defp dot(a, b), do: Enum.zip_reduce(a, b, 0.0, fn x, y, acc -> acc + x * y end)
+  defp unit(size, i, value), do: for(j <- 0..(size - 1), do: if(i == j, do: value, else: 0.0))
 
   @doc "Find the nearest center to an input (for classification / similarity)"
   def nearest_center(%__MODULE__{trained: false}, _input), do: nil

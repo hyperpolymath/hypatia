@@ -9,6 +9,10 @@ defmodule Hypatia.Replay.Corpus do
   (`docs/operations/nesy-reinforcement/NS-04-e5-preregistration.adoc`), which
   were fixed before the estate-wide collection. The split is by repository, and
   a held-out row whose file is a near copy of a training file is removed.
+
+  `build/1` turns collected rows into the corpus: one row for each distinct
+  finding, with its `part` (`train`, `held_out` or `near_copy`) and the
+  `snapshots` that hold it. That file is what is kept and evaluated.
   """
 
   alias Hypatia.Replay.Collector
@@ -18,7 +22,7 @@ defmodule Hypatia.Replay.Corpus do
   @positive "verified"
   @negative ["incomplete", "no_op", "failed"]
 
-  @doc "Read a JSONL file of `Hypatia.Replay.Collector` rows."
+  @doc "Read a JSONL file."
   def load(path) do
     path
     |> File.stream!()
@@ -33,34 +37,37 @@ defmodule Hypatia.Replay.Corpus do
   def verified?(%{"verdict" => verdict}), do: verdict == @positive
 
   @doc """
-  Split the rows into `%{train: rows, held_out: rows, counts: map}`.
+  Build the corpus from collected rows, each with the `snapshot` it came from.
 
-  The counts say how many rows each rule removed, so that a report can account
-  for every collected row.
+  Returns `{rows, counts}`. The counts say how many rows each rule removed, so
+  that a report can account for every collected row.
   """
-  def split(rows) do
-    {judged, unjudged} = Enum.split_with(rows, &judged?/1)
+  def build(collected) do
+    {judged, unjudged} = Enum.split_with(collected, &judged?/1)
     unique = unique(judged)
-    {held_out, train} = Enum.split_with(unique, &held_out?(&1["repo"]))
-    index = Enum.group_by(train, &kind/1, & &1["sketch"])
 
-    {copies, held_out} =
-      Enum.split_with(held_out, fn row ->
-        index |> Map.get(kind(row), []) |> Enum.any?(&near_copy?(&1, row["sketch"]))
-      end)
+    trained =
+      unique
+      |> Enum.reject(&held_out?(&1["repo"]))
+      |> Enum.group_by(&kind/1, & &1["sketch"])
 
-    %{
-      train: train,
-      held_out: held_out,
-      counts: %{
-        "collected" => length(rows),
-        "unjudged" => length(unjudged),
-        "identical_copies" => length(judged) - length(unique),
-        "near_copies_of_training" => length(copies),
-        "train" => length(train),
-        "held_out" => length(held_out)
-      }
+    rows =
+      for row <- unique do
+        row |> Map.put("part", part(row, trained)) |> Map.drop(["sketch", "snapshot"])
+      end
+
+    parts = Enum.frequencies_by(rows, & &1["part"])
+
+    counts = %{
+      "collected" => length(collected),
+      "unjudged" => length(unjudged),
+      "identical_copies" => length(judged) - length(unique),
+      "near_copies_of_training" => Map.get(parts, "near_copy", 0),
+      "train" => Map.get(parts, "train", 0),
+      "held_out" => Map.get(parts, "held_out", 0)
     }
+
+    {rows, counts}
   end
 
   @doc "Is the repository in the held-out part?"
@@ -69,12 +76,30 @@ defmodule Hypatia.Replay.Corpus do
     rem(n, 10) < 3
   end
 
+  defp part(row, trained) do
+    cond do
+      not held_out?(row["repo"]) ->
+        "train"
+
+      trained |> Map.get(kind(row), []) |> Enum.any?(&near_copy?(&1, row["sketch"])) ->
+        "near_copy"
+
+      true ->
+        "held_out"
+    end
+  end
+
   # One row for each recipe, category and file content. The lowest id stays, so
   # the choice does not depend on the order of collection.
   defp unique(rows) do
     rows
+    |> Enum.group_by(&{kind(&1), &1["blob_sha256"] || &1["id"]})
+    |> Enum.map(fn {_, copies} ->
+      copies
+      |> Enum.min_by(&{&1["id"], &1["snapshot"]})
+      |> Map.put("snapshots", copies |> Enum.map(& &1["snapshot"]) |> Enum.uniq() |> Enum.sort())
+    end)
     |> Enum.sort_by(& &1["id"])
-    |> Enum.uniq_by(&{kind(&1), &1["blob_sha256"] || &1["id"]})
   end
 
   defp kind(row), do: {row["recipe_id"], row["category"]}

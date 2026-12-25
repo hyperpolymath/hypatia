@@ -161,17 +161,7 @@ defmodule Hypatia.Replay.Collector do
 
   @doc false
   def route_one(finding, repo, tree, language, opts) do
-    one = [%{repo: repo, scan: %{"weak_points" => [finding], "program_path" => tree}}]
-
-    pattern =
-      :global.trans({__MODULE__, self()}, fn ->
-        File.rm(Path.join(Hypatia.Paths.patterns(), "registry.json"))
-        {:ok, registry} = PatternRegistry.sync_from_scans(one)
-        [pattern] = Map.values(registry["patterns"])
-        pattern
-      end)
-
-    routed = pattern |> Map.put("routed_repo", repo) |> TriangleRouter.route(repo, language)
+    routed = routed_action(finding, repo, tree, language)
     {:ok, [entry]} = DispatchManifest.compile([routed])
 
     with recipe_id when is_binary(recipe_id) <- entry["recipe_id"],
@@ -190,6 +180,26 @@ defmodule Hypatia.Replay.Collector do
     else
       _ -> nil
     end
+  end
+
+  @doc """
+  The action that the production code routes one finding to.
+
+  It writes the pattern registry of the configured store, so the caller points
+  `:verisimdb_data_path` at a throwaway store first.
+  """
+  def routed_action(finding, repo, tree, language) do
+    one = [%{repo: repo, scan: %{"weak_points" => [finding], "program_path" => tree}}]
+
+    pattern =
+      :global.trans({__MODULE__, self()}, fn ->
+        File.rm(Path.join(Hypatia.Paths.patterns(), "registry.json"))
+        {:ok, registry} = PatternRegistry.sync_from_scans(one)
+        [pattern] = Map.values(registry["patterns"])
+        pattern
+      end)
+
+    pattern |> Map.put("routed_repo", repo) |> TriangleRouter.route(repo, language)
   end
 
   # The order of dispatch-runner.sh: the script of the manifest entry, then the
