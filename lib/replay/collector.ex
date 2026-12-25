@@ -61,7 +61,8 @@ defmodule Hypatia.Replay.Collector do
     File.mkdir_p!(Path.join(root, "home"))
 
     try do
-      with :ok <- clone(Keyword.fetch!(opts, :url), opts[:before], tree, root),
+      with :ok <- sandbox(root),
+           :ok <- clone(Keyword.fetch!(opts, :url), opts[:before], tree, root),
            {:ok, commit, committed_at} <- head(tree, root),
            {:ok, scan} <- scan(tree, opts) do
         findings = findings(scan)
@@ -86,6 +87,15 @@ defmodule Hypatia.Replay.Collector do
   end
 
   # ── Repository and scanner ─────────────────────────────
+
+  # Without a network namespace no script runs, and the exit code of `unshare` would
+  # read as the failure of a recipe.
+  defp sandbox(root) do
+    case run("unshare", ["-n", "true"], root, 60) do
+      {_, 0} -> :ok
+      {out, code} -> {:error, {:no_sandbox, code, String.slice(out, 0, 200)}}
+    end
+  end
 
   # `before` is a date: the tree is the last commit of the default branch before
   # that date. Such a clone has the history, and fetches only the files it needs.
@@ -122,12 +132,14 @@ defmodule Hypatia.Replay.Collector do
     end
   end
 
-  defp scan(tree, opts) do
+  @doc false
+  # A scan that stopped is no scan, also when it left a report. A scan that finished
+  # may have gaps, and `left_in_file/4` looks at those.
+  def scan(tree, opts) do
     root = Path.dirname(tree)
     out = Path.join(root, "scan.json")
     File.rm(out)
 
-    # Exit codes above 0 also report partial coverage; the report decides.
     {_, code} =
       run(
         Keyword.fetch!(opts, :scanner),
@@ -136,7 +148,8 @@ defmodule Hypatia.Replay.Collector do
         600
       )
 
-    with {:ok, text} <- File.read(out),
+    with 0 <- code,
+         {:ok, text} <- File.read(out),
          {:ok, %{"weak_points" => points} = scan} when is_list(points) <- Jason.decode(text) do
       {:ok, scan}
     else
@@ -263,7 +276,7 @@ defmodule Hypatia.Replay.Collector do
       case seen.rescan do
         {:ok, scan} when is_binary(file) and file != "" ->
           index = scan |> findings() |> findings_index()
-          left = Map.get(index, {clean(file), category}, 0)
+          left = left_in_file(scan, seen.tree, file, category)
 
           introduced =
             Enum.count(index, fn {{f, _} = key, n} ->
@@ -303,18 +316,44 @@ defmodule Hypatia.Replay.Collector do
   @doc """
   The verdict of one finding from what the rescan shows.
 
-  `left` is the number of weak points of the category that the rescan has in the
-  file. The exit code never makes a verdict better: it only names the failure.
+  `left` is what `left_in_file/4` says, and `nil` there is no verdict. The exit code
+  never makes a verdict better: it only names the failure.
   """
   def verdict(left, file_changed, anything_changed, exit_code) do
     cond do
-      exit_code in @timed_out -> "unjudged"
+      exit_code in @timed_out or is_nil(left) -> "unjudged"
       left == 0 and anything_changed -> "verified"
       left == 0 -> "unjudged"
       exit_code != 0 -> "failed"
       file_changed -> "incomplete"
       true -> "no_op"
     end
+  end
+
+  @doc """
+  How many weak points of the category the scan has in the file, or `nil` when the
+  scan cannot say that there are none:
+
+    * it did not analyse the file, for example because it could not parse it;
+    * it has a weak point of the category that names no file (the rule of
+      `Hypatia.OutcomeTracker.verify_fix/5`).
+  """
+  def left_in_file(scan, tree, file, category) do
+    findings = findings(scan)
+
+    case Map.get(findings_index(findings), {clean(file), category}, 0) do
+      0 ->
+        unplaced = Enum.any?(findings, &(&1["category"] == category and clean(&1["file"]) == ""))
+        if analysed?(scan, Path.join(tree, clean(file))) and not unplaced, do: 0
+
+      n ->
+        n
+    end
+  end
+
+  defp analysed?(scan, path) do
+    inputs = get_in(scan, ["coverage", "inputs"]) || []
+    Enum.any?(inputs, &(&1["path"] == path and &1["status"] == "analyzed"))
   end
 
   defp findings_index(findings) do
