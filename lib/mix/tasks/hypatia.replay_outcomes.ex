@@ -63,7 +63,10 @@ defmodule Mix.Tasks.Hypatia.ReplayOutcomes do
     owner = Keyword.get(opts, :owner, "hyperpolymath")
     if blobs = opts[:blobs], do: File.mkdir_p!(blobs)
 
-    work = Path.join(System.tmp_dir!(), "hypatia-replay-#{System.unique_integer([:positive])}")
+    # `unique_integer` is unique inside one VM only. With it, two runs at the same
+    # time shared this directory, and each overwrote the recipes of the other.
+    work = Path.join(System.tmp_dir!(), "hypatia-replay-#{System.pid()}")
+    if File.exists?(work), do: Mix.raise("#{work} is there already: another run, or its remains")
     store = Path.join(work, "store")
     File.mkdir_p!(Path.join(store, "patterns"))
     # The routing reads the shipped recipes and writes a registry of its own.

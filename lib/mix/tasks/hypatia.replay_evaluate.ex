@@ -99,7 +99,7 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
   end
 
   defp evaluate(corpus, receipt, fresh) do
-    store = Path.join(System.tmp_dir!(), "hypatia-e5-#{System.unique_integer([:positive])}")
+    store = Path.join(System.tmp_dir!(), "hypatia-e5-#{System.pid()}")
     File.mkdir_p!(store)
     File.cp_r!(Hypatia.Paths.recipes(), Path.join(store, "recipes"))
     Application.put_env(:hypatia, :verisimdb_data_path, store)
