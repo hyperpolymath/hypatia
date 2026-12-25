@@ -40,6 +40,14 @@ defmodule Hypatia.Neural.FixOutcomeTest do
     assert FixOutcome.predict(head, %{}).is_novel
   end
 
+  test "outcomes of one single kind of finding make every other finding novel" do
+    one = finding(".sh", 1)
+    head = FixOutcome.train(List.duplicate({one, true}, 380) ++ List.duplicate({one, false}, 20))
+    assert %{is_novel: false, probability: p} = FixOutcome.predict(head, one)
+    assert_in_delta p, 0.95, 0.01
+    assert %{is_novel: true} = FixOutcome.predict(head, finding(".yml", 1))
+  end
+
   test "the same examples in any order give the same network" do
     a = FixOutcome.train(examples())
     b = examples() |> Enum.reverse() |> FixOutcome.train()
