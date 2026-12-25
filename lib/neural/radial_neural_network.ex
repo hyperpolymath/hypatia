@@ -398,13 +398,10 @@ defmodule Hypatia.Neural.RadialNeuralNetwork do
 
   defp compute_widths(centers) do
     Enum.map(centers, fn center ->
-      distances =
-        Enum.map(centers, fn other ->
-          if other == center, do: 999.0, else: euclidean_distance(center, other)
-        end)
-
-      nearest = Enum.min(distances, fn -> 1.0 end)
-      max(nearest * @width_scale, 0.01)
+      # A center without another one says nothing about how wide it reaches, so it
+      # reaches no further than itself: everything else is novel.
+      others = for other <- centers, other != center, do: euclidean_distance(center, other)
+      max(Enum.min(others, fn -> 0.0 end) * @width_scale, 0.01)
     end)
   end
 
