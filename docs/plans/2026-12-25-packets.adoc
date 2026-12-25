@@ -231,3 +231,5 @@ These cannot be done inside this repo by a helper, or are open-ended programmes.
 . Close issue 865 as done?
 . P09: go ahead with one parsed workflow model?
 . Merge the four overlapping ruleset issues into one?
+. Q05: may the two sources the argued rows rest on be vendored or imported, so the correspondence can be checked rather than argued?
+. Q01: if retraction is already on a scan or dispatch path, may the ledger row move from open?
