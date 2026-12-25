@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Hypatia packet plan, 25 December 2026
+
+Base: `main` at 120da96. Source: the 44 open issues and 7 open PRs listed by
+the GitHub API on this date. Each packet is one job a smaller model can carry out.
+
+Status words used below:
+
+* *checked*: the claim was confirmed by reading the named file at 120da96.
+* *not checked*: taken from the issue title only; the first step of the packet is to confirm it.
+
+Nothing in this plan was run. No test or build command below has been tried: all are "not tested".
+
+== Reserved, do not touch
+
+* Branch `claude/kautz2-true-outcomes` (another thread).
+* PR 1324 (router licence cap) and PR 1327 (Agda lanes in the pinned proof image). Any packet that would edit the router choke point or the proof CI lanes waits for these to merge.
+* Branch `claude/fable-hard-1225` (hardest reasoning job).
+* Any module named `Safe*`.
+
+== Jobs dropped as already done
+
+* *Issue 865* (secret_detected carve-out for `harvested-registry/`): done. `lib/hypatia/scanner_suppression.ex:63-67` already maps `"secret_detected" => ["harvested-registry/"]`. Left for Jonathan to close; see P10 for the one remaining test check.
+* *Issue 893* (hardcoded fleet path): partly done. `config/config.exs:11` reads `HYPATIA_FLEET_PATH`. Three hardcoded fallbacks remain; see P03.
+* *Issue 1257* (restore Rust caching): partly done. `.github/workflows/ci.yml:175,189` use `actions/cache/restore` and `/save`, pinned. Not checked whether these cover the Rust build; see P11.
+* *Issue 906* (harden-runner in `roadmap-sync.yml`): `harden-runner` appears once in that file. Not checked that it covers every job that references secrets; see P11.
+
+== Packets, most important first
+
+=== P01. Fix the binary_to_term rule (absorbs 1042)
+
+* Goal: the rule must not fire on calls that pass `[:safe]`.
+* Files: `lib/rules/code_safety.ex` (rule near line 491), its test under `test/rules/`.
+* Change: checked: the pattern matches every `:erlang.binary_to_term(` call, while the description says "without :safe". Narrow the match so a call whose arguments contain `:safe` is not reported. The rule id on it is `:elixir_send_unsanitised`; check whether the id is misnamed and report, do not rename without asking. Find any second binary_to_term rule (`grep -n binary_to_term lib/rules/*.ex`) and treat it the same way.
+* Command: `mix test test/rules/` (not tested).
+* Done when: a new test shows `binary_to_term(x, [:safe])` gives no finding and `binary_to_term(x)` still does.
+* Do not touch: severity, CWE, other rules.
+* Depends on: none. Suits: Haiku.
+
+=== P02. eval_in_shell only in command position (absorbs 892)
+
+* Goal: stop matching the word "eval" in prose, names and strings.
+* Files: `lib/rules/cicd_rules.ex` (rule at line 720), matching test file.
+* Change: checked: the pattern is the bare word `eval` between word boundaries. Replace it with a pattern that needs `eval` at the start of a command: at line start, or after a semicolon, a logical and, a logical or, a pipe, a command substitution, `then` or `do`, allowing leading spaces.
+* Command: `mix test test/rules/` (not tested).
+* Done when: tests show `eval "$x"` and `foo && eval $y` are reported; a comment saying "evaluate", `name: eval-job`, `echo "eval"` and `--eval-mode` are not.
+* Do not touch: `skip_comment_lines`, `applies_to`.
+* Depends on: none. Suits: Haiku.
+
+=== P03. Remove the remaining hardcoded fleet paths (absorbs 893)
+
+* Goal: one source of truth for the fleet path.
+* Files: `lib/paths.ex:18-25`, `lib/self_diagnostics.ex:35`, `lib/fleet_dispatcher.ex:794`.
+* Change: checked: all three still name `~/Documents/hyperpolymath-repos/gitbot-fleet`. Make the latter two call the function in `lib/paths.ex`; make `paths.ex` fall back to the `:fleet_path` application setting only. Update the doc comment.
+* Command: `mix test` on the tests for those three modules (not tested); then `grep -rn "Documents/hyperpolymath-repos" lib config` must print nothing.
+* Done when: the grep is empty and tests pass.
+* Do not touch: `config/test.exs`.
+* Depends on: none. Suits: Haiku.
+
+=== P04. Wire the SHA-bump propagation rule (absorbs 421)
+
+* Goal: the rule runs in a scan.
+* Files: `lib/rules/sha_bump_propagation.ex` (exists, with `test/rules/sha_bump_propagation_test.exs`), plus the rule registry and dispatch module.
+* Change: checked: no other file under `lib/` mentions `sha_bump` or `ShaBumpPropagation`, so the rule is not registered. Find how a neighbouring rule module is registered (`grep -rn "CicdRules" lib`) and register this one the same way.
+* Command: `mix test test/rules/sha_bump_propagation_test.exs` (not tested).
+* Done when: a new test shows the rule fires through the normal scan entry point, not only when called directly.
+* Do not touch: the rule's logic.
+* Depends on: none. Suits: Sonnet.
+
+=== P05. Deterministic scan output (absorbs 676; records 866 as out of repo)
+
+* Goal: two scans of the same tree give byte-identical output.
+* Files: not checked. Start with `grep -rn "Jason.encode" lib/hypatia` to find the emit boundary.
+* Change: sort every emitted array by a stable key at the emit boundary; make language classification independent of file-walk order.
+* Command: run the scanner twice on a fixture tree and `diff` the two outputs (not tested).
+* Done when: a test runs the scan twice and asserts equality.
+* Do not touch: the verisimdb writer; it is outside this repo (issue 866), so only note it.
+* Depends on: none. Suits: Sonnet.
+
+=== P06. RE010 provenance check (absorbs 978)
+
+* Goal: a `run-id` input or an `attestations` permission alone must not count as artefact provenance.
+* Files: `lib/rules/research_extensions.ex` (RE010 section at about line 1719), its test.
+* Change: not checked beyond the rule's location. Read the RE010 function, confirm the issue's claim, then require an actual verification step.
+* Command: `mix test` on the research-extensions test file (not tested).
+* Done when: tests cover run-id only (finding), attestations permission only (finding), real verification step (no finding).
+* Depends on: none. Suits: Sonnet.
+
+=== P07. SSRF rule and OWASP crosswalk (absorbs part of 889)
+
+* Goal: add a CWE-918 rule and a crosswalk table.
+* Files: new rule beside `lib/rules/code_safety.ex`; new doc under `docs/rules/`.
+* Change: checked: a search of `lib/` for `CWE-918` and `ssrf` finds nothing. Add one rule for request calls whose URL comes from a variable, with tests. The adapter part of issue 889 is P12.
+* Command: `mix test test/rules/` (not tested).
+* Done when: positive and negative tests pass; the crosswalk lists every existing CWE in `lib/rules/`.
+* Depends on: none. Suits: Sonnet.
+
+=== P08. Scan crash, exit 139 (absorbs 979)
+
+* Goal: find why a repeat scan segfaults.
+* Files: not checked. Likely the native code under `ffi/` or `src/`.
+* Change: reproduce first; report the stack. Do not guess a fix.
+* Done when: a reproducer and a root cause are written up, or a clear "cannot reproduce" with the commands used.
+* Depends on: none. Suits: Opus.
+
+=== P09. One parsed workflow model (absorbs 971, 919)
+
+* Goal: every workflow rule reads one parsed structure instead of regex on text. P02 and P06 are the short-term fixes; this is the long-term one.
+* Files: `lib/rules/cicd_rules.ex`, `lib/rules/research_extensions.ex`.
+* Change: design note first, under `docs/design/`; no code until Jonathan agrees.
+* Depends on: P02, P06 merged. Suits: Opus for the design, Sonnet for the migration.
+
+=== P10. Scanner test fixtures and GitGuardian (absorbs 887; closes the check on 865)
+
+* Goal: stop the false positive on `test/scanner_suppression_test.exs`.
+* Files: that test file. Checked: no `.gitguardian.yaml` or `.gitguardian.yml` at the repo root.
+* Change: build the fake secrets at run time by joining parts, so no literal secret-shaped string is in the file. Do not add an ignore file: that would weaken a check, which is Jonathan's decision.
+* Also confirm a test covers the `harvested-registry/` carve-out; if so, say issue 865 can be closed.
+* Command: `mix test test/scanner_suppression_test.exs` (not tested).
+* Depends on: none. Suits: Haiku.
+
+=== P11. Small CI confirmations (absorbs 1257, 906, 916)
+
+* Goal: confirm or finish three small CI items.
+* Files: `.github/workflows/ci.yml`, `roadmap-sync.yml`, `security-policy.yml`.
+* Change: (a) say whether the cache steps at `ci.yml:175-189` cover the Rust build; if not, add a pinned cache step in the same style. (b) List jobs in `roadmap-sync.yml` that use secrets and lack `harden-runner`. (c) List the three failures in `security-policy.yml` and fix each at its cause.
+* Do not touch: the proof lanes (PR 1327). Never remove or loosen a check.
+* Depends on: PR 1327 merged, PR 1326 decided. Suits: Sonnet.
+
+=== P12. Adapter rate-limit and redirect handling (rest of 889)
+
+* Goal: adapters honour HTTP 429 and a redirect policy.
+* Files: `adapters/` (not checked).
+* Depends on: P07. Suits: Sonnet.
+
+=== P13. ci-health sweep honesty (absorbs 1251, 683, 638)
+
+* Goal: a repository the sweep could not read is reported as "unread", never "healthy"; the allowlist is not wiped after it is healed.
+* Files: not checked. Start with `grep -rn "ci_health" lib .github scripts`.
+* Done when: a test feeds an unreadable repository and sees "unread".
+* Depends on: none. Suits: Sonnet.
+
+=== P14. Consonance cases (absorbs 1290)
+
+* Goal: add the three cases named in the issue: warrant expiry, duplicate witness, exact retraction.
+* Files: not checked. Follows the proof rules: no waiver, and a failing control for each.
+* Depends on: check it does not overlap `claude/fable-hard-1225`. Suits: needs deep reasoning.
+
+=== P15. Event chain E0 to E5 (absorbs 984)
+
+* Goal: split the programme into one packet per stage. Planning only.
+* Depends on: none. Suits: Opus.
+
+=== P16. Mirror to forges (absorbs 845)
+
+* Goal: fix the empty Gitea host variable in the mirror workflow. The rejected Disroot and Bitbucket keys need Jonathan.
+* Files: the mirror workflow under `.github/workflows/` (not checked).
+* Depends on: none. Suits: Haiku for the variable.
+
+=== P17. Dependency PRs (1320, 1321, 1322, 1323, 1326)
+
+* Goal: one note per PR saying whether CI is green and whether the bump is major. PR 1322 (`jiff`) is labelled major: read its changelog first.
+* Change: report only. Do not merge.
+* Depends on: none. Suits: Haiku.
+
+== Not packets: estate, programme and owner items
+
+These cannot be done inside this repo by a helper, or are open-ended programmes. They are listed so nothing is lost.
+
+* Estate CI and rulesets: 463 (billing wall, p0), 585, 519, 473, 520, 523, 464, 556, 990, 991, 471. These overlap heavily; 585, 519, 473 and 990 look like one problem (required checks that cannot be satisfied, leading to bypass merges) and could be one tracking issue. Judged from titles only.
+* Programmes and designs: 1275, 1217, 1051, 1277 (gated on another decision), 886 (roadmap tracker), 1316.
+* Owner queues: 465, 466, 485.
+
+== Decisions only Jonathan can make
+
+. Issue 864: `.machine_readable/MUST.contractile` is said to require that the Logtalk engine be preserved, yet no file directly under `lib/` is named for Logtalk (checked by file name only; the contractile line itself was not found by a search for "logtalk"). Keep the rule or retire it?
+. Issue 463: the Actions spending limit. Nothing else in the estate CI list can be confirmed until this is cleared.
+. Issues 585, 519, 473, 990: de-require the checks that cannot be satisfied, or make them report on every PR?
+. Issue 887: is a GitGuardian ignore entry acceptable if P10's run-time fixtures are not enough?
+. Issue 845: new keys for Disroot and Bitbucket, or drop those mirrors?
+. PR 1322: accept the major `jiff` bump?
+. Close issue 865 as done?
+. P09: go ahead with one parsed workflow model?
+. Merge the four overlapping ruleset issues into one?
