@@ -123,6 +123,49 @@ defmodule Hypatia.ScannerSuppression do
     ".hypatia-baseline.json"
   ]
 
+  # Frozen history: the standards verdict grid reports, but never grades, what
+  # sits under its `scope-excludes` input (hypatia-scan-reusable.yml), whose
+  # default this mirrors. A workflow that passes that input as
+  # HYPATIA_SCOPE_EXCLUDES gives the scan the grid's own list.
+  @frozen_history_env "HYPATIA_SCOPE_EXCLUDES"
+  @frozen_history_default "9-archive/"
+
+  # Never scoped out: a leaked credential is leaked wherever it is kept, and
+  # the language ban is total (see suppressed?/4).
+  @never_frozen [
+    {"cicd_rules", "banned_language_file"},
+    {"security_errors", "secret_detected"}
+  ]
+
+  @doc """
+  Path prefixes the scan treats as frozen history: the comma-separated
+  `HYPATIA_SCOPE_EXCLUDES`, or `9-archive/` when it is unset. An empty value
+  excludes nothing, as the grid's `scope-excludes: ""` does.
+  """
+  def frozen_history_prefixes do
+    @frozen_history_env
+    |> System.get_env(@frozen_history_default)
+    |> String.split(",", trim: true)
+  end
+
+  @doc """
+  Return true if a finding is left out of the scan because `file` is frozen
+  history. Prefixes match the start of the repo-relative path only.
+  """
+  def frozen_history?(file, rule_module, rule_type, opts \\ [])
+
+  def frozen_history?(_file, "secret_scanning_alerts", _rule_type, _opts), do: false
+
+  def frozen_history?(file, rule_module, rule_type, opts) do
+    rel =
+      file
+      |> relative(Keyword.get(opts, :repo_path))
+      |> String.replace_prefix("./", "")
+
+    {rule_module, rule_type} not in @never_frozen and
+      String.starts_with?(rel, frozen_history_prefixes())
+  end
+
   @doc """
   Return true if (rule_module, rule_type) is suppressed for `file` by either
   the built-in defaults or the repo's `.hypatia-ignore`.

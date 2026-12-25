@@ -7,8 +7,13 @@
     "PA011-dynamic-apply",
     "PA011-dynamic-apply-3"
   ],
-  "target_categories": ["DynamicCodeExecution"],
-  "languages": ["elixir", "erlang"],
+  "target_categories": [
+    "DynamicCodeExecution"
+  ],
+  "languages": [
+    "elixir",
+    "erlang"
+  ],
   "confidence": 0.65,
   "auto_fixable": false,
   "fix_script": "fix-dynamic-code-exec.sh",
@@ -18,5 +23,8 @@
   "proven_module": null,
   "formally_proven": false,
   "successful_fixes": 0,
-  "failed_fixes": 0
+  "failed_fixes": 0,
+  "fix_scope": {
+    "hold": "0 of 47 findings removed; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+  }
 }

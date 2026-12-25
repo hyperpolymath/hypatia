@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= NS-06: recipes that hold back, fixed before the fresh data
+:toc:
+:toclevels: 2
+
+Date: 2026-12-25. It follows xref:NS-05-e5-result.adoc[NS-05], which found that 94%
+of the fixes that routing dispatches leave the finding in place.
+
+== What was decided on training repositories only
+
+The figures below come from the training part of the E5 corpus. The held-out part
+of E5 has been read, so its repositories are _spent_: nothing here was tuned on
+them, and they are not evaluated again.
+
+[cols="3,2,4",options="header"]
+|===
+|Recipe |Dispatched, held |Decision
+
+|`recipe-unwrap-to-match` (`PanicPath`) |950, 0 |Hold. The script adds comments.
+|`recipe-fix-proven-substitute` (`PathTraversal`) |901, 123 |Scope: shell files. All 123 are there.
+|`recipe-fix-sql-injection` (`CommandInjection`) |601, 0 |It no longer claims `CommandInjection`.
+|`recipe-fix-hardcoded-secrets` |135, 16 |Scope: Elixir files. All 16 are there.
+|`recipe-unsafe-ffi-wrapper` |53, 0 |Hold
+|`recipe-dynamic-apply-to-dispatch` |47, 0 |Hold
+|`recipe-deno-least-privilege` |45, 13 |Scope: shell files and files with no extension. All 13 are there.
+|`recipe-atom-exhaustion` |34, 0 |Hold
+|`recipe-safe-deserialize` |26, 0 |Hold
+|`recipe-unchecked-error` |22, 0 |Hold
+|===
+
+*`CommandInjection` has no working fix.* NS-05 recommended its own recipe,
+`recipe-fix-command-injection`. That was wrong. On 300 training findings its script
+removes none and stops with an error on 113. The quoting and `eval` scripts of the
+fleet remove none, and the automatic quoting of ShellCheck removes 2. So the
+category is held for a person.
+
+*One new fix.* `fix-workflow-tmp.sh` puts `${{ runner.temp }}` in place of a fixed
+name in the shared temporary directory of a GitHub workflow. On 560 distinct
+training workflows, taken one file at a time, it changed 545 and `actionlint`
+reported no new error in any. It leaves a file alone when it cannot be sure.
+
+A finding that no recipe can fix is `control`: it is reported to a person.
+
+== Fresh data
+
+* Repositories: the 82 names in `data/verisim/replay/e6-fresh-repositories.txt`.
+  They are the public repositories that `list_repos` showed and whose name is not
+  among the 586 that E5 tried, whatever the owner. No finding of any of them has
+  been looked at.
+* Dates: the five of NS-04.
+* Two collections of the same repositories: the recipes of `main` (_before_), and
+  the recipes of this change with `fix-workflow-tmp.sh` added to a copy of the
+  fleet's scripts (_after_). The fleet does not have that script yet.
+* Copies are removed as in NS-04, and a fresh row whose file is a near copy of a
+  training file is not used.
+
+== Amendment 1, 2026-12-25 08:16 UTC, before any fresh result was read
+
+`fix-workflow-tmp.sh` had a defect that neither the rescan nor `actionlint` shows.
+It moved `/tmp/name` and left a bare `/tmp`, so a job that unpacks with `-C /tmp` and
+then uses `/tmp/zig-x` would have come apart, with the finding "gone". It was found
+by reading a training workflow while its test was written. The script now moves
+every use in a file, or none. On the 560 training workflows the same 545 are
+changed, with no new `actionlint` error.
+
+The _after_ collection had started. It was stopped, its files are not used, and it
+runs again from the start with the corrected script. Only the number of
+repositories done had been looked at.
+
+This is also a limit of every figure here: "gone after a rescan" is not "correct".
+
+== Question 1: do the recipes do better?
+
+Over the fresh findings (repository, category and file content), with no network.
+It passes only when all three hold:
+
+. Precision _after_ minus precision _before_ is above 10 points, and so is the
+  lower bound of its 95% interval (bootstrap by repository, as in NS-04).
+. _After_ dispatches at least as many verified fixes as _before_.
+. No verified fix of _after_ breaks the syntax of a shell, Elixir or JSON file, or
+  adds an `actionlint` error to a workflow.
+
+== Question 2: does the network still add anything?
+
+The rules of NS-04 (R0 to R7) without a change, with the routing of _after_ as `S0`,
+the training repositories collected again with it as the training part, and the
+fresh repositories as the held-out part. The network keeps the size of NS-05 (80
+centers, ridge 0.001).
+
+A likely outcome is that it does not pass: when the recipes hold back what they
+cannot fix, less is left for a network to hold back. That would be a good result for
+dispatch and a negative one for K2, and it will be reported as such.
+
+If the fresh part has fewer than the 200 rows or the 30 positives and negatives of
+R1, question 2 has no answer yet, and the report says that.
+
+No outcome here is a production outcome, so no reading here sets `measured_receipt`.
