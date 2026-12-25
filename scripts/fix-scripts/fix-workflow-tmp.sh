@@ -11,9 +11,13 @@
 #   * a use is outside `steps:` (GitHub has no `runner` context there);
 #   * a use sits in a longer path or a pattern, or on a line that also names
 #     docker, podman or a mount, where the name means something else;
-#   * a job runs on Windows or in a container;
+#   * a use sits inside an expression, where the new text would not be expanded;
+#   * a job runs on Windows or in a container, or a step is a `docker://` action;
 #   * a tracked file that is not a workflow uses one of the same names. Another
 #     workflow is no conflict: its jobs run on other machines.
+#
+# It cannot see that an action named by its repository runs in a container of its
+# own. A person has to look at that.
 #
 # Usage: fix-workflow-tmp.sh <repo-path> [<finding-json>]
 set -euo pipefail
@@ -25,23 +29,33 @@ fixed=0 left=0
 # Print the rewritten workflow, or exit 3 and name the reason on stderr.
 rewrite() {
   awk -v bare="${shared%/}" '
+    # Is the end of this text inside an expression that began in it, or before it?
+    function inside(text, was,    from, to) {
+      while (1) {
+        if (was) { to = index(text, "}}"); if (!to) return 1; text = substr(text, to + 2); was = 0 }
+        else { from = index(text, "${{"); if (!from) return 0; text = substr(text, from + 3); was = 1 }
+      }
+    }
     function refuse(why) { print why > "/dev/stderr"; refused = 1; exit 3 }
     {
-      line = $0
+      line = $0; within = carry; carry = inside(line, within)
       match(line, /^ */); indent = RLENGTH
       body = substr(line, indent + 1)
       if (body == "" || body ~ /^#/) { print line; next }
       if (body ~ /^runs-on:.*[Ww]indows/) refuse("a Windows job")
       if (body ~ /^container:/) refuse("a job in a container")
+      if (body ~ /^(- +)?uses: *["\047]?docker:/) refuse("a step in a container")
       if (in_steps && (indent < steps || (indent == steps && body !~ /^- /))) in_steps = 0
       if (!in_steps && body ~ /^steps: *(#.*)?$/) { in_steps = 1; steps = indent; print line; next }
       if (!index(line, bare)) { print line; next }
       if (!in_steps) refuse("a use outside steps")
+      if (body ~ /^(- +)?if:/) refuse("a use inside an expression")
       if (line ~ /docker|podman|--volume|--mount/) refuse("a use with a container")
       # Every use moves, also the bare directory (`-C`, `cd`): moving only the
       # names in it would take the parts of one job to different places.
       out = ""; rest = line
       while ((at = index(rest, bare)) > 0) {
+        if (inside(substr(line, 1, length(line) - length(rest) + at - 1), within)) refuse("a use inside an expression")
         before = (at > 1) ? substr(rest, at - 1, 1) : " "
         after = substr(rest, at + length(bare), 1)
         if (after == "/") {

@@ -5,7 +5,7 @@
 defmodule Hypatia.FixScopeTest do
   use ExUnit.Case, async: false
 
-  alias Hypatia.{DispatchManifest, RecipeMatcher}
+  alias Hypatia.{DispatchManifest, PatternAnalyzer, PatternRegistry, RecipeMatcher}
   alias Hypatia.Replay.Collector
 
   @shipped Path.expand("../data/verisim/recipes", __DIR__)
@@ -49,6 +49,65 @@ defmodule Hypatia.FixScopeTest do
           {"scripts/a.sh", @embedded}
         ] do
       assert decide("PathTraversal", tmp(file, note)) == {"report_only", nil}, file
+    end
+  end
+
+  # The pipeline sees all repositories at once, and a pattern keeps one description
+  # for all of them.
+  describe "in one scan of several repositories" do
+    defp scan(repo, files) do
+      points =
+        for file <- files,
+            do: %{
+              "category" => "PathTraversal",
+              "severity" => "Medium",
+              "description" => tmp(file)
+            }
+
+      %{repo: repo, scan: %{"program_path" => ".", "weak_points" => points}}
+    end
+
+    defp routed(scans, only \\ nil) do
+      {:ok, registry} = PatternRegistry.sync_from_scans(scans)
+      route = PatternAnalyzer.router(only || scans, %{})
+
+      for pattern <- Map.values(registry["patterns"]),
+          repo <- pattern["repos_affected_list"],
+          action <- route.(pattern, repo) do
+        case action do
+          {_, recipe, own} -> {repo, recipe["id"], own["description"]}
+          {:control, own} -> {repo, nil, own["description"]}
+        end
+      end
+      |> Enum.sort()
+    end
+
+    @workflow ".github/workflows/ci.yml"
+
+    test "each repository gets the recipe for its own file, in any order of the scan" do
+      scans = [scan("a", ["Containerfile"]), scan("b", ["x.sh"]), scan("c", [@workflow])]
+
+      for order <- [scans, Enum.reverse(scans)] do
+        assert routed(order) == [
+                 {"a", nil, tmp("Containerfile")},
+                 {"b", "recipe-fix-proven-substitute", tmp("x.sh")},
+                 {"c", "recipe-fix-workflow-tmp", tmp(@workflow)}
+               ]
+      end
+    end
+
+    test "one repository gets each recipe once, and a person gets the rest" do
+      files = ["Containerfile", "x.sh", "y.sh", @workflow, "Dockerfile"]
+
+      assert routed([scan("a", files)]) == [
+               {"a", nil, tmp("Containerfile")},
+               {"a", "recipe-fix-proven-substitute", tmp("x.sh")},
+               {"a", "recipe-fix-workflow-tmp", tmp(@workflow)}
+             ]
+    end
+
+    test "a repository whose files are not in the scan gets no recipe with a file scope" do
+      assert routed([scan("a", ["x.sh"])], []) == [{"a", nil, tmp("x.sh")}]
     end
   end
 

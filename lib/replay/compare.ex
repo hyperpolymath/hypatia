@@ -35,6 +35,7 @@ defmodule Hypatia.Replay.Compare do
       end)
 
     broken = Enum.filter(later.rows, &broken?/1)
+    unchecked = Enum.filter(later.rows, &unchecked_workflow?/1)
 
     %{
       "question" => "NS-06 question 1",
@@ -46,10 +47,11 @@ defmodule Hypatia.Replay.Compare do
         "high_95" => round6(difference.high)
       },
       "verified_with_broken_syntax" => Enum.map(broken, &"#{&1["repo"]}/#{&1["file"]}"),
+      "workflows_not_linted" => length(unchecked),
       "rules" => %{
         "Q1_1_precision" => difference.point > @margin and difference.low > @margin,
         "Q1_2_verified_fixes" => held(later.rows) >= held(before.rows),
-        "Q1_3_syntax" => broken == []
+        "Q1_3_syntax" => syntax_rule(broken, unchecked)
       }
     }
   end
@@ -101,6 +103,15 @@ defmodule Hypatia.Replay.Compare do
 
   defp broken?(row),
     do: Corpus.verified?(row) and row["syntax_before"] == true and row["syntax_after"] == false
+
+  # The collector does not lint workflows. A fix of one is no pass of the syntax
+  # rule: that takes a run of `actionlint` on the file before and after.
+  defp unchecked_workflow?(row),
+    do: Corpus.verified?(row) and row["file"] =~ ~r/\.ya?ml$/ and is_nil(row["syntax_after"])
+
+  defp syntax_rule([_ | _], _), do: false
+  defp syntax_rule([], [_ | _]), do: "not checked for workflows"
+  defp syntax_rule([], []), do: true
 
   defp ratio(_, 0), do: nil
   defp ratio(a, b), do: round6(a / b)

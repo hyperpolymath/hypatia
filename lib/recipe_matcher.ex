@@ -184,6 +184,8 @@ defmodule Hypatia.RecipeMatcher do
   """
   def in_fix_scope?(%{"fix_scope" => %{"hold" => _}}, _pattern), do: false
 
+  def in_fix_scope?(%{"fix_scope" => %{"files" => _}}, %{"files_unknown" => true}), do: false
+
   def in_fix_scope?(%{"fix_scope" => %{"files" => files} = scope}, pattern) do
     embedded = pattern |> Map.get("description", "") |> String.contains?("(embedded")
 
@@ -192,6 +194,10 @@ defmodule Hypatia.RecipeMatcher do
   end
 
   def in_fix_scope?(_recipe, _pattern), do: true
+
+  @doc "The recipes whose script edits only some files."
+  def file_scoped_recipes,
+    do: Enum.filter(all_recipes(), &match?(%{"fix_scope" => %{"files" => _}}, &1))
 
   # --- Private ---
 

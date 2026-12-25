@@ -56,6 +56,36 @@ defmodule Hypatia.TriangleRouter do
   end
 
   @doc """
+  Route what one repository has of a pattern: one action for each recipe that can
+  fix some of its findings, and one `:control` action when some have none.
+
+  `descriptions` are the repository's own (`PatternRegistry.descriptions_by_repo/1`).
+  The description in the pattern may be of a file in another repository, and a
+  recipe's `fix_scope` depends on the file. `scoped` is
+  `RecipeMatcher.file_scoped_recipes/0`; findings that no scope tells apart are
+  routed once. Without descriptions the files are unknown, and no recipe with a
+  file scope is chosen.
+  """
+  def route_findings(pattern, repo, language, descriptions, scoped)
+
+  def route_findings(pattern, repo, language, none, _scoped) when none in [nil, []],
+    do: [pattern |> Map.put("files_unknown", true) |> route(repo, language)]
+
+  def route_findings(pattern, repo, language, descriptions, scoped) do
+    descriptions
+    |> Enum.map(&Map.put(pattern, "description", &1))
+    |> Enum.uniq_by(fn finding ->
+      {infer_language(finding["description"], language),
+       Enum.map(scoped, &RecipeMatcher.in_fix_scope?(&1, finding))}
+    end)
+    |> Enum.map(&route(&1, repo, language))
+    |> Enum.uniq_by(fn
+      {tier, recipe, _} -> {tier, recipe["id"]}
+      {:control, _} -> :control
+    end)
+  end
+
+  @doc """
   Route a batch of patterns for a repo+language combination.
   Returns a list of {tier, recipe_or_nil, pattern} tuples.
   """

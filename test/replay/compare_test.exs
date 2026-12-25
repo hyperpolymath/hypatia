@@ -50,6 +50,13 @@ defmodule Hypatia.Replay.CompareTest do
     refute Compare.run(same, [broken], [])["rules"]["Q1_3_syntax"]
   end
 
+  test "a fixed workflow that nobody linted is no pass of the syntax rule" do
+    fixed = row(1, 1, "verified", %{"file" => ".github/workflows/a.yml"})
+    result = Compare.run([], [fixed], [])
+    assert result["rules"]["Q1_3_syntax"] == "not checked for workflows"
+    assert result["workflows_not_linted"] == 1
+  end
+
   test "a report is no dispatch, a copy is one row, and a near copy of training is left out" do
     held = row(1, 1, "no_op", %{"strategy_without" => "report_only"})
     copy = %{row(1, 2, "verified") | "id" => "copy", "repo" => "other"}

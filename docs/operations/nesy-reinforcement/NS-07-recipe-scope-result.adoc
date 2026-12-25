@@ -51,6 +51,41 @@ before.
   `review` tier: a person reads each change.
 * These are sandbox outcomes. They change nothing about the Kautz level.
 
+== What the review found
+
+The first version of this change would not have done in the pipeline what is measured
+above. The replay routes each finding by itself. `PatternAnalyzer` routed one
+description for each pattern in all repositories, so a `Containerfile` that came first
+in a scan held back the shell files and workflows of every other repository.
+
+The pipeline now routes what each repository has of a pattern, and dispatches each
+recipe once for it. On the 586 scans of `verisimdb-data` (3,392 pairs of a pattern and
+a repository; nothing was dispatched):
+
+[cols="3,1,1",options="header"]
+|===
+|Recipe |Routes before the repair |After
+
+|`recipe-fix-proven-substitute` (shell files) |0 |60
+|`recipe-fix-workflow-tmp` |305 |257
+|`recipe-fix-hardcoded-secrets` |14 |8
+|`recipe-deno-least-privilege` |8 |7
+|===
+
+These are routes and not outcomes: no script ran on those repositories.
+
+Three smaller repairs came with it:
+
+* `fix-workflow-tmp.sh` leaves a workflow alone when a use is inside an expression or
+  when a step is a `docker://` action. On the 950 collected workflows that use the
+  shared directory, with all 79 fresh ones, it writes the same files as before, so the
+  figures above stand. It cannot see that an action named by its repository runs in a
+  container.
+* The comparison command said that its syntax rule holds, but it does not lint
+  workflows. It now says so. `actionlint` was run by hand for this page.
+* The shipped corpus of E5 no longer holds file hashes. A secret scanner took one of
+  them for a token.
+
 == A result that was thrown away
 
 The comparison was read once on faulty data. Two collections had run at the same

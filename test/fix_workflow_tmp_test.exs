@@ -105,6 +105,14 @@ defmodule Hypatia.FixWorkflowTmpTest do
     assert fixed =~ "# see #{@shared}/note"
   end
 
+  test "a use next to an expression moves", %{repo: repo} do
+    text = workflow("      - run: cat ${{ x }} #{@shared}/a ${{ y }}")
+    write(repo, %{".github/workflows/a.yml" => text})
+    assert fix(repo) =~ "FIXED"
+    fixed = File.read!(Path.join(repo, ".github/workflows/a.yml"))
+    assert fixed =~ "cat ${{ x }} ${{ runner.temp }}/a ${{ y }}"
+  end
+
   describe "a workflow is left alone when" do
     test "a use is outside the steps", %{repo: repo} do
       left_alone(
@@ -126,6 +134,29 @@ defmodule Hypatia.FixWorkflowTmpTest do
     test "the job runs in a container", %{repo: repo} do
       text = workflow("      - run: cat #{@shared}/a", "    container: x\n")
       left_alone(repo, text, "container")
+    end
+
+    test "a step is a docker action", %{repo: repo} do
+      for prefix <- ["- uses: docker://alpine:3", "- uses: 'docker://alpine:3'"] do
+        steps = "      #{prefix}\n        with:\n          args: -c \"cat #{@shared}/a\"\n"
+        left_alone(repo, workflow(steps), "a step in a container")
+      end
+
+      named =
+        "      - name: x\n        uses: docker://a\n        with:\n          args: #{@shared}/a\n"
+
+      left_alone(repo, workflow(named), "a step in a container")
+    end
+
+    test "a use is inside an expression", %{repo: repo} do
+      for step <- [
+            "- run: cat ${{ '#{@shared}/a' }}",
+            "- run: cat ${{ x }} ${{ format('#{@shared}/a') }}",
+            "- run: |\n          cat ${{ format(\n            '#{@shared}/a') }}",
+            "- if: hashFiles('#{@shared}/a') != ''\n        run: x"
+          ] do
+        left_alone(repo, workflow("      " <> step), "inside an expression")
+      end
     end
 
     test "a use is part of a longer path or a pattern", %{repo: repo} do
