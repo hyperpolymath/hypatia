@@ -10,6 +10,20 @@ https://semver.org/[Semantic Versioning].
 
 == [Unreleased]
 
+=== Fixed
+
+==== The scanner no longer segfaults on OTP 27.3.4.19 (2026-12-25)
+
+The Erlang compiler's destructive-update pass (CVE-2026-133560) miscompiles
+some binary accumulators, and the VM then segfaults in garbage collection
+(exit 139). #1062 guarded `PinSites` against it on OTP 28. OTP 27.3.4.19 is
+affected too: the baseline gate in metadatastician/standards, which builds a
+Hypatia commit older than that guard, crashed on its own tree. The guard now
+also covers `Hypatia.Rules.WorkflowHardening` and
+`Hypatia.A2ml.RecordDialect`, and a test reads every compiled module of the
+app for the unsafe instruction. Dependencies are not covered: only OTP
+27.3.4.21, 28.5.0.11, 29.2.1 or later turns the pass off for them.
+
 === Added
 
 ==== RE011: a pipe into a quiet grep, flag-only (2026-11-18)
