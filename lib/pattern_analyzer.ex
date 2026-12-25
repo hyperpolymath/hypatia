@@ -22,6 +22,7 @@ defmodule Hypatia.PatternAnalyzer do
   alias Hypatia.HistoricalTrends
   alias Hypatia.Neural.Coordinator, as: NeuralCoordinator
   alias Hypatia.Neural.DispatchGuard
+  alias Hypatia.Neural.FixOutcome
   alias Hypatia.ScorecardIngestor
   alias Hypatia.FleetEnrolmentIngestor
 
@@ -282,26 +283,110 @@ defmodule Hypatia.PatternAnalyzer do
   # Novel findings are demoted to :control (report_only) regardless of recipe confidence.
   # For non-novel findings, the neural aggregated confidence can override the recipe's
   # static confidence when the neural prediction is lower (conservative adjustment).
-  defp enhance_with_neural(routed_actions) do
+  @doc false
+  # Public so that the K2 replay (`Hypatia.Replay.Evaluate`) runs this function
+  # and not a copy of it.
+  def enhance_with_neural(routed_actions, server \\ NeuralCoordinator) do
     Enum.map(routed_actions, fn action ->
+      action = with_code_context(action)
       pattern = DispatchGuard.recommendation_context(action)
+      recommendation = neural_recommendation(pattern, server)
 
-      case neural_recommendation(pattern) do
-        {:ok, rec} ->
-          apply_neural_recommendation(action, rec)
+      enhanced =
+        case recommendation do
+          {:ok, rec} ->
+            apply_neural_recommendation(action, rec)
 
-        :unavailable ->
-          # Missing neural checks must not leave auto-execution eligible.
-          apply_neural_recommendation(action, :unavailable)
-      end
+          :unavailable ->
+            # Missing neural checks must not leave auto-execution eligible.
+            apply_neural_recommendation(action, :unavailable)
+        end
+
+      record_neural_decision(enhanced, action, recommendation)
     end)
   end
 
+  @max_context_bytes 1_000_000
+
+  # The outcome head reads what surrounds the thing that a finding names. The
+  # scanned tree is on this machine when the finding is routed, so it is read
+  # here, once. No tree, or no such file in it, is no context: the head has an
+  # input for that. A context that is already there is kept.
+  defp with_code_context(action) do
+    pattern = extract_pattern(action)
+
+    if Map.has_key?(pattern, "code_context"),
+      do: action,
+      else: put_pattern(action, "code_context", read_code_context(pattern))
+  end
+
+  defp read_code_context(pattern) do
+    root = get_in(pattern, ["repo_paths", Map.get(pattern, "routed_repo")])
+    file = FixOutcome.file(pattern)
+
+    # The name comes from a scan, so it must stay inside the scanned tree.
+    with true <- is_binary(root) and Path.type(root) == :absolute and file != "",
+         {:ok, safe} <- Path.safe_relative(file, root),
+         path = Path.join(root, safe),
+         {:ok, %File.Stat{type: :regular, size: size}} when size <= @max_context_bytes <-
+           File.stat(path),
+         {:ok, text} <- File.read(path),
+         true <- String.valid?(text) do
+      FixOutcome.code_context(text, Map.get(pattern, "description"))
+    else
+      _ -> nil
+    end
+  end
+
+  # Record what this step did to the dispatch strategy, and on what ground, so
+  # that "the network changed a decision" is a count of records and not a claim.
+  # `cause` separates what a network said from the symbolic gates that sit in the
+  # same recommendation. DispatchManifest writes the record into the step.
+  defp record_neural_decision(enhanced, action, recommendation) do
+    record = %{
+      "from" => DispatchManifest.strategy(action),
+      "to" => DispatchManifest.strategy(enhanced),
+      "cause" => neural_cause(recommendation)
+    }
+
+    record =
+      case recommendation do
+        {:ok, %{confidence: confidence}} when is_number(confidence) ->
+          Map.put(record, "confidence", confidence)
+
+        _ ->
+          record
+      end
+
+    put_pattern(enhanced, "neural_decision", record)
+  end
+
+  defp neural_cause(:unavailable), do: "coordinator_unavailable"
+
+  defp neural_cause({:ok, rec}) do
+    outcome_trained =
+      get_in(rec, [Access.key(:confidence_readiness, %{}), Access.key(:confidence_source)]) ==
+        :fix_outcome
+
+    cond do
+      not outcome_trained -> "no_outcome_trained_network"
+      Map.get(rec, :is_novel) == true -> "fix_outcome_novel"
+      Map.get(rec, :raw_strategy) == :report_only -> "fix_outcome_probability"
+      Map.get(rec, :annealing_clamped) == true -> "outcome_maturity_gate"
+      true -> "none"
+    end
+  end
+
+  defp put_pattern({tier, recipe, pattern}, key, value),
+    do: {tier, recipe, Map.put(pattern, key, value)}
+
+  defp put_pattern({:control, pattern}, key, value), do: {:control, Map.put(pattern, key, value)}
+
   # Get a dispatch recommendation from the neural coordinator.
   # Returns {:ok, recommendation} or :unavailable if the coordinator is down.
-  defp neural_recommendation(pattern) do
+  defp neural_recommendation(pattern, server) do
     try do
-      case NeuralCoordinator.dispatch_recommendation(pattern) do
+      case NeuralCoordinator.dispatch_recommendation(pattern, server) do
         %{} = rec -> {:ok, rec}
         _ -> :unavailable
       end

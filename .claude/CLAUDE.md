@@ -13,7 +13,7 @@ Hypatia is the neurosymbolic CI/CD intelligence layer for the hyperpolymath ecos
 ## Architecture
 
 ```
-Hypatia                       # 181 Elixir source files under lib/ (recursive tree count, 2026-12-07)
+Hypatia                       # 191 Elixir source files under lib/ (recursive tree count, 2026-12-25)
 ├── Elixir pipeline          # core: pattern analysis, dispatch, learning
 ├── Merge orchestration       # 12 modules — leases, ledger, ticker (largest subsystem)
 ├── Kin subsystem             # 6 modules — contingency, arbiter, gate, watchdog
@@ -178,6 +178,7 @@ OutcomeTracker.record_outcome()         -- Feedback loop
 | `liquid_state_machine.ex` | Reservoir | Temporal anomaly detection in event streams |
 | `echo_state_network.ex` | Reservoir | Confidence trajectory forecasting + drift detection |
 | `radial_neural_network.ex` | RBF | Finding similarity, novelty detection, classification |
+| `fix_outcome.ex` | RBF, logistic | Outcome head of the RBF network: the probability that a fix holds. Trained on rescan-verified outcomes only (`data/verisim/replay/`, qualified log rows); when trained it alone gives the coordinator confidence, demote-only |
 | `graph_neural_network.ex` | GNN | Structural learning over the repo/finding graph |
 | `variational_autoencoder.ex` | VAE | **Placeholder.** Encodes nothing yet: the latent vector is all zeros and the cluster is always 0. Its result says `placeholder: true` and it has weight 0.0 in the derived confidence |
 | `sequence_model.ex` | Sequence | Sequential dispatch modelling |

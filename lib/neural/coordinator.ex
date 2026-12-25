@@ -47,6 +47,10 @@ defmodule Hypatia.Neural.Coordinator do
   Weights are renormalized over contributors. GNN/VAE placeholders, the
   sequence heuristic and trust routing have no confidence weight.
 
+  When the outcome head of the RBF network (`Hypatia.Neural.FixOutcome`) is
+  trained, its probability that the fix holds is the confidence, alone. It is
+  the only score here that was fitted to rescan-verified outcomes.
+
   `confidence_readiness` describes local training bookkeeping for this round,
   checked against coordinator-owned model state. It does not attest corpus
   identity, calibration, held-out evaluation or operational qualification.
@@ -67,6 +71,7 @@ defmodule Hypatia.Neural.Coordinator do
     LiquidStateMachine,
     EchoStateNetwork,
     RadialNeuralNetwork,
+    FixOutcome,
     Persistence,
     SourceStore
   }
@@ -78,6 +83,8 @@ defmodule Hypatia.Neural.Coordinator do
     lsm: nil,
     esn: nil,
     rbf: nil,
+    # Outcome head of the RBF network: trained on rescan-verified outcomes only
+    fix_outcome: nil,
     # Lifecycle
     cycle_count: 0,
     last_cycle: nil,
@@ -112,7 +119,9 @@ defmodule Hypatia.Neural.Coordinator do
     :missing_expert_selection,
     :missing_model_state,
     :missing_output,
-    :invalid_output
+    :invalid_output,
+    # Trained, but not on outcomes, while the outcome head gives the confidence.
+    :not_outcome_trained
   ]
 
   # ── GenServer API ───────────────────────────────────────
@@ -135,7 +144,9 @@ defmodule Hypatia.Neural.Coordinator do
       moe: hydrate_moe(MixtureOfExperts.init(), persisted),
       lsm: LiquidStateMachine.init(),
       esn: EchoStateNetwork.init(),
-      rbf: hydrate_rbf(RadialNeuralNetwork.init(), persisted)
+      rbf: hydrate_rbf(RadialNeuralNetwork.init(), persisted),
+      # Never restored: it is rebuilt from the outcomes of this source, like trust.
+      fix_outcome: FixOutcome.init()
     }
 
     # Sibling processes retain their own source identity. Validate the actual
@@ -665,7 +676,8 @@ defmodule Hypatia.Neural.Coordinator do
       },
       rbf: %{
         trained: state.rbf.trained,
-        training_stats: state.rbf.training_stats
+        training_stats: state.rbf.training_stats,
+        outcome_head: Map.take(state.fix_outcome, [:trained, :reason, :provenance])
       },
       # Actual cohort identity has already passed ensure_cohort!/1.
       gnn: %{alive: process_alive?(state.named_networks.gnn)},
@@ -771,6 +783,7 @@ defmodule Hypatia.Neural.Coordinator do
       | trust_graph: updated_graph,
         esn: trained_esn,
         rbf: trained_rbf,
+        fix_outcome: train_fix_outcome(state),
         cycle_count: state.cycle_count + 1,
         last_cycle: DateTime.utc_now()
     }
@@ -779,6 +792,18 @@ defmodule Hypatia.Neural.Coordinator do
     SourceStore.accept!(Persistence.save_all(updated_state))
 
     updated_state
+  end
+
+  defp train_fix_outcome(state) do
+    head = FixOutcome.train_from_store(state.source_store, state.fix_outcome)
+
+    if head.trained do
+      Logger.info("Neural Coordinator: outcome head trained on #{inspect(head.provenance)}")
+    else
+      Logger.info("Neural Coordinator: outcome head untrained: #{inspect(head.reason)}")
+    end
+
+    head
   end
 
   # ── Phased Blackboard Execution ─────────────────────────
@@ -828,6 +853,18 @@ defmodule Hypatia.Neural.Coordinator do
       novelty: novelty,
       is_novel: novelty_flag(novelty)
     }
+
+    # Once the outcome head is trained, it answers both questions of this phase:
+    # is the finding like the ones with known outcomes, and did those fixes hold?
+    result =
+      case state.fix_outcome do
+        %FixOutcome{trained: true} = head ->
+          %{probability: held, is_novel: novel} = FixOutcome.predict(head, finding)
+          Map.merge(result, %{fix_probability: held, is_novel: novel})
+
+        _ ->
+          result
+      end
 
     write_board!(state, :rbf, :novelty_result, result)
     write_board!(state, :rbf, :novelty, %{score: rbf_confidence, status: novelty_status(novelty)})
@@ -978,11 +1015,16 @@ defmodule Hypatia.Neural.Coordinator do
         _ -> %{}
       end
 
+    selected = components_for(networks, state)
+
     contributions =
-      Enum.map(@confidence_components, fn {network, entry, field, weight} ->
+      Enum.map(selected, fn {network, entry, field, weight} ->
         case confidence_result(networks, network, entry) do
+          {:ok, _} when is_nil(field) ->
+            {network, :not_outcome_trained, 0.0, 0.0}
+
           {:ok, result} ->
-            case training_status(state, network, result) do
+            case component_status(state, network, field, result) do
               :trained ->
                 case Map.get(result, field) do
                   score when is_number(score) and score >= 0.0 and score <= 1.0 ->
@@ -1019,9 +1061,35 @@ defmodule Hypatia.Neural.Coordinator do
         scope: :local_training_state,
         ready: contributors != [],
         contributing_models: contributors,
+        confidence_source: confidence_source(selected),
         components: components
       }
     }
+  end
+
+  # The outcome head estimates what the confidence is compared with: does the fix
+  # hold? The other scores (a distance, an anomaly score, a forecast of their own
+  # mean) do not, so they are not averaged into it. Both the head in this state
+  # and its output in this round are needed; a label in a trace is not enough.
+  defp components_for(networks, %__MODULE__{fix_outcome: %FixOutcome{trained: true}}) do
+    case confidence_result(networks, :rbf, :novelty_result) do
+      {:ok, %{fix_probability: _}} ->
+        Enum.map(@confidence_components, fn
+          {:rbf, entry, _, weight} -> {:rbf, entry, :fix_probability, weight}
+          {network, entry, _, weight} -> {network, entry, nil, weight}
+        end)
+
+      _ ->
+        @confidence_components
+    end
+  end
+
+  defp components_for(_networks, _state), do: @confidence_components
+
+  defp confidence_source(selected) do
+    if Enum.any?(selected, &(elem(&1, 2) == :fix_probability)),
+      do: :fix_outcome,
+      else: :local_training_mean
   end
 
   @doc false
@@ -1060,6 +1128,12 @@ defmodule Hypatia.Neural.Coordinator do
         :missing
     end
   end
+
+  # `components_for/2` chose this field because the head in this state is trained.
+  defp component_status(_state, :rbf, :fix_probability, _result), do: :trained
+
+  defp component_status(state, network, _field, result),
+    do: training_status(state, network, result)
 
   # Every expert used for this prediction must have local training history.
   # Training a different expert does not qualify the selected default experts.
