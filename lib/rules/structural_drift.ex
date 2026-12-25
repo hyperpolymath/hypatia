@@ -1091,7 +1091,7 @@ defmodule Hypatia.Rules.StructuralDrift do
   # in PR #49. This rule prevents the next recurrence.
   #
   # Exemption: CHANGELOG.md (historical references are documentation, not
-  # drift) and anything under `third_party/` (vendored).
+  # drift) and anything under `third_party/` or `vendor/` (vendored).
 
   @doc """
   SD022: Detect documentation that references a `src/<dir>/` path
@@ -1126,6 +1126,11 @@ defmodule Hypatia.Rules.StructuralDrift do
         "tests/fixtures/",
         "scripts/fix-scripts/",
         "third_party/",
+        # The same class under its other usual name. A vendored copy is kept byte
+        # for byte, so its paths name the upstream tree and cannot be edited here.
+        # Measured 2026-12-25 on proven-tests-and-benches: the vendored
+        # TESTING-TAXONOMY.adoc quotes echidna's `src/rust/` and fired.
+        "vendor/",
         # Archived session notes record the tree AS IT WAS. A path that was
         # valid when written is not rename drift; "fixing" it would falsify
         # the record.

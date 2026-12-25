@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= NS-05: E5, does the network change dispatch for the better?
+:toc:
+:toclevels: 2
+
+Date: 2026-12-25. Rules: xref:NS-04-e5-preregistration.adoc[NS-04], fixed before
+the data. Receipt: `tools/kautz-level/e5-receipt.json`.
+
+== Result
+
+*E5 does not pass.* Seven of its eight rules hold, and R4 (recall) does not.
+Hypatia stays at `K0-partial`.
+
+On 973 held-out findings in 57 repositories that the network never saw:
+
+[cols="3,2,2,2",options="header"]
+|===
+|Arm |Dispatched |Of those, the fix held |Precision (95%)
+
+|`S0`, `S1`: without the network |775 |44 |5.7% (4.3 to 7.5)
+|`B`: a success rate for each recipe |0 |0 |undefined
+|`N`: with the network |34 |34 |100% (89.8 to 100)
+|===
+
+[cols="1,4,1",options="header"]
+|===
+|Rule |Measured |Holds
+
+|R0 |The decision table agrees with `enhance_with_neural/1` on all 973 findings |yes
+|R1 size |973 rows, 57 repositories, 45 positives |yes
+|R2 precision |+94.3 points over `S0` and over `S1` (95%: +89.2 to +96.9) |yes
+|R3 decisions |741 of 973 decisions changed |yes
+|R4 recall |34 of the 44 good fixes kept: 77.3%, and the rule asks for 80% |*no*
+|R5 shuffled |0 of 1,000 shuffles pass. Their mean precision is 5.7% |yes
+|R6 lookup |+3.5 points of correct decisions over `B` (95%: +1.9 to +6.8) |yes
+|R7 repeatable |Two runs give the same bytes |yes
+|===
+
+The plan's own rule is R2 alone, and it holds. R4 was added in NS-04 so that a
+network could not buy precision by holding nearly everything. It fell short by 2
+fixes. The threshold was not moved and the network was not changed afterwards:
+the held-out part was evaluated once, with the configuration that commit
+`6e7a24e` had frozen.
+
+Forward in time (trained on the four earlier dates, used on today's heads of the
+held-out repositories, not part of the rule): 298 dispatched and 9 held without
+the network; 8 dispatched and 8 held with it.
+
+== Corrections, 2026-12-25 08:30 UTC
+
+Four statements of the first version of this page were wrong or not shown. The
+receipt, the corpus and the verdict of E5 do not change.
+
+. *Not every dispatch would have run its script.* For the `eliminate` tier Hypatia
+  writes the path of its own copy of the script, and `dispatch-runner.sh` refuses a
+  name with a `/` in it. The replay ran the fleet's script of the same name. Of the
+  775 held-out dispatches of `S0`, 264 are of that tier (4 held) and 511 are of the
+  `substitute` tier (40 held, 7.8%), which the runner takes. All 34 dispatches of the
+  network are of the `substitute` tier: 34 of those 40, or 85%. That share was
+  worked out after the result was known, so it does not make R4 pass.
+. *`CommandInjection` has no recipe that works.* This page recommended its own recipe.
+  On 300 training findings that script removes none and stops with an error on 113.
+  NS-06, in the pull request that follows, holds the category back instead.
+. *The comparison of small and whole trees was run again.* Its two sides had run at
+  the same time, in one work directory, because of a defect in the collector. One
+  after the other they give the same 131 rows on the 30 repositories, as was
+  stated. The collections of E5 itself did not overlap.
+. *The replay routes finer than the pipeline does.* E5 routes each finding by itself.
+  `PatternAnalyzer` keeps one description for each pattern, also when the pattern is in
+  many repositories, and routes that one for all of them. The description names the
+  file, and the network reads the file. So E5 measures the decision on a finding, and
+  the pipeline of this commit would not take the same decision for every repository.
+  The pull request that follows routes the findings of each repository (NS-07). Found
+  by a review of that pull request, after the result.
+
+== What this may claim, and what it may not
+
+* Every outcome here is real: a real finding, the fleet's own fix script, and a
+  second scan. None is synthetic, rebalanced or written by hand.
+* They are sandbox outcomes, not production dispatches. The plan says that a
+  reading from replayed history does not claim the rung. A pass would have been
+  provisional too.
+* "The fix held" means that the scanner no longer reports the category in that
+  file. It does not mean that the change is good. Of the 45 held-out fixes that
+  held, 8 brought a new finding of another category into the file, and none
+  broke the syntax of a file that could be checked.
+* The network gained most of its 34 from one difference: a shell file that uses a
+  fixed name under the temporary directory (the fix holds) against one that uses
+  a variable (it does not). A person could write that as a rule. The network
+  found it from outcomes, which is the point of K2, and distilling it into a rule
+  would be a step to K4.
+
+== The larger finding: most fixes do not fix
+
+Of 775 held-out findings that routing alone would dispatch, 731 (94%) are still
+there after the fix. Over the whole corpus:
+
+[cols="2,1,1,1,1",options="header"]
+|===
+|Category |Findings |Verified |Changed, still there |File not changed
+
+|PanicPath |1,280 |0 |689 |591
+|PathTraversal |1,187 |165 |1 |1,021
+|CommandInjection |839 |0 |0 |839
+|InsecureProtocol |809 |2 |0 |807
+|HardcodedSecret |165 |20 |0 |145
+|DynamicCodeExecution |124 |0 |0 |124
+|UnsafeFFI |67 |0 |0 |67
+|UnsafeDeserialization |64 |0 |0 |64
+|ExcessivePermissions |57 |18 |0 |39
+|AtomExhaustion |52 |0 |0 |52
+|UncheckedError |31 |0 |1 |30
+|UnsafeTypeCoercion, ResourceLeak |3 |0 |0 |3
+|===
+
+Every script exited 0 on every one of these findings. An exit code said
+"success" 4,678 times, and a rescan agreed 205 times.
+
+Causes that were seen, for the owner of the recipes:
+
+* All 839 `CommandInjection` findings route to `recipe-fix-sql-injection`,
+  because its confidence (0.90) is above that of `recipe-fix-command-injection`
+  (0.85) and both list the category. Its script handles SQL and never matched.
+* The script for `PathTraversal` edits shell files only. Most of the findings
+  are in workflow files.
+* The script for `PanicPath` adds comments and leaves the calls.
+* The outcome-maturity gate counts outcomes and not successes. A recipe with
+  several hundred refuted fixes and no success is `veteran`, so `S1` equals `S0`.
+
+== The outcomes that were on record: none
+
+[cols="4,1,1,1",options="header"]
+|===
+|Log |Rows |Say `success` |Qualified by `OutcomeTracker`
+
+|`data/verisim/outcomes/` (this repository) |6,964 |6,896 |0
+|`outcomes/` in `verisimdb-data` |29,387 |29,319 |0
+|`shared-context/learning/fix-outcomes.jsonl` in `gitbot-fleet` |21,585 |21,498 |0
+|===
+
+The logs overlap. No row has a `verification` or a `verdict` field. The first rows
+of this repository's log name `repo-0`, `repo-1` and so on, which are no
+repositories of the estate.
+
+== Method
+
+. `mix hypatia.replay_outcomes` ran on the 586 repository names of
+  `verisimdb-data/scans`, at five dates: 2026-02-12, 2026-03-20, 2026-06-30,
+  2026-09-30 and 2026-12-25. It cloned without credentials. 209 names could not
+  be cloned (private, moved or gone) and are not in the corpus, and 7 scans
+  failed. The number of repositories by date is 143, 212, 325, 344 and 375.
+. Each fix script ran with no network and an empty home directory, on the files
+  that have findings. On 30 repositories the whole tree was used as well: the
+  131 rows are the same (see the corrections).
+. 14,644 rows were collected and none was unjudged. 9,966 are identical copies.
+  Of the 4,678 left, 3,459 are training, 973 are held out, and 246 are near
+  copies of training files in held-out repositories and are not used.
+. The network was chosen on the training part by cross-validation by repository:
+  80 centers and ridge 0.001, with log loss 0.0154. Without the code context as
+  input the best log loss was 0.0298.
+. `mix hypatia.replay_evaluate` ran the arms, 1,000 shuffles and 2,000
+  bootstrap resamples, twice.
+
+Tools: `panic-attack` at `ffbc6b71`, `gitbot-fleet` scripts at its `main` of
+2026-12-25, Elixir 1.19.4 on OTP 27.3.4.19.
+
+The `code_context` field was added after the collection. It was computed for the
+collected rows from the kept copies of the same files, with the function that
+production uses.
+
+== What changed in Hypatia
+
+* The RBF network has an outcome head, `Hypatia.Neural.FixOutcome`. It trains on
+  rescan-verified outcomes only, and it is the one network whose output is the
+  probability that dispatch needs. When it is trained, it alone gives the
+  coordinator's confidence. It can only demote, and the review ceiling and the
+  maturity gate stay as they were.
+* Each manifest step carries `neural_decision`: the strategy before and after,
+  and the cause. "A network changed a tier" is now a count of records.
+* The corpus is in `data/verisim/replay/`. Production trains on its training
+  part, and a test checks that this is the set that the receipt names.
+* The first learning cycle of a process takes about 25 seconds longer, and calls
+  that time out in that time are held, as before. Later cycles reuse the network
+  until an outcome is added.
+
+== What is still missing for level 2
+
+. *Outcomes of production dispatch.* The fleet's mutation paths are quarantined
+  (`exit 78`), so none can be produced. Lifting that is the owner's decision.
+. *Outcome rows that keep the finding.* A row of the outcome log names a recipe and
+  a file, and no description. The head can learn only from rows that also have
+  `category` and `description`.
+. *A pass of E5 on those outcomes*, with `basis` set to `production`.
+. *A change of a tier by the network in each of four weeks*, from the dispatch
+  manifests. There is none yet.
+
+`tools/kautz-level/evidence_from_receipt.sh` checks the last two and writes the
+evidence file.
+
+== Decisions for the owner
+
+. *May sandbox outcomes earn level 2?* Recommended: no. The plan says so, and a
+  rescan in a clone does not show what a merged fix does.
+. *Is R4 the right floor?* Recommended: keep 80% for the production run. If it
+  changes, change it in NS-04 before that run.
+. *Hold back the recipes that never held.* Recommended: yes, and before any thought
+  of ending the quarantine. It is not done here, because it changes dispatch.
+. *Should the maturity gate count successes?* Recommended: yes. Today failures
+  unlock a tier.
+
+== Data
+
+* Corpus: `data/verisim/replay/e5-2026-12-25.jsonl`, 4,678 rows.
+* Receipt: `tools/kautz-level/e5-receipt.json`.
+* Not kept: the clones, the scanned files and the 9,966 identical copies.

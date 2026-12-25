@@ -7,8 +7,12 @@
     "PA009-sql-injection",
     "PA009-string-concat-sql"
   ],
-  "target_categories": ["SQLInjection", "CommandInjection"],
-  "languages": ["*"],
+  "target_categories": [
+    "SQLInjection"
+  ],
+  "languages": [
+    "*"
+  ],
   "confidence": 0.90,
   "auto_fixable": false,
   "fix_script": "fix-sql-parameterize.sh",

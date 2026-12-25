@@ -518,6 +518,26 @@ defmodule Hypatia.Rules.StructuralDriftTest do
       assert findings == []
     end
 
+    test "ignores vendor/ at the root only, and still checks this repo's own docs", %{repo: repo} do
+      File.mkdir_p!(Path.join([repo, "src", "paint_core"]))
+      File.write!(Path.join([repo, "src", "paint_core", "a.rs"]), "")
+      File.mkdir_p!(Path.join([repo, "vendor", "testing-process"]))
+      File.mkdir_p!(Path.join([repo, "docs", "vendor"]))
+      text = "Echidna's `src/rust/main.rs` had three exhaustive matches."
+      File.write!(Path.join([repo, "vendor", "testing-process", "TESTING-TAXONOMY.adoc"]), text)
+      # The same text outside the vendored tree is still a claim about this repo.
+      File.write!(Path.join(repo, "EXPLAINME.adoc"), text)
+      File.write!(Path.join([repo, "docs", "vendor", "NOTES.adoc"]), text)
+      File.write!(Path.join(repo, "vendor-notes.adoc"), text)
+      System.cmd("git", ["init", "-q"], cd: repo)
+      System.cmd("git", ["add", "."], cd: repo)
+
+      findings = StructuralDrift.sd022_stale_path_after_rename(repo)
+
+      assert findings |> Enum.map(& &1.file) |> Enum.sort() ==
+               ["EXPLAINME.adoc", "docs/vendor/NOTES.adoc", "vendor-notes.adoc"]
+    end
+
     test "a repo without a root src/ does not own root-relative src/ refs (standards#945)",
          %{repo: repo} do
       # Nested project has a src/, so the index is non-empty…
