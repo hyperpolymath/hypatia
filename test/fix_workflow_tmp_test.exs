@@ -105,6 +105,31 @@ defmodule Hypatia.FixWorkflowTmpTest do
     assert fixed =~ "# see #{@shared}/note"
   end
 
+  test "a line of a script that starts with `#` moves with the others", %{repo: repo} do
+    text =
+      workflow("""
+            - run: |
+                cat > probe.c <<'EOF'
+                #define DATA "#{@shared}/data"
+                EOF
+                echo x > #{@shared}/data
+            # see #{@shared}/note
+            - name: b
+              run: |
+                # reads #{@shared}/data
+                cat #{@shared}/data
+              # see #{@shared}/note
+      """)
+
+    write(repo, %{".github/workflows/a.yml" => text})
+    assert fix(repo) =~ "FIXED"
+    fixed = File.read!(Path.join(repo, ".github/workflows/a.yml"))
+    assert fixed =~ ~S(#define DATA "${{ runner.temp }}/data")
+    assert fixed =~ "# reads ${{ runner.temp }}/data"
+    assert length(String.split(fixed, "# see #{@shared}/note")) == 3
+    assert length(String.split(fixed, @shared)) == 3
+  end
+
   test "a name that cannot be read here is no conflict without another user of the directory",
        %{repo: repo} do
     text = workflow("      - run: echo x > #{@shared}/$NAME && cd #{@shared}")

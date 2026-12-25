@@ -30,7 +30,11 @@ with the network than without it?
   network that production trains from the shipped corpus. `data/verisim/live/network.json`
   has its mark, and the weekly run stops when the network has another one.
 * *The tools.* `gitbot-fleet` at `bd4350c3` with `fix-workflow-tmp.sh` added, and
-  `panic-attack` at `ffbc6b71`: those of the training outcomes.
+  `panic-attack` at `ffbc6b71`: those of the training outcomes. The script got one repair
+  after the training outcomes and before the first week: in a `run: |` block it also moves
+  a line that starts with `#`. On the 1,583 collected workflows with such a finding it takes
+  the same decision on each. The text differs in two, in a comment, and a rescan of those
+  two reports the same.
 * *The repositories.* The 183 public repositories in `data/verisim/live/repositories.txt`:
   the 82 of NS-06 and 101 that the split of E5 holds out. The network has trained
   on none of them.
