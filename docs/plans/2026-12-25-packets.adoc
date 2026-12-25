@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Hypatia packet plan, 25 December 2026
+
+Base: `main` at 120da96. Source: the 44 open issues and 7 open PRs listed by
+the GitHub API on this date. Each packet is one job a smaller model can carry out.
+
+Status words used below:
+
+* *checked*: the claim was confirmed by reading the named file at 120da96.
+* *not checked*: taken from the issue title only; the first step of the packet is to confirm it.
+
+Nothing in this plan was built or tested: every test or build command below is "not tested". What was run: searches of the tree, the `jq` listing of the proof ledger, read-only GitHub API calls, and `asciidoctor -w` on this file, which gave no warning.
+
+== Reserved, do not touch
+
+* Branch `claude/kautz2-true-outcomes` (another thread).
+* PR 1324 was read: it changes `.claude/CLAUDE.md`, `README.adoc`, `docs/design/protected-subjects-reflexivity-taxonomy.adoc`, `lib/dispatch_manifest.ex`, `lib/fleet_dispatcher.ex`, `lib/recipe_generator.ex`, `lib/rules/cicd_rules.ex`, `lib/triangle_router.ex` and `test/licence_cap_test.exs`. PR 1327 was read: it changes `.github/workflows/verify-proofs.yml` and `deploy/proofs/README.adoc`. No packet may edit those files until the PR that owns them has merged.
+* PR 1324 (router licence cap) and PR 1327 (Agda lanes in the pinned proof image). Any packet that would edit the router choke point or the proof CI lanes waits for these to merge.
+* Branch `claude/fable-hard-1225` (hardest reasoning job).
+* Any module named `Safe*`.
+
+== Jobs dropped as already done
+
+* *Issue 865* (secret_detected carve-out for `harvested-registry/`): done. `lib/hypatia/scanner_suppression.ex:63-67` already maps `"secret_detected" => ["harvested-registry/"]`. Left for Jonathan to close; see P10 for the one remaining test check.
+* *Issue 893* (hardcoded fleet path): partly done. `config/config.exs:11` reads `HYPATIA_FLEET_PATH`. Three hardcoded fallbacks remain; see P03.
+* *Issue 1257* (restore Rust caching): not done. An earlier draft of this plan called it partly done; that was wrong. The cache steps in `ci.yml` are for the Haskell job only. See P18.
+* *Issue 906* (harden-runner in `roadmap-sync.yml`): done. The workflow has one job, `sync` (line 38); it runs `step-security/harden-runner` at line 50, before its only secret use at line 62.
+* *Issue 676, array half*: not in this repo; see P05.
+* *Issue 845, workflow half*: done in `.github/workflows/mirror.yml`; see P16.
+* *Issue 916, failure 3*: looks fixed in the tree. Failure 2 is still live on `main`; see P11.
+* *Issue 864*: the contradiction is no longer in the tree; see the decisions list.
+
+== Packets, most important first
+
+Suggested order: P19 and P11 first, because both failures are on `main` and so on every PR; then P01, and P02 to P04 as their dependencies allow. Packet numbers were given before the second pass and are kept so that references stay valid.
+
+=== P19. Make `CI/gate` green on `main`: Elixir formatting
+
+* Goal: the `elixir-format` job passes.
+* Checked: on `main` at 120da96 the `CI/gate` check fails with the annotation "elixir-format did not succeed (result: failure)". Not checked: which files are unformatted.
+* Change: run `mix format --check-formatted` to list the files, then `mix format` on those files only. Formatting only: no other edit.
+* Command: `mix format --check-formatted` (not tested).
+* Done when: that command exits 0 and `CI/gate` passes on the PR.
+* Do not touch: files changed by PR 1324 (listed under "Reserved"). If one of them is among the unformatted files, leave it and say so: PR 1324 must carry that fix.
+* Depends on: none. Suits: Haiku.
+
+=== P01. Fix the binary_to_term rule (absorbs 1042)
+
+* Goal: the rule must not fire on calls that pass `[:safe]`.
+* Files: `lib/rules/code_safety.ex` (rule near line 491), its test under `test/rules/`.
+* Change: checked: the pattern matches every `:erlang.binary_to_term(` call, while the description says "without :safe". Narrow the match so a call whose arguments contain `:safe` is not reported. The rule id on it is `:elixir_send_unsanitised`; check whether the id is misnamed and report, do not rename without asking. Find any second binary_to_term rule (`grep -n binary_to_term lib/rules/*.ex`) and treat it the same way.
+* Command: `mix test test/rules/` (not tested).
+* Done when: a new test shows `binary_to_term(x, [:safe])` gives no finding and `binary_to_term(x)` still does.
+* Do not touch: severity, CWE, other rules.
+* Depends on: none. Suits: Haiku.
+
+=== P02. eval_in_shell only in command position (absorbs 892)
+
+* Goal: stop matching the word "eval" in prose, names and strings.
+* Files: `lib/rules/cicd_rules.ex` (rule at line 720), matching test file.
+* Change: checked: the pattern is the bare word `eval` between word boundaries. Replace it with a pattern that needs `eval` at the start of a command: at line start, or after a semicolon, a logical and, a logical or, a pipe, a command substitution, `then` or `do`, allowing leading spaces.
+* Command: `mix test test/rules/` (not tested).
+* Done when: tests show `eval "$x"` and `foo && eval $y` are reported; a comment saying "evaluate", `name: eval-job`, `echo "eval"` and `--eval-mode` are not.
+* Do not touch: `skip_comment_lines`, `applies_to`.
+* Depends on: PR 1324 merged (it edits this same file). Suits: Haiku.
+
+=== P03. Remove the remaining hardcoded fleet paths (absorbs 893)
+
+* Goal: one source of truth for the fleet path.
+* Files: `lib/paths.ex:18-25`, `lib/self_diagnostics.ex:35`, `lib/fleet_dispatcher.ex:794`.
+* Change: checked: all three still name `~/Documents/hyperpolymath-repos/gitbot-fleet`. Make the latter two call the function in `lib/paths.ex`; make `paths.ex` fall back to the `:fleet_path` application setting only. Update the doc comment.
+* Command: `mix test` on the tests for those three modules (not tested); then `grep -rn "Documents/hyperpolymath-repos" lib config` must print nothing.
+* Done when: the grep is empty and tests pass.
+* Do not touch: `config/test.exs`.
+* Depends on: PR 1324 merged (it edits `lib/fleet_dispatcher.ex`). Suits: Haiku.
+
+=== P04. Wire the SHA-bump propagation rule (absorbs 421)
+
+* Goal: the rule runs in a scan.
+* Files: `lib/rules/sha_bump_propagation.ex` (public functions `check/1` at line 121 and `normalise/1` at line 136; test at `test/rules/sha_bump_propagation_test.exs`), and the registry `lib/rules/rules.ex`, which aliases `CicdRules` and `CodeSafety` at lines 25-26.
+* Checked: no other file under `lib/` mentions `sha_bump` or `ShaBumpPropagation`, so the rule is not registered. Not checked: the issue body, and how `rules.ex` dispatches.
+* Change: read how `rules.ex` calls `CodeSafety`, then register this module the same way. `check/1` takes an event map, not a repository path, so it may need a different entry point from the file-scanning rules: if so, stop and report the shape rather than force it.
+* Command: `mix test test/rules/sha_bump_propagation_test.exs` (not tested).
+* Done when: a new test shows the rule fires through `Hypatia.Rules`, not only when called directly.
+* Do not touch: the rule's logic; `lib/rules/cicd_rules.ex` (PR 1324).
+* Depends on: none. Suits: Sonnet.
+
+=== P05. Deterministic scan output (issue 676): mostly outside this repo
+
+* Checked: the issue body names unstable arrays `recommended_attacks`, `dependency_graph.edges` and `taint_matrix.rows`. No `.ex` file under `lib/` mentions `dependency_graph`, and the only files in the repo naming `recommended_attacks` or `taint_matrix` are test code under `integration/`. So the writer of those arrays is not in Hypatia. This agrees with issue 866. The array half of issue 676 is therefore dropped here and belongs to the writer's repo.
+* Remaining job: the language flips. Not located. Candidates, by name only: `lib/mix/tasks/hypatia.audit_repos.ex:522` (`detect_languages_local`; line 600 sorts by count alone, with no stated tie-break), `lib/mix/tasks/hypatia.repo_batch_ops.ex:288`, `lib/hypatia/reviewer.ex:319`. First step: find which of these, if any, writes the `"language"` field of a scan file. If none does, the whole issue is outside this repo: say so and stop.
+* If one does: add the tie-break the issue asks for, by file count and then by a fixed language priority list.
+* Command: the test file for the module found (not tested).
+* Done when: a test with two languages of equal count returns the same answer for both input orders.
+* Depends on: none. Suits: Sonnet.
+
+=== P06. RE010 provenance check (absorbs 978)
+
+* Goal: a `run-id` or an `attestations: read` permission must not suppress the finding by itself.
+* Files: `lib/rules/research_extensions.ex:1731-1756`; tests at `test/research_extensions_test.exs:3283` onwards.
+* Checked: the claim is true. Line 1745 sets `run_id_constrained?` from a text match on `run-id: ${{ github.event.workflow_run.id`; line 1750 counts `attestations:\s*read` as provenance verification; line 1752 reports only when both are absent. The two patterns at 1745 and 1746 are also redundant: the second is a special case of the first.
+* Change: (1) remove the `attestations: read` alternative at line 1750, keeping `cosign`, `slsa-verifier` and `gh attestation verify`. (2) Stop `run_id_constrained?` from suppressing the finding; mention it in the finding text as attribution, not provenance. (3) Update the fix advice at about line 1766, which tells the user that setting run-id is enough. The issue's third point, an indirectly checked run id such as `steps.source.outputs.run`, needs the parsed model of P09: leave it and say so.
+* Command: `mix test test/research_extensions_test.exs` (not tested). Existing tests at lines 3324 and 3344 assert no finding and may encode the old behaviour: read them, and change one only if it asserts exactly what the issue calls wrong, saying so in the PR.
+* Done when: new tests show run-id alone gives a finding, `attestations: read` alone gives a finding, and `gh attestation verify` gives none.
+* Do not touch: other RE rules.
+* Depends on: none. Suits: Sonnet.
+
+=== P07. SSRF, open redirect and GraphQL injection rules; OWASP crosswalk (absorbs acceptance criteria 1, 2 and 5 of issue 889)
+
+* Goal: three engine rules and a crosswalk.
+* Files: `lib/rules/code_safety.ex` and its tests; the legacy patterns to port are in `hypatia-cli-bash.sh` at about lines 282 and 466 (line numbers from the issue, not checked); a new crosswalk document under `docs/rules/`.
+* Checked: a search of `lib/` for `CWE-918` and `ssrf` finds nothing.
+* Change: (1) a CWE-918 rule for an HTTP client call whose URL is a variable, with a fixture it catches and a mutant fixture it must not pass. (2) Port CWE-601 and CWE-943 from the bash scanner, each with a positive and a negative fixture. (3) A crosswalk table from rule id to OWASP Top 10, API Top 10 and CICD-SEC.
+* Command: `mix test test/rules/` (not tested).
+* Done when: the six fixtures behave as stated and every rule id in `code_safety.ex` has a crosswalk row.
+* Do not touch: `lib/rules/cicd_rules.ex` (PR 1324).
+* Depends on: P01 merged first, to avoid two edits to the same file. Suits: Sonnet.
+
+=== P08. Scan crash, exit 139 (issue 979): cannot be made exact from here
+
+* Checked from the issue body: the crash was seen with the scanner pinned at `adb2f41`, on Elixir 1.19.4 and OTP 28.3, on a pull request of another repository, in two runs. The issue itself says exit 139 alone does not establish the cause and that the logs must be read first.
+* First step: read the job logs of the two runs named in the issue to see whether the JSON scan or the SARIF scan dies. That needs log access this plan did not have.
+* Then: reproduce against that tree at `adb2f41` and at current `main`. If `main` no longer crashes, say so with the command used and stop.
+* Do not: turn a scanner failure into a passing gate.
+* Depends on: log access. Suits: Opus.
+
+=== P09. One parsed workflow model (absorbs 971, 919)
+
+* Goal: every workflow rule reads one parsed structure instead of regex on text. P02 and P06 are the short-term fixes; this is the long-term one.
+* Files: `lib/rules/cicd_rules.ex`, `lib/rules/research_extensions.ex`.
+* Change: design note first, under `docs/design/`; no code until Jonathan agrees.
+* Depends on: P02, P06 merged. Suits: Opus for the design, Sonnet for the migration.
+
+=== P10. Scanner test fixtures and GitGuardian (absorbs 887)
+
+* Goal: stop the false positive on `test/scanner_suppression_test.exs`.
+* Files: that test file. Checked: no `.gitguardian.yaml` or `.gitguardian.yml` at the repo root. Not checked: the issue body, and which lines the incident names.
+* Change: build the fake secrets at run time by joining parts, so no literal secret-shaped string is in the file. Do not add an ignore file: that would weaken a check, which is Jonathan's decision.
+* Command: `mix test test/scanner_suppression_test.exs` (not tested).
+* Done when: the test passes and a search of the file for the secret shapes named in the incident finds none.
+* Issue 865 is confirmed done: the same test file has a `describe` block for the `harvested-registry/` carve-out at line 313, and a second test at line 322 that other rules still scan that path.
+* Depends on: none. Suits: Haiku.
+
+=== P11. Make `Security Status` green on `main` (absorbs 916; unblocks P17)
+
+* Goal: the `Rust licence & ban check` job produces a verdict, so `Security Status` stops failing on every PR.
+* Files: `.github/workflows/security-policy.yml` (job `rust-deny` at line 134, job `security-status` at line 743), `deny.toml`.
+* Checked: on `main` at 120da96 the `Security Status` check fails with the annotations "1 of 8 security checks did not complete" and "Rust licence & ban check did not complete successfully (result=failure)". So failure 2 of issue 916 is still live, although `deny.toml` is now committed and its line 9 reads `unmaintained = "workspace"`. `security-policy.yml:145` still installs `tool: cargo-deny` with no version. Failure 3 looks fixed: `security-status` has a checkout at line 765 and now reports the missing evidence by name. Failure 1 (`crossbeam-epoch` and `h2`, at 0.9.21 and 0.4.20 in `Cargo.lock`) was not checked against the advisories.
+* Change: (1) read the log of the `rust-deny` job on `main` to see why `cargo deny check` fails: a config error or a real finding. (2) Config error: fix `deny.toml` to the schema of the installed version. Real finding: fix the dependency, or report it; do not add an ignore without a dated reason and Jonathan's agreement. (3) Pin cargo-deny at line 145 to the exact version used, in the form the issue gives, `tool: cargo-deny@x.y.z`. A new pin may need the actions lock updated: check how `actions.lock` treats tool versions before pushing.
+* Command: `cargo deny check` locally with the same cargo-deny version (not tested).
+* Done when: `Rust licence & ban check` and `Security Status` pass on the PR, and the report shows advisories, bans, licences and sources were all evaluated.
+* Do not touch: `verify-proofs.yml` (PR 1327). Never remove or loosen a check.
+* Depends on: none. Suits: Sonnet.
+
+=== P18. Restore Rust caching (issue 1257)
+
+* Goal: Rust jobs stop building from a cold `target/`.
+* Files: `.github/workflows/ci.yml` (cargo steps at lines 46-109) and the other three workflows the issue names (tests, rust, release); `.github/workflows/actions.lock`.
+* Checked: not done. The only cache steps in `ci.yml` (lines 174-192) cache the cabal store for the Haskell job. No Rust cache step exists there. `actions/cache` at v6.1.0 is already pinned in the repo at the commit the issue names.
+* Change, as the issue sets out: (1) regenerate `actions.lock` in the estate repair order; the issue says `zz-one-off-lock-regen.yml` runs it on GitHub, which a helper cannot trigger: ask. (2) In the same PR add the pinned `actions/cache` step keyed on `Cargo.lock`, caching `~/.cargo/registry`, `~/.cargo/git` and `target`. (3) Check on the PR that all four workflows start; the issue warns that a green lock check alone is not enough.
+* Done when: all four workflows start and a second run shows a cache hit.
+* Depends on: the lock regeneration, and PR 1326 decided (it bumps actions). Suits: Sonnet.
+
+=== P12. Adapter redirect policy, timeout and rate limits (acceptance criteria 3 and 4 of issue 889)
+
+* Goal: the Rust adapters stop following redirects blindly, time out, and report rate limits as rate limits.
+* Files: `adapters/src/github.rs`, `adapters/src/error.rs`, `adapters/src/lib.rs`, tests under `adapters/tests/`.
+* Checked: `adapters/src/github.rs:55-57` builds the client with `reqwest::Client::builder().default_headers(headers).build()`, so no redirect policy and no timeout. `RateLimited(u64)` is defined at `adapters/src/error.rs:18` and a search of `adapters/src` finds no other use, so nothing constructs it. No file in `adapters/src` sets a redirect policy.
+* Change: (1) on the builder, set an explicit redirect policy that does not follow a redirect for a write verb, and a request timeout. (2) Map HTTP 429, and a 403 carrying a secondary-limit marker, to `RateLimited`, reading `Retry-After`. (3) Do the same in the other forge adapters that build their own client. The host allow-list for base URLs (`adapters/src/lib.rs:79-123`, not checked) changes behaviour for users: ask before adding it.
+* Command: `cargo test -p` the adapters crate, single crate only (not tested).
+* Done when: a test shows a secondary-limit 403 is returned as `RateLimited`, not as a permission error.
+* Depends on: none (P07 is independent after all). Suits: Sonnet.
+* Also in the issue, separate small job: `lib/direct_github_pr.ex` uses a fixed delay (default 5 seconds, per its own doc comment) with no `Retry-After`. Suits: Haiku.
+
+=== P13. ci-health sweep honesty (absorbs 1251)
+
+* Goal: a repository the sweep could not read is never counted as healthy, and a failed repair is reported.
+* Files: `scripts/ci-health/sweep.sh`, `scripts/ci-health/detect.sh`, `scripts/ci-health/README.adoc`.
+* Checked: the claim is true. `sweep.sh:26` runs `detect.sh` with `2>/dev/null` and `|| true`; `sweep.sh:32` and `:35` run `remediate.sh` with `|| true`; `detect.sh` ends API reads with `|| true` at lines 59, 84 and 86 (lines 53, 56 and 110 were seen only in part). No script there contains `not-scanned` or `installation/repositories`.
+* Blocked on a decision: the issue offers two fixes, scope to the installation or record denied reads, and asks the owner to choose. See the decisions list.
+* Part that needs no decision: at `sweep.sh:32` and `:35`, capture the exit status of `remediate.sh` and write a failure line to the report instead of swallowing it.
+* Command: `bash -n scripts/ci-health/sweep.sh`, then a dry run against a mock `gh` as the allow-list corpus tests do (not tested).
+* Done when: a mock `remediate.sh` that exits 1 produces a visible failure line in the report.
+* Do not touch: the allow-list patterns. Shell only.
+* Depends on: Jonathan's choice for the read half. Suits: Sonnet.
+
+=== P14. Consonance cases (absorbs 1290): gated, do not start
+
+* Checked from the issue body: it lists six cases, not three (expired warrant; duplicate witness is not corroboration; placeholder counted as language evidence; exact retraction; repository identity across expiry; aggregator inflation), with falsifiers. It opens with a sequence gate: local training in another repository first, under programme 1275, Hypatia after.
+* So this is not a packet until Jonathan lifts the gate. When it is lifted, case 4 (exact retraction) is the natural first one, because the ledger already has rows `retraction-reject` and `retraction-accept`; see Q01.
+* Suits: needs deep reasoning.
+
+=== P15. Event chain E0 to E5 (absorbs 984)
+
+* Goal: split the programme into one packet per stage. Planning only.
+* Depends on: none. Suits: Opus.
+
+=== P16. Mirror to forges (issue 845): workflow side done
+
+* Checked: `.github/workflows/mirror.yml` lines 15-30 record that the reusable workflow pin was bumped on 2026-09-26 for this issue, and lines 102-105 now report an enabled Gitea mirror with an empty `vars.GITEA_HOST` by name. The silent empty-variable fault is therefore handled in the workflow. Not checked: a recent run.
+* Nothing left for a helper. What remains is configuration only Jonathan can do: set `vars.GITEA_HOST` and its fingerprint, and replace or drop the Disroot and Bitbucket keys.
+
+=== P17. Dependency PRs (1320, 1321, 1322, 1323, 1326)
+
+* Checked through the checks API on this date. `main` at 120da96 already fails two checks: `CI/gate` and `Security Status`. PR 1326 fails those two and `bridge-gate`. PRs 1320, 1321, 1322 and 1323 each fail seven: those three and `Integration Status`, `Integration Tests`, `governance / Validate Hypatia Baseline` and `Escript packaging soundness`.
+* So none of the five is mergeable as it stands, and two of the failures are not theirs. The four that 1320 to 1323 add over 1326 were not investigated: they may come from an old base and not from the bumps.
+* Job: (1) find why `CI/gate` and `Security Status` fail on `main`; `Security Status` is P11; `CI/gate` was not looked at. (2) After that is fixed, ask Dependabot to rebase each PR and read the checks again. PR 1322 (`jiff`) is labelled major: read its changelog.
+* Report only. Do not merge.
+* Depends on: P11. Suits: Haiku for the report, Sonnet for the `main` failures.
+
+=== Q01. Is retraction wired at run time? (ledger row retraction-runtime-wiring)
+
+* Goal: settle whether `Quarantine.retract_dependents` is called by a scan or dispatch path.
+* Files: `lib/safety/quarantine.ex:140`, `lib/outcome_tracker.ex:820`, `verification/proof-ledger.jsonl`.
+* Change: checked: `lib/outcome_tracker.ex:820` calls it, and a mix task documents it. Not checked: whether that call sits on a scan or dispatch path, which is what the row asks. Trace the callers of the function around line 820. If it is on such a path, add a test that shows it and propose the ledger row change; if not, say exactly which path lacks the call.
+* Do not touch: `lib/dispatch_manifest.ex` and `lib/fleet_dispatcher.ex` until PR 1324 merges.
+* Depends on: PR 1324 merged for any code change. Suits: Sonnet.
+
+=== Q02. PageRank convergence and the echo-state property (rows pagerank-convergence, esn-echo-state)
+
+* Goal: follow `docs/proofs/HANDOVER-neural-convergence.adoc`: Agda first, over constructive reals.
+* Do not touch: the Agda CI lanes (PR 1327). Check first that `claude/fable-hard-1225` has not already taken this.
+* Depends on: PR 1327 merged. Suits: needs deep reasoning.
+
+=== Q03. Elixir rules sound for the support they carry (row elixir-rules-support)
+
+* Goal: split the row into one obligation per rule module, smallest first. Planning only; P01 and P02 show that two rules currently claim more than their patterns support.
+* Depends on: P01, P02. Suits: Opus.
+
+=== Q04. Remaining open rows, each needing a statement before any proof
+
+* `signalbox`, `models-runtime-refinement`, `vcl-query-correctness`, `egress-endpoint-equality`. For each: write the exact statement and say whether it is provable as worded. `egress-endpoint-equality` speaks of endpoints held in secrets and reached at run time, which a static check may not be able to see: expect a refutation or a narrower statement.
+* Depends on: none. Suits: needs deep reasoning.
+
+=== Q05. The two argued rows
+
+* `verdict-epistemic-correspondence` and `retraction-residual-correspondence` rest on an argument about two other repositories at fixed commits. Turning either into a checked proof needs those sources vendored or imported: Jonathan's decision (see below).
+
+=== Q06. Tested-only rows
+
+* 22 rows are tested but not proved. Not packets today. A cheap first job: list which of the 22 are reject-controls (they are meant to be tests) and which are real proof gaps. Suits: Sonnet.
+
+== Roadmap items
+
+Read from `ROADMAP.adoc`, section v7.0. Three boxes are unticked, and none is work inside this repo:
+
+* Push committed fixes to remotes: the roadmap says the wiring lives in the fleet repo.
+* Deploy the verisim-api server: operations, with a runbook named in the roadmap.
+* Nx/EXLA backend: the roadmap says there is no pressure yet.
+
+`ROADMAP.adoc` gives its current state as of 2026-03-29, so it is stale. Refreshing it belongs with issue 886.
+
+== Not packets: estate, programme and owner items
+
+These cannot be done inside this repo by a helper, or are open-ended programmes. They are listed so nothing is lost.
+
+* Estate CI and rulesets: 463 (billing wall, p0), 585, 519, 473, 520, 523, 464, 556, 990, 991, 471. These overlap heavily; 585, 519, 473 and 990 look like one problem (required checks that cannot be satisfied, leading to bypass merges) and could be one tracking issue. Judged from titles only.
+* Programmes and designs: 1275, 1217, 1051, 1277 (gated on another decision), 886 (roadmap tracker), 1316.
+* Owner queues: 465, 466, 485.
+* Issue 638 (allow-list wiped after the sweep heals it): read. The issue itself says the cause is outside this repo and that every step needs the owner. Not a packet. Issue 683 (the standing failure-class report) was not read.
+
+== Decisions only Jonathan can make
+
+. Issue 864: checked: the word "Logtalk" no longer appears anywhere under `.machine_readable/`, including `MUST.contractile`, so the contradiction in the title is gone at 120da96. Close the issue?
+. Issue 463: the Actions spending limit. Nothing else in the estate CI list can be confirmed until this is cleared.
+. Issues 585, 519, 473, 990: de-require the checks that cannot be satisfied, or make them report on every PR?
+. Issue 887: is a GitGuardian ignore entry acceptable if P10's run-time fixtures are not enough?
+. Issue 845: new keys for Disroot and Bitbucket, or drop those mirrors?
+. PR 1322: accept the major `jiff` bump?
+. Close issue 865 as done?
+. P09: go ahead with one parsed workflow model?
+. Merge the four overlapping ruleset issues into one?
+. Q05: may the two sources the argued rows rest on be vendored or imported, so the correspondence can be checked rather than argued?
+. Q01: if retraction is already on a scan or dispatch path, may the ledger row move from open?
+. Issue 1251: scope the sweep to the App installation, or keep the full list and record denied reads as not-scanned?
+. Issue 1290: is the sequence gate lifted, so that Hypatia may start on the consonance cases?

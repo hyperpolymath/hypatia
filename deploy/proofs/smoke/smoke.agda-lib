@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: MPL-2.0
+-- Image smoke test library: resolves the pinned agda-stdlib by name.
+name: proofs-image-smoke
+depend: standard-library-2.3
+include: .

@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= NS-04: the K2 replay (experiment E5), fixed before the data
+:toc:
+:toclevels: 2
+
+Date: 2026-12-25. Base revision: `120da96cf`.
+
+This page fixes the question, the data, the split and the pass rule of E5. It
+was committed before the estate-wide collection started. At that moment the
+author had seen 82 rows from 2 repositories (`echidnabot`, `verisimdb`), which
+were used to test the collector. None of the 82 was `verified`.
+
+== Question
+
+The ultraplan (`docs/ULTRAPLAN-KAUTZ-LADDER-2026-10-19.adoc` in
+`metadatastician/standards`) states the K2 falsifier:
+
+[quote]
+Replay last quarter's outcomes with and without `enhance_with_neural/1`: if
+dispatch precision is unchanged (±1%) the pools are inert.
+
+The question here: on held-out repositories, does the output of the neural part
+raise the precision of dispatch by more than 1 percentage point, measured
+against what a rescan shows?
+
+== Outcomes
+
+There is no rescan-verified row in any outcome log of the estate (the census is
+in NS-05). So `mix hypatia.replay_outcomes` makes them: it takes each finding
+that panic-attack reports in a public repository today, routes it with the
+production code, runs the fix script that dispatch would run on a throwaway
+clone, and scans again. The label is the verdict of the second scan
+(`Hypatia.Replay.Collector`).
+
+* Positive: `verified`.
+* Negative: `incomplete`, `no_op`, `failed`.
+* Not used, counted: `unjudged`.
+
+No label is written by hand, rebalanced or synthesised.
+
+== Rows that count
+
+. One row for each finding that routes to a recipe with a fix script.
+. Copies are removed. Rows with the same recipe, category and file content are
+  one row: the one with the lowest id stays.
+. The split is by repository. A repository is held out when the first 8 bytes of
+  `SHA-256("e5-2026-12-25/" <> name)`, as an unsigned integer, modulo 10, are
+  below 3.
+. A held-out row is removed when a training row with the same recipe and
+  category has a file that is at least 0.8 similar (Jaccard similarity of the
+  sets of lines, by sketch). Template files are copied across the estate, and a
+  copy of a training file is not held out.
+
+Every choice about the network (features, size, training) is made by
+cross-validation by repository inside the training part. The held-out part is
+evaluated once with the final configuration. If a defect makes a second
+evaluation necessary, the report says so and gives both results.
+
+== Arms
+
+A finding is _dispatched_ when its strategy is `auto_execute` or `review`.
+
+[cols="1,5",options="header"]
+|===
+|Arm |Decision
+
+|`S0`
+|Routing alone, with no call of `enhance_with_neural/1`.
+
+|`S1`
+|`S0` and the outcome-maturity gate (`ConfidenceAnnealing`) on the training
+outcomes. This gate sits in the coordinator and is symbolic, so its effect must
+not be credited to the network.
+
+|`B`
+|`S1` and a lookup table: the success rate of the recipe in the training
+outcomes (posterior mean) takes the place of the neural confidence. It has the
+same data as the network and no network.
+
+|`N`
+|The production path with the trained network: the coordinator's recommendation,
+applied by `PatternAnalyzer.apply_neural_recommendation/2`.
+
+|`X`
+|`N` with the neural outputs shuffled among the held-out findings. 1,000
+shuffles with fixed seeds.
+|===
+
+== Measures
+
+* Precision: verified and dispatched, over dispatched. With nothing dispatched it
+  is undefined, and an undefined precision fails each rule that uses it.
+* Recall: verified and dispatched, over verified.
+* Correct decisions: dispatched and verified, plus held and not verified, over all.
+* Intervals: Wilson 95% for one proportion. For a difference, a paired bootstrap
+  that resamples repositories (2,000 resamples, fixed seed), because findings of
+  one repository are not independent.
+
+== Pass rule
+
+E5 passes only when each line holds.
+
+[cols="1,6",options="header"]
+|===
+|Rule |Statement
+
+|R1 size
+|The held-out part has at least 200 rows, 20 repositories, 30 positives and 30
+negatives.
+
+|R2 precision
+|Precision of `N` minus precision of `S0` is above +0.01, and the lower bound of
+its 95% interval is above +0.01. The same against `S1`.
+
+|R3 decisions
+|The neural output changes at least 20 held-out decisions against `S1`.
+
+|R4 recall
+|`N` keeps at least 80% of the verified fixes that `S1` dispatches.
+
+|R5 shuffled control
+|At most 5% of the shuffles in `X` satisfy R2 (point estimate), R3 and R4
+together, and the precision of `N` is above the 95th percentile of `X`.
+
+|R6 lookup control
+|`N` has a higher share of correct decisions than `B`, and the lower bound of the
+95% interval of the difference is above 0. If the lookup table does as well, the
+network adds nothing.
+
+|R7 repeatable
+|Two runs from the same rows give the same receipt, byte for byte.
+|===
+
+R2 is the rule of the plan. R1 and R3 to R7 are stricter than the plan. The
+report gives R2 on its own as well, so that a reader who wants the plan's rule
+alone can read it.
+
+== What a pass may claim
+
+The plan says that "a reading from replayed history does not claim the rung",
+and that K2 also needs a neural demotion that changes a tier at least once a
+week with a recorded reason. So:
+
+* A pass of E5 on these rows is a _provisional_ K2 reading. It does not set
+  `measured_receipt`.
+* `measured_receipt` needs a pass on outcomes of production dispatch, and the
+  weekly demotions in the dispatch record.
+
+The evidence file of the checker is written by a script that reads the receipt
+and applies these two conditions. Nobody types it.
+
+== Amendment 1, 2026-12-25 07:21 UTC, before any look at the held-out part
+
+The first collection took each repository at its head of today. Only the
+training part of it was read: 1,697 rows, 37 of them `verified`. Today's heads
+hold what earlier sweeps of the same scripts could not fix, so they understate
+what the recipes did when they were dispatched. The plan asks for a _quarter's
+dispatches_, which are findings of the past.
+
+So the collection is repeated at four earlier dates: 2026-02-12 and 2026-03-20
+(the first and the last full dispatch manifest in `verisimdb-data`), and
+2026-06-30 and 2026-09-30 (the two quarter ends since). `--before DATE` takes the
+last commit before the date. All five snapshots go through the rules above
+together. The split is by repository, so the snapshots of one repository are all
+on one side, and the bootstrap resamples whole repositories.
+
+The pass rule, the arms, the salt and the thresholds do not change.
+
+One reading is added, and it is not part of the pass rule: _forward in time_.
+The network is trained on the training repositories at the four earlier dates
+only, and evaluated on the held-out repositories at today's heads.
+
+== What the result decides
+
+
+A pass says that the network earns its place on the dispatch path when
+production outcomes exist. A failure says that it is inert or harmful for the
+recipes as they are, and names the rule that failed. Both are published.

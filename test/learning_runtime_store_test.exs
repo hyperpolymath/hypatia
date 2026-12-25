@@ -139,7 +139,7 @@ defmodule Hypatia.LearningRuntimeStoreTest do
     record_failures("recipe-first-stage", 1)
     first_path = Path.join([ctx.first, "annealing-states", "recipe-first-stage.json"])
     first_bytes = File.read!(first_path)
-    assert Jason.decode!(first_bytes)["qualification_version"] == 1
+    assert Jason.decode!(first_bytes)["qualification_version"] == 2
     assert LearningScheduler.report_annealing_state() == stage_report(1, 0, 0)
 
     Application.put_env(:hypatia, :verisimdb_data_path, ctx.second)
@@ -147,7 +147,8 @@ defmodule Hypatia.LearningRuntimeStoreTest do
     record_failures("recipe-second-stage", 5)
     second_path = Path.join([ctx.second, "annealing-states", "recipe-second-stage.json"])
     assert Jason.decode!(File.read!(second_path))["outcome_count"] == 5
-    assert LearningScheduler.report_annealing_state() == stage_report(0, 1, 1)
+    # 5 failures reheat the recipe and unlock no stage.
+    assert LearningScheduler.report_annealing_state() == stage_report(1, 0, 1)
     assert File.read!(first_path) == first_bytes
 
     Application.put_env(:hypatia, :verisimdb_data_path, ctx.first)
@@ -167,7 +168,8 @@ defmodule Hypatia.LearningRuntimeStoreTest do
     assert Paths.annealing_states() == second
     assert LearningScheduler.report_annealing_state() == stage_report(0, 0, 0)
     record_failures("recipe-override-second", 5)
-    assert LearningScheduler.report_annealing_state() == stage_report(0, 1, 1)
+    # 5 failures reheat the recipe and unlock no stage.
+    assert LearningScheduler.report_annealing_state() == stage_report(1, 0, 1)
     assert directory_bytes(first) == first_bytes
     refute File.exists?(Path.join(ctx.first, "annealing-states"))
 

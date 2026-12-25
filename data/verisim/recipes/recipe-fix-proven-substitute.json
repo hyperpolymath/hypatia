@@ -7,8 +7,12 @@
     "PA016-path-traversal",
     "PA016-unsafe-path"
   ],
-  "target_categories": ["PathTraversal"],
-  "languages": ["*"],
+  "target_categories": [
+    "PathTraversal"
+  ],
+  "languages": [
+    "*"
+  ],
   "confidence": 0.85,
   "auto_fixable": false,
   "fix_script": "fix-proven-substitute.sh",
@@ -18,5 +22,9 @@
   "proven_module": "SafePath",
   "formally_proven": true,
   "successful_fixes": 0,
-  "failed_fixes": 0
+  "failed_fixes": 0,
+  "fix_scope": {
+    "files": "\\.(sh|bash)$",
+    "embedded": false
+  }
 }
