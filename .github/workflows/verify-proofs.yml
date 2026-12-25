@@ -321,6 +321,18 @@ jobs:
     permissions:
       contents: read
 
+    # The checker comes from the pinned proof toolchain image (deploy/proofs/,
+    # published by proof-image-publish), not a download in this job
+    # (PROOF-POLICY section 6). Change the digest in both Agda jobs together.
+    container:
+      image: ghcr.io/hyperpolymath/hypatia-proofs@sha256:461276607c241699d94590cf4305c97225a00fff538a920756a81631bba4fe2f
+      options: --user root
+
+    # A container job runs steps with sh by default; every step here is bash.
+    defaults:
+      run:
+        shell: bash
+
     env:
       # Latest stable Agda release at implementation time, pinned so the
       # Grade 3 receipt names an exact checker (estate PROOF-POLICY).
@@ -332,23 +344,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Agda (official pinned release)
+      - name: Checker is the image's pinned Agda
         run: |
           set -euo pipefail
-          asset="Agda-v${AGDA_VERSION}-linux.tar.xz"
-          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "/tmp/${asset}" \
-            "https://github.com/agda/agda/releases/download/v${AGDA_VERSION}/${asset}"
-          install_root="$HOME/.local/opt/agda-${AGDA_VERSION}"
-          rm -rf "$install_root"
-          mkdir -p "$install_root"
-          tar -xJf "/tmp/${asset}" -C "$install_root"
-          # The official tarball is a flat archive containing ./agda
-          # (see agda/agda .github/workflows/deploy.yml), not bin/agda.
-          agda_bin="$(find "$install_root" -type f -name agda | head -1)"
-          [ -n "$agda_bin" ]
-          chmod +x "$agda_bin"
-          dirname "$agda_bin" >> "$GITHUB_PATH"
-          "$agda_bin" --version
+          agda --version
+          version="$(agda --version)"
+          grep -qxF "Agda version ${AGDA_VERSION}" <<<"$version"
 
       - name: Check AlertTableCorrespondence.agda (strict profile)
         working-directory: verification/proofs/agda
@@ -411,6 +412,18 @@ jobs:
     permissions:
       contents: read
 
+    # The checker comes from the pinned proof toolchain image (deploy/proofs/,
+    # published by proof-image-publish), not a download in this job
+    # (PROOF-POLICY section 6). Change the digest in both Agda jobs together.
+    container:
+      image: ghcr.io/hyperpolymath/hypatia-proofs@sha256:461276607c241699d94590cf4305c97225a00fff538a920756a81631bba4fe2f
+      options: --user root
+
+    # A container job runs steps with sh by default; every step here is bash.
+    defaults:
+      run:
+        shell: bash
+
     env:
       AGDA_VERSION: 2.8.0.2
       STDLIB_TAG: v2.3
@@ -425,50 +438,36 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Agda (official pinned release)
+      - name: Checker is the image's pinned Agda
         run: |
           set -euo pipefail
-          asset="Agda-v${AGDA_VERSION}-linux.tar.xz"
-          curl --proto '=https' --proto-redir '=https' -fL --retry 3 -o "/tmp/${asset}" \
-            "https://github.com/agda/agda/releases/download/v${AGDA_VERSION}/${asset}"
-          install_root="$HOME/.local/opt/agda-${AGDA_VERSION}"
-          rm -rf "$install_root"
-          mkdir -p "$install_root"
-          tar -xJf "/tmp/${asset}" -C "$install_root"
-          agda_bin="$(find "$install_root" -type f -name agda | head -1)"
-          [ -n "$agda_bin" ]
-          chmod +x "$agda_bin"
-          dirname "$agda_bin" >> "$GITHUB_PATH"
-          "$agda_bin" --version
+          agda --version
+          version="$(agda --version)"
+          grep -qxF "Agda version ${AGDA_VERSION}" <<<"$version"
 
-      - name: Fetch agda-stdlib (pinned tag, commit and source manifest)
+      # The image build checked the tag and commit (its .git is not kept);
+      # the source manifest is re-checked here, so a receipt binds to the
+      # library content it was checked against.
+      - name: agda-stdlib in the image matches its source manifest
         run: |
           set -euo pipefail
-          dir="$HOME/agda-stdlib"
-          git clone --quiet --depth 1 --branch "$STDLIB_TAG" https://github.com/agda/agda-stdlib.git "$dir"
-          got="$(git -C "$dir" rev-parse HEAD)"
-          if [ "$got" != "$STDLIB_COMMIT" ]; then
-            echo "::error::agda-stdlib tag $STDLIB_TAG is $got; the pin is $STDLIB_COMMIT"
-            exit 1
-          fi
+          dir=/opt/agda-stdlib
           manifest="$(cd "$dir" && { find src -type f -name '*.agda' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; sha256sum standard-library.agda-lib; } | sha256sum | cut -d' ' -f1)"
           if [ "$manifest" != "$STDLIB_MANIFEST_SHA256" ]; then
             echo "::error::agda-stdlib source manifest is $manifest; the pin is $STDLIB_MANIFEST_SHA256"
             exit 1
           fi
-          mkdir -p "$HOME/.agda"
-          echo "$dir/standard-library.agda-lib" > "$HOME/.agda/libraries"
-          echo "AGDA_DIR=$HOME/.agda" >> "$GITHUB_ENV"
+          grep -qxF "$dir/standard-library.agda-lib" "$AGDA_DIR/libraries"
 
-      # Only the library's interface files are cached, keyed on the checker
-      # and the library commit; this repository's modules are always checked
-      # from source. Agda rechecks any interface whose source hash differs.
+      # Only the library's interface files are cached, keyed on the checker,
+      # the library commit and the image; this repository's modules are always
+      # checked from source. Agda rechecks any interface whose source hash differs.
       - name: Cache agda-stdlib interfaces
         id: stdlib-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/agda-stdlib/_build
-          key: agda-stdlib-${{ env.STDLIB_COMMIT }}-agda-${{ env.AGDA_VERSION }}
+          path: /opt/agda-stdlib/_build
+          key: agda-stdlib-${{ env.STDLIB_COMMIT }}-agda-${{ env.AGDA_VERSION }}-image-461276607c24
 
       - name: Check NeuralConvergence (strict profile)
         working-directory: verification/proofs/agda/NeuralConvergence

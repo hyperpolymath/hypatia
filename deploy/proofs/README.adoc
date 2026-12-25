@@ -67,5 +67,14 @@ first 16 hex digits of the Containerfile's SHA-256, and an existing tag is
 never overwritten. The job summary prints the digest. A proof lane pins that
 digest, never the tag.
 
-The lanes do not use the image yet. They move to it in a later change,
-once a published digest exists to pin.
+The `agda` and `agda-neural` lanes of `verify-proofs.yml` run in the image,
+pinned by the digest of its first publication:
+
+----
+ghcr.io/hyperpolymath/hypatia-proofs@sha256:461276607c241699d94590cf4305c97225a00fff538a920756a81631bba4fe2f
+----
+
+(tag `c-a1df7c4693b4c358`). A change to the Containerfile publishes a new
+tag. The lanes move to it when a pull request changes the digest in both
+jobs, so a lane never changes its checker silently. The image is public:
+pulling it needs no credentials.
