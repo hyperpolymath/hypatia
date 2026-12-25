@@ -1027,7 +1027,7 @@ defmodule Hypatia.OutcomeTrackerTest do
                ~s({"attempted":{"grounds":["recorded_in_error"],"scope":"row"},"by":"Jonathan",)
     end
 
-    test "a withdrawn failure row raises confidence; stage and tier follow the counts",
+    test "a withdrawn failure row raises confidence; stage and tier follow the successes",
          %{root: root} do
       recipe = "recipe-e0-07-failure"
       e0_07_recipe(root, recipe)
@@ -1041,9 +1041,9 @@ defmodule Hypatia.OutcomeTrackerTest do
       assert {:ok, confidence_before} =
                OutcomeTracker.update_recipe_confidence_from_store(recipe, root)
 
-      # 5 qualified rows: adolescent, tier review.
+      # 4 successes and 1 failure: nascent. The failure does not unlock review.
       assert OutcomeTracker.annealed_strategy_from_store(recipe, :auto_execute, root) ==
-               :review
+               :report_only
 
       assert {:ok, result} =
                OutcomeTracker.withdraw_outcome(
@@ -1056,7 +1056,7 @@ defmodule Hypatia.OutcomeTrackerTest do
       assert {:ok, confidence_after} = result.recompute
       assert confidence_after > confidence_before
 
-      # 4 qualified rows remain: nascent, tier report_only.
+      # The 4 successes remain, so the withdrawal of a failure moves no tier.
       assert OutcomeTracker.annealed_strategy_from_store(recipe, :auto_execute, root) ==
                :report_only
     end

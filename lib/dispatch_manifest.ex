@@ -14,6 +14,8 @@ defmodule Hypatia.DispatchManifest do
   - proven_module (for substitute)
   - pattern_id, category, description, repo, severity
   - facts: the verdict records the step derives from (HYP-01)
+  - neural_decision: what the neural step did to the strategy (`from`, `to`) and
+    its `cause`, when that step ran
 
   Facts derive workflows, never the reverse (HYP-01). Every step names the
   fact it was derived from: the pattern it acts on, that pattern's support
@@ -342,18 +344,37 @@ defmodule Hypatia.DispatchManifest do
     {:ok, manifest_path, stats}
   end
 
+  @doc """
+  The dispatch strategy of a routed action, as its manifest step names it:
+  `"auto_execute"`, `"review"` or `"report_only"`.
+  """
+  @spec strategy(tuple()) :: String.t()
+  def strategy({:eliminate, recipe, pattern}) do
+    # Capped recipes (owner ruling R1) are report_only whatever their confidence.
+    recipe |> TriangleRouter.recipe_strategy(Map.get(pattern, "match_kind")) |> Atom.to_string()
+  end
+
+  def strategy({:substitute, recipe, _pattern}),
+    do: if(TriangleRouter.ownership_cap(recipe), do: "report_only", else: "review")
+
+  def strategy({:control, _pattern}), do: "report_only"
+
   # --- Private ---
 
-  defp action_to_manifest_entry({:eliminate, recipe, pattern}, context) do
+  # What the neural step did to the strategy, when it ran (PatternAnalyzer).
+  defp with_neural_decision(entry, %{"neural_decision" => %{} = record}),
+    do: Map.put(entry, "neural_decision", record)
+
+  defp with_neural_decision(entry, _pattern), do: entry
+
+  defp action_to_manifest_entry({:eliminate, recipe, pattern} = action, context) do
     confidence = Map.get(recipe, "confidence", 0.0)
-    # Capped recipes (owner ruling R1) are report_only whatever their confidence.
-    strategy = TriangleRouter.recipe_strategy(recipe, Map.get(pattern, "match_kind"))
     cap = TriangleRouter.ownership_cap(recipe)
     repo = get_repo(pattern)
 
     %{
       "tier" => "eliminate",
-      "strategy" => Atom.to_string(strategy),
+      "strategy" => strategy(action),
       "pattern_id" => Map.get(pattern, "id", "unknown"),
       "match_kind" => Map.get(pattern, "match_kind"),
       "category" => Map.get(pattern, "category", "unknown"),
@@ -373,15 +394,16 @@ defmodule Hypatia.DispatchManifest do
       "facts" => facts_for(pattern) ++ recipe_tier_facts(recipe, context),
       "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
     }
+    |> with_neural_decision(pattern)
   end
 
-  defp action_to_manifest_entry({:substitute, recipe, pattern}, _context) do
+  defp action_to_manifest_entry({:substitute, recipe, pattern} = action, _context) do
     confidence = Map.get(recipe, "confidence", 0.0)
     repo = get_repo(pattern)
 
     %{
       "tier" => "substitute",
-      "strategy" => if(TriangleRouter.ownership_cap(recipe), do: "report_only", else: "review"),
+      "strategy" => strategy(action),
       "ownership_cap" => cap_name(recipe),
       "pattern_id" => Map.get(pattern, "id", "unknown"),
       "match_kind" => Map.get(pattern, "match_kind"),
@@ -399,6 +421,7 @@ defmodule Hypatia.DispatchManifest do
       "facts" => facts_for(pattern),
       "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
     }
+    |> with_neural_decision(pattern)
   end
 
   defp action_to_manifest_entry({:control, finding}, _context) do
@@ -419,6 +442,7 @@ defmodule Hypatia.DispatchManifest do
       "facts" => facts_for(finding),
       "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
     }
+    |> with_neural_decision(finding)
   end
 
   defp action_to_manifest_entry(_, _context), do: nil

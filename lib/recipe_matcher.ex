@@ -8,6 +8,8 @@ defmodule Hypatia.RecipeMatcher do
   score, and checks if proven module bindings exist for the repo's language.
   """
 
+  alias Hypatia.Neural.FixOutcome
+
   require Logger
 
   @verisimdb_data_path Application.compile_env(:hypatia, :verisimdb_data_path, "data/verisim")
@@ -105,11 +107,11 @@ defmodule Hypatia.RecipeMatcher do
 
   @doc """
   Find the proven substitution entry for a given category.
-  Returns nil if no substitution exists.
+  Returns nil if no substitution exists, or if its `fix_scope` holds it.
   """
   def substitution_for_category(category) do
     load_substitutions()
-    |> Enum.find(fn s -> Map.get(s, "category") == category end)
+    |> Enum.find(fn s -> Map.get(s, "category") == category and not held?(s) end)
   end
 
   @doc """
@@ -139,7 +141,15 @@ defmodule Hypatia.RecipeMatcher do
   def best_recipe_with_kind(pattern, language) when is_map(pattern) do
     pattern_id = Map.get(pattern, "id", "")
 
-    case best_recipe(pattern_id, language) do
+    exact =
+      pattern_id
+      |> find_recipes()
+      |> Enum.find(fn recipe ->
+        langs_match?(Map.get(recipe, "languages", []), language) and
+          in_fix_scope?(recipe, pattern)
+      end)
+
+    case exact do
       nil ->
         # Try category-based match first (most reliable), then fuzzy
         case category_match_recipe(pattern, language) do
@@ -158,7 +168,41 @@ defmodule Hypatia.RecipeMatcher do
     end
   end
 
+  @doc """
+  Can the fix script of a recipe do anything about this finding?
+
+  A recipe may declare `"fix_scope"`:
+
+    * `{"files": "<regex>", "embedded": false}`: the script edits only files whose
+      path matches, and not code that is embedded in another file;
+    * `{"hold": "<measured reason>"}`: a rescan showed that the script does not
+      remove such findings, so the recipe is not dispatched at all.
+
+  Without it nothing is known, and the recipe matches as before. A finding that
+  no recipe can fix goes to a person (`:control`). A pattern that names no file is
+  outside a `files` scope: what cannot be checked is not dispatched.
+  """
+  def in_fix_scope?(%{"fix_scope" => %{"hold" => _}}, _pattern), do: false
+
+  def in_fix_scope?(%{"fix_scope" => %{"files" => _}}, %{"files_unknown" => true}), do: false
+
+  def in_fix_scope?(%{"fix_scope" => %{"files" => files} = scope}, pattern) do
+    embedded = pattern |> Map.get("description", "") |> String.contains?("(embedded")
+
+    Regex.match?(Regex.compile!(files), FixOutcome.file(pattern)) and
+      Map.get(scope, "embedded", embedded) == embedded
+  end
+
+  def in_fix_scope?(_recipe, _pattern), do: true
+
+  @doc "The recipes whose script edits only some files."
+  def file_scoped_recipes,
+    do: Enum.filter(all_recipes(), &match?(%{"fix_scope" => %{"files" => _}}, &1))
+
   # --- Private ---
+
+  defp held?(%{"fix_scope" => %{"hold" => _}}), do: true
+  defp held?(_), do: false
 
   # Read at run time, so that a test can point the matcher at recipes of its own;
   # the compile-time value is the default.
@@ -175,7 +219,7 @@ defmodule Hypatia.RecipeMatcher do
     |> Enum.filter(fn recipe ->
       cats = Map.get(recipe, "target_categories", [])
       lang_ok = langs_match?(Map.get(recipe, "languages", []), effective_language)
-      lang_ok and category in cats
+      lang_ok and category in cats and in_fix_scope?(recipe, pattern)
     end)
     |> Enum.sort_by(fn r -> Map.get(r, "confidence", 0) end, :desc)
     |> List.first()
@@ -212,7 +256,7 @@ defmodule Hypatia.RecipeMatcher do
             String.starts_with?(rpid, pa_rule <> "-")
           end)
 
-        if lang_ok and pa_match do
+        if lang_ok and pa_match and in_fix_scope?(recipe, pattern) do
           # Keyword overlap between recipe pattern_ids and finding description
           recipe_keywords =
             recipe_pattern_ids
