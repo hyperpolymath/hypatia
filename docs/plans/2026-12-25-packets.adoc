@@ -14,6 +14,7 @@ Nothing in this plan was run. No test or build command below has been tried: all
 == Reserved, do not touch
 
 * Branch `claude/kautz2-true-outcomes` (another thread).
+* PR 1324 was read: it changes `.claude/CLAUDE.md`, `README.adoc`, `docs/design/protected-subjects-reflexivity-taxonomy.adoc`, `lib/dispatch_manifest.ex`, `lib/fleet_dispatcher.ex`, `lib/recipe_generator.ex`, `lib/rules/cicd_rules.ex`, `lib/triangle_router.ex` and `test/licence_cap_test.exs`. PR 1327 was read: it changes `.github/workflows/verify-proofs.yml` and `deploy/proofs/README.adoc`. No packet may edit those files until the PR that owns them has merged.
 * PR 1324 (router licence cap) and PR 1327 (Agda lanes in the pinned proof image). Any packet that would edit the router choke point or the proof CI lanes waits for these to merge.
 * Branch `claude/fable-hard-1225` (hardest reasoning job).
 * Any module named `Safe*`.
@@ -45,7 +46,7 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Command: `mix test test/rules/` (not tested).
 * Done when: tests show `eval "$x"` and `foo && eval $y` are reported; a comment saying "evaluate", `name: eval-job`, `echo "eval"` and `--eval-mode` are not.
 * Do not touch: `skip_comment_lines`, `applies_to`.
-* Depends on: none. Suits: Haiku.
+* Depends on: PR 1324 merged (it edits this same file). Suits: Haiku.
 
 === P03. Remove the remaining hardcoded fleet paths (absorbs 893)
 
@@ -55,7 +56,7 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Command: `mix test` on the tests for those three modules (not tested); then `grep -rn "Documents/hyperpolymath-repos" lib config` must print nothing.
 * Done when: the grep is empty and tests pass.
 * Do not touch: `config/test.exs`.
-* Depends on: none. Suits: Haiku.
+* Depends on: PR 1324 merged (it edits `lib/fleet_dispatcher.ex`). Suits: Haiku.
 
 === P04. Wire the SHA-bump propagation rule (absorbs 421)
 
@@ -163,6 +164,54 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Change: report only. Do not merge.
 * Depends on: none. Suits: Haiku.
 
+== Proof packets, from the ledger
+
+Source: `verification/proof-ledger.jsonl` at 120da96, read with the `jq` command in `docs/proofs/needs.adoc`. That command was run: 74 rows, of which 42 proven, 22 tested-only, 8 open, 2 argued. `docs/proofs/gap-analysis.adoc` marks its own lists as superseded, so no packet is taken from it.
+
+Rules for every proof packet: no waiver or escape hatch of any kind; a deliberately wrong control the checker rejects; check single modules only; if the statement is false, prove the refutation.
+
+=== Q01. Is retraction wired at run time? (ledger row retraction-runtime-wiring)
+
+* Goal: settle whether `Quarantine.retract_dependents` is called by a scan or dispatch path.
+* Files: `lib/safety/quarantine.ex:140`, `lib/outcome_tracker.ex:820`, `verification/proof-ledger.jsonl`.
+* Change: checked: `lib/outcome_tracker.ex:820` calls it, and a mix task documents it. Not checked: whether that call sits on a scan or dispatch path, which is what the row asks. Trace the callers of the function around line 820. If it is on such a path, add a test that shows it and propose the ledger row change; if not, say exactly which path lacks the call.
+* Do not touch: `lib/dispatch_manifest.ex` and `lib/fleet_dispatcher.ex` until PR 1324 merges.
+* Depends on: PR 1324 merged for any code change. Suits: Sonnet.
+
+=== Q02. PageRank convergence and the echo-state property (rows pagerank-convergence, esn-echo-state)
+
+* Goal: follow `docs/proofs/HANDOVER-neural-convergence.adoc`: Agda first, over constructive reals.
+* Do not touch: the Agda CI lanes (PR 1327). Check first that `claude/fable-hard-1225` has not already taken this.
+* Depends on: PR 1327 merged. Suits: needs deep reasoning.
+
+=== Q03. Elixir rules sound for the support they carry (row elixir-rules-support)
+
+* Goal: split the row into one obligation per rule module, smallest first. Planning only; P01 and P02 show that two rules currently claim more than their patterns support.
+* Depends on: P01, P02. Suits: Opus.
+
+=== Q04. Remaining open rows, each needing a statement before any proof
+
+* `signalbox`, `models-runtime-refinement`, `vcl-query-correctness`, `egress-endpoint-equality`. For each: write the exact statement and say whether it is provable as worded. `egress-endpoint-equality` speaks of endpoints held in secrets and reached at run time, which a static check may not be able to see: expect a refutation or a narrower statement.
+* Depends on: none. Suits: needs deep reasoning.
+
+=== Q05. The two argued rows
+
+* `verdict-epistemic-correspondence` and `retraction-residual-correspondence` rest on an argument about two other repositories at fixed commits. Turning either into a checked proof needs those sources vendored or imported: Jonathan's decision (see below).
+
+=== Q06. Tested-only rows
+
+* 22 rows are tested but not proved. Not packets today. A cheap first job: list which of the 22 are reject-controls (they are meant to be tests) and which are real proof gaps. Suits: Sonnet.
+
+== Roadmap items
+
+Read from `ROADMAP.adoc`, section v7.0. Three boxes are unticked, and none is work inside this repo:
+
+* Push committed fixes to remotes: the roadmap says the wiring lives in the fleet repo.
+* Deploy the verisim-api server: operations, with a runbook named in the roadmap.
+* Nx/EXLA backend: the roadmap says there is no pressure yet.
+
+`ROADMAP.adoc` gives its current state as of 2026-03-29, so it is stale. Refreshing it belongs with issue 886.
+
 == Not packets: estate, programme and owner items
 
 These cannot be done inside this repo by a helper, or are open-ended programmes. They are listed so nothing is lost.
@@ -173,7 +222,7 @@ These cannot be done inside this repo by a helper, or are open-ended programmes.
 
 == Decisions only Jonathan can make
 
-. Issue 864: `.machine_readable/MUST.contractile` is said to require that the Logtalk engine be preserved, yet no file directly under `lib/` is named for Logtalk (checked by file name only; the contractile line itself was not found by a search for "logtalk"). Keep the rule or retire it?
+. Issue 864: checked: the word "Logtalk" no longer appears anywhere under `.machine_readable/`, including `MUST.contractile`, so the contradiction in the title is gone at 120da96. Close the issue?
 . Issue 463: the Actions spending limit. Nothing else in the estate CI list can be confirmed until this is cleared.
 . Issues 585, 519, 473, 990: de-require the checks that cannot be satisfied, or make them report on every PR?
 . Issue 887: is a GitGuardian ignore entry acceptable if P10's run-time fixtures are not enough?
