@@ -51,10 +51,10 @@ defmodule Hypatia.Replay.Corpus do
       |> Enum.reject(&held_out?(&1["repo"]))
       |> Enum.group_by(&kind/1, & &1["sketch"])
 
-    rows =
-      for row <- unique do
-        row |> Map.put("part", part(row, trained)) |> Map.drop(["sketch", "snapshot"])
-      end
+    # `repo`, `commit` and `file` name the content already. A long hash can look like
+    # a token to a secret scanner, and one did.
+    dropped = ["sketch", "snapshot", "blob_sha256"]
+    rows = for row <- unique, do: row |> Map.put("part", part(row, trained)) |> Map.drop(dropped)
 
     parts = Enum.frequencies_by(rows, & &1["part"])
 
