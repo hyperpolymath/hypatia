@@ -46,6 +46,8 @@ defmodule Hypatia.CLI do
       HYPATIA_FORMAT      Override --format
       HYPATIA_SEVERITY    Override --severity
       HYPATIA_ADVISORY    Truthy: behaves as --advisory
+      HYPATIA_SCOPE_EXCLUDES  Comma-separated path prefixes of frozen history, whose
+                          findings are not reported. Unset: 9-archive/. Empty: none.
   """
 
   @version "2.0.0"
@@ -1168,10 +1170,37 @@ defmodule Hypatia.CLI do
         repo_path: repo_path
       )
     end)
+    |> reject_frozen_history(repo_path)
     # HYP-01: every finding names its support. Same funnel, exactly once, so
     # no rule module can emit a finding without `support`, `evidence` and a
     # derived `level` (schema/findings.ncl; Hypatia.Verdict).
     |> Enum.map(&Hypatia.Verdict.annotate/1)
+  end
+
+  # Leaves out what the verdict grid does not grade, so the baseline gate that
+  # reads this output does not either. The number goes to stderr: an exclusion
+  # is stated, never silent.
+  defp reject_frozen_history(findings, repo_path) do
+    {frozen, kept} =
+      Enum.split_with(findings, fn f ->
+        Hypatia.ScannerSuppression.frozen_history?(
+          Map.get(f, :file, ""),
+          Map.get(f, :rule_module, ""),
+          to_string(Map.get(f, :type, "")),
+          repo_path: repo_path
+        )
+      end)
+
+    if frozen != [] do
+      prefixes = Enum.join(Hypatia.ScannerSuppression.frozen_history_prefixes(), ", ")
+
+      IO.puts(
+        :stderr,
+        "[hypatia] frozen history not reported: #{length(frozen)} finding(s) under #{prefixes}"
+      )
+    end
+
+    kept
   end
 
   @doc false
@@ -1857,6 +1886,9 @@ defmodule Hypatia.CLI do
         HYPATIA_EXIT_ZERO       If set to a truthy value (1, true, anything
                                 non-empty/non-zero), behaves as --exit-zero.
         HYPATIA_ADVISORY        If set to a truthy value, behaves as --advisory.
+        HYPATIA_SCOPE_EXCLUDES  Path prefixes of frozen history, comma-separated,
+                                not reported (default 9-archive/; empty: none).
+                                Secrets and banned languages are always reported.
 
     EXAMPLES:
         hypatia scan .
