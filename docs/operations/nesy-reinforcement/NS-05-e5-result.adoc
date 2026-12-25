@@ -46,6 +46,26 @@ Forward in time (trained on the four earlier dates, used on today's heads of the
 held-out repositories, not part of the rule): 298 dispatched and 9 held without
 the network; 8 dispatched and 8 held with it.
 
+== Corrections, 2026-12-25 08:30 UTC
+
+Three statements of the first version of this page were wrong or not shown. The
+receipt, the corpus and the verdict of E5 do not change.
+
+. *Not every dispatch would have run its script.* For the `eliminate` tier Hypatia
+  writes the path of its own copy of the script, and `dispatch-runner.sh` refuses a
+  name with a `/` in it. The replay ran the fleet's script of the same name. Of the
+  775 held-out dispatches of `S0`, 264 are of that tier (4 held) and 511 are of the
+  `substitute` tier (40 held, 7.8%), which the runner takes. All 34 dispatches of the
+  network are of the `substitute` tier: 34 of those 40, or 85%. That share was
+  worked out after the result was known, so it does not make R4 pass.
+. *`CommandInjection` has no recipe that works.* This page recommended its own recipe.
+  On 300 training findings that script removes none and stops with an error on 113.
+  NS-06, in the pull request that follows, holds the category back instead.
+. *The comparison of small and whole trees was run again.* Its two sides had run at
+  the same time, in one work directory, because of a defect in the collector. One
+  after the other they give the same 131 rows on the 30 repositories, as was
+  stated. The collections of E5 itself did not overlap.
+
 == What this may claim, and what it may not
 
 * Every outcome here is real: a real finding, the fleet's own fix script, and a
@@ -124,7 +144,7 @@ repositories of the estate.
   failed. The number of repositories by date is 143, 212, 325, 344 and 375.
 . Each fix script ran with no network and an empty home directory, on the files
   that have findings. On 30 repositories the whole tree was used as well: the
-  131 rows are the same.
+  131 rows are the same (see the corrections).
 . 14,644 rows were collected and none was unjudged. 9,966 are identical copies.
   Of the 4,678 left, 3,459 are training, 973 are held out, and 246 are near
   copies of training files in held-out repositories and are not used.
@@ -176,9 +196,8 @@ evidence file.
   rescan in a clone does not show what a merged fix does.
 . *Is R4 the right floor?* Recommended: keep 80% for the production run. If it
   changes, change it in NS-04 before that run.
-. *Route `CommandInjection` to its own recipe, and lower the confidence of recipes
-  that never held.* Recommended: yes, and before any thought of ending the
-  quarantine. It is not done here, because it changes dispatch.
+. *Hold back the recipes that never held.* Recommended: yes, and before any thought
+  of ending the quarantine. It is not done here, because it changes dispatch.
 . *Should the maturity gate count successes?* Recommended: yes. Today failures
   unlock a tier.
 
