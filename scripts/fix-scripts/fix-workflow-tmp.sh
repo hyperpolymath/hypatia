@@ -14,7 +14,10 @@
 #   * a use sits inside an expression, where the new text would not be expanded;
 #   * a job runs on Windows or in a container, or a step is a `docker://` action;
 #   * a tracked file that is not a workflow uses one of the same names. Another
-#     workflow is no conflict: its jobs run on other machines.
+#     workflow is no conflict: its jobs run on other machines;
+#   * a use has no name that can be read here (a variable, or the directory by
+#     itself) and a tracked file, other than a workflow or a document, uses the
+#     directory at all.
 #
 # It cannot see that an action named by its repository runs in a container of its
 # own. A person has to look at that.
@@ -28,6 +31,7 @@ fixed=0 left=0
 
 # Print the rewritten workflow, or exit 3 and name the reason on stderr.
 rewrite() {
+  local workflow=$1
   awk -v bare="${shared%/}" '
     # Is the end of this text inside an expression that began in it, or before it?
     function inside(text, was,    from, to) {
@@ -67,25 +71,31 @@ rewrite() {
         rest = substr(rest, at + length(bare))
       }
       print out rest
-    }' "$1"
+    }' "$workflow"
 }
 
 # The names that a workflow uses, one on each line.
-names() { grep -oE "${shared}[A-Za-z0-9_.-]+" "$1" | sort -u || true; }
+names() {
+  local workflow=$1
+  grep -oE "${shared}[A-Za-z0-9_.-]+" "$workflow" | sort -u || true
+}
 
 used_elsewhere() {
-  local name
+  local workflow=$1 name
+  if grep -qE "${shared%/}/?([^/A-Za-z0-9_.-]|\$)" "$repo/$workflow" &&
+    git -C "$repo" grep -qF -e "${shared%/}" -- . ":(exclude).github/workflows" \
+      ":(exclude)*.md" ":(exclude)*.adoc" 2>/dev/null; then return 0; fi
   while IFS= read -r name; do
     if git -C "$repo" grep -qF -e "$name" -- . ":(exclude).github/workflows" 2>/dev/null; then return 0; fi
-  done < <(names "$repo/$1")
+  done < <(names "$repo/$workflow")
   return 1
 }
 
 while IFS= read -r -d '' file; do
   path="$repo/$file"
-  if [ ! -f "$path" ] || [ -L "$path" ] || ! grep -qF "$shared" "$path"; then continue; fi
+  if [[ ! -f "$path" || -L "$path" ]] || ! grep -qF "$shared" "$path"; then continue; fi
   if used_elsewhere "$file"; then
-    echo "[fix-workflow-tmp] LEFT $file: another file uses the same name"
+    echo "[fix-workflow-tmp] LEFT $file: another file may use the same name"
     left=$((left + 1))
     continue
   fi

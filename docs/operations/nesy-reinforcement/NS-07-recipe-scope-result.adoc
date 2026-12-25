@@ -16,11 +16,14 @@ one had looked at:
 |Recipes |Dispatched |Of those, gone after a rescan |Precision (95%)
 
 |Before (`main`) |209 |8 |3.8% (2.0 to 7.4)
-|After |30 |23 |76.7% (59.1 to 88.2)
+|After |30 |21 |70.0% (52.1 to 83.3)
 |===
 
-* The gain is 72.8 points (95%: 56.1 to 90.6). The rule asked for 10.
-* There are more verified fixes, 23 against 8.
+* The first reading was 23 of 30 (76.7%). A review then found that the script could
+  break a job without a trace. The safer script holds two more findings back, and
+  the fresh repositories were collected again with it. The figures here are its.
+* The gain is 66.2 points (95%: 50.0 to 84.6). The rule asked for 10.
+* There are more verified fixes, 21 against 8.
 * No verified fix breaks the syntax of a shell, Elixir or JSON file. All 72 distinct
   fresh workflows that the new script changed pass `actionlint` with no new error.
 
@@ -28,12 +31,12 @@ one had looked at:
 |===
 |Recipe, after |Dispatched |Gone
 
-|`recipe-fix-workflow-tmp` |22 |15
+|`recipe-fix-workflow-tmp` |22 |13
 |`recipe-fix-proven-substitute` (shell files) |8 |8
 |===
 
-The other 7 workflows were not changed: the script refused them, for a job in a
-container or because another file of the repository uses the same name.
+The other 9 workflows were not changed: the script refused them, for a job in a
+container or because another file of the repository may use the same name.
 
 Files that are near copies of training files are not in these figures. There the
 recipes were partly chosen on what they were tested on: 59 of 61 after, 2 of 142
@@ -74,13 +77,17 @@ a repository; nothing was dispatched):
 
 These are routes and not outcomes: no script ran on those repositories.
 
-Three smaller repairs came with it:
+Four smaller repairs came with it:
 
 * `fix-workflow-tmp.sh` leaves a workflow alone when a use is inside an expression or
   when a step is a `docker://` action. On the 950 collected workflows that use the
-  shared directory, with all 79 fresh ones, it writes the same files as before, so the
-  figures above stand. It cannot see that an action named by its repository runs in a
+  shared directory, with all 79 fresh ones, it writes the same files as before. It cannot
+  see that an action named by its repository runs in a
   container.
+* The script also leaves a workflow alone when it uses a name that cannot be read there
+  (`$NAME`, or the directory by itself) and another file of the repository uses the
+  directory. It moved the workflow's side of such a pair and not the other. This is
+  the repair that changed the figures.
 * The comparison command said that its syntax rule holds, but it does not lint
   workflows. It now says so. `actionlint` was run by hand for this page.
 * The shipped corpus of E5 no longer holds file hashes. A secret scanner took one of

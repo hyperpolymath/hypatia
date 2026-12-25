@@ -105,6 +105,13 @@ defmodule Hypatia.FixWorkflowTmpTest do
     assert fixed =~ "# see #{@shared}/note"
   end
 
+  test "a name that cannot be read here is no conflict without another user of the directory",
+       %{repo: repo} do
+    text = workflow("      - run: echo x > #{@shared}/$NAME && cd #{@shared}")
+    write(repo, %{".github/workflows/a.yml" => text, "README.md" => "uses #{@shared}/x\n"})
+    assert fix(repo) =~ "FIXED"
+  end
+
   test "a use next to an expression moves", %{repo: repo} do
     text = workflow("      - run: cat ${{ x }} #{@shared}/a ${{ y }}")
     write(repo, %{".github/workflows/a.yml" => text})
@@ -161,6 +168,13 @@ defmodule Hypatia.FixWorkflowTmpTest do
 
     test "a use is part of a longer path or a pattern", %{repo: repo} do
       left_alone(repo, workflow("      - run: ls /var#{@shared}/a"), "longer path")
+    end
+
+    test "a name cannot be read here and a helper uses the directory", %{repo: repo} do
+      for use <- ["#{@shared}/$NAME", "#{@shared}/${{ x }}", "#{@shared}/", "#{@shared}"] do
+        text = workflow("      - run: ls #{use} #{@shared}/b\n      - run: ./run.sh")
+        left_alone(repo, text, "another file", %{"run.sh" => "cat #{@shared}/artifact\n"})
+      end
     end
 
     test "a file that is not a workflow uses the same name", %{repo: repo} do
