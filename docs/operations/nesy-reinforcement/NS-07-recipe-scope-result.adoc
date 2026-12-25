@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= NS-07: recipes that hold back, before and after
+:toc:
+:toclevels: 2
+
+Date: 2026-12-25. Rules: xref:NS-06-recipe-scope-preregistration.adoc[NS-06], fixed
+before the fresh data. Figures: `ns-07-recipe-comparison.json` in this folder.
+
+== Question 1: the recipes do better
+
+The three rules hold. No network is involved. On findings of repositories that no
+one had looked at:
+
+[cols="3,2,2,2",options="header"]
+|===
+|Recipes |Dispatched |Of those, gone after a rescan |Precision (95%)
+
+|Before (`main`) |209 |8 |3.8% (2.0 to 7.4)
+|After |30 |23 |76.7% (59.1 to 88.2)
+|===
+
+* The gain is 72.8 points (95%: 56.1 to 90.6). The rule asked for 10.
+* There are more verified fixes, 23 against 8.
+* No verified fix breaks the syntax of a shell, Elixir or JSON file. All 72 distinct
+  fresh workflows that the new script changed pass `actionlint` with no new error.
+
+[cols="3,1,1",options="header"]
+|===
+|Recipe, after |Dispatched |Gone
+
+|`recipe-fix-workflow-tmp` |22 |15
+|`recipe-fix-proven-substitute` (shell files) |8 |8
+|===
+
+The other 7 workflows were not changed: the script refused them, for a job in a
+container or because another file of the repository uses the same name.
+
+Files that are near copies of training files are not in these figures. There the
+recipes were partly chosen on what they were tested on: 59 of 61 after, 2 of 142
+before.
+
+== What a reader must not conclude
+
+* *The sample is small.* The 30 dispatches come from 12 repositories.
+* *The fleet cannot run the new script yet.* The comparison used a copy of the
+  fleet's scripts with `fix-workflow-tmp.sh` and its line in the registry added.
+  Until that is ported to `gitbot-fleet`, dispatch would pick the script of the
+  category, which leaves workflows as they are.
+* *Gone is not correct.* The first version of the script satisfied the rescan and
+  `actionlint`, and would have broken jobs (NS-06, amendment 1). The recipe is in the
+  `review` tier: a person reads each change.
+* These are sandbox outcomes. They change nothing about the Kautz level.
+
+== A result that was thrown away
+
+The comparison was read once on faulty data. Two collections had run at the same
+time and shared a work directory, and 42 rows of the _before_ side carried a recipe
+that did not exist before. Both collections were run again, one directory each, with
+the same recipes and rules. The faulty reading gave 23 of 29 after and 8 of 209
+before, so the conclusion is the same, and it is not used.
+
+== What changed
+
+* A recipe may declare `fix_scope`: the files that its script can edit, or a hold
+  with the measurement behind it. `RecipeMatcher` passes over a recipe that is out of
+  scope. A finding with no recipe left goes to a person.
+* Eight recipes and five category fallbacks are held. Three recipes have a scope.
+  `recipe-fix-sql-injection` no longer claims `CommandInjection`.
+* `scripts/fix-scripts/fix-workflow-tmp.sh` and `recipe-fix-workflow-tmp` are new.
+
+On the training part of E5 the same change takes 2,849 dispatches to 757 and keeps
+each of the 152 fixes that held.
+
+== Question 2: the network
+
+Not answered here. The training repositories are being collected again with the new
+recipes. Until then the network of NS-05 has no outcome of
+`recipe-fix-workflow-tmp`, treats it as novel, and holds it.
+
+E5 can be repeated only with the recipes that it measured, at commit `b522ce6`:
+`mix hypatia.replay_evaluate` stops when a finding routes differently.
+
+== Beyond this repository
+
+. `gitbot-fleet`: port `fix-workflow-tmp.sh`, and add it to
+  `fix-script-registry.json` for `recipe-fix-workflow-tmp`.
+. `gitbot-fleet` and Hypatia: agree on the form of `fix_script`. Hypatia writes a
+  path for the `eliminate` tier, and `dispatch-runner.sh` refuses it.
+. `gitbot-fleet`: `fix-command-injection.sh` stops with an error on 113 of 300
+  training findings.
