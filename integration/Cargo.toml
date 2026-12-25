@@ -61,7 +61,7 @@ wiremock = "0.6"
 tempfile = "3.9"
 
 # Git operations for testing hooks
-git2 = "0.21"
+git2 = "0.22"
 
 # Command execution for testing hooks
 subprocess = "1.1"
