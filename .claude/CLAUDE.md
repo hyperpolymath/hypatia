@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Hypatia is the neurosymbolic CI/CD intelligence layer for the hyperpolymath ecosystem. It coordinates the gitbot-fleet (rhodibot, echidnabot, sustainabot, glambot, seambot, finishbot, panicbot) via a safety triangle pipeline, with 8 neural networks on a shared blackboard for intelligent dispatch, verisim-data (git-backed canonical flat-file store) with VCL queries, Bayesian confidence updating, and 45 source files of Elixir rule modules and their helpers for pattern detection.
+Hypatia is the neurosymbolic CI/CD intelligence layer for the hyperpolymath ecosystem. It coordinates the gitbot-fleet (rhodibot, echidnabot, sustainabot, glambot, seambot, finishbot, panicbot) via a safety triangle pipeline, with 8 neural networks on a shared blackboard for intelligent dispatch, verisim-data (git-backed canonical flat-file store) with VCL queries, Bayesian confidence updating, and 46 source files of Elixir rule modules and their helpers for pattern detection.
 
 > **Counts in this file are load-bearing — agents act on them.** They were re-measured
 > against the tree on 2026-08-07. If you change the shape of the system, re-measure
@@ -13,11 +13,11 @@ Hypatia is the neurosymbolic CI/CD intelligence layer for the hyperpolymath ecos
 ## Architecture
 
 ```
-Hypatia                       # 191 Elixir source files under lib/ (recursive tree count, 2026-12-25)
+Hypatia                       # 201 Elixir source files under lib/ (recursive tree count, 2026-12-25)
 ├── Elixir pipeline          # core: pattern analysis, dispatch, learning
 ├── Merge orchestration       # 12 modules — leases, ledger, ticker (largest subsystem)
 ├── Kin subsystem             # 6 modules — contingency, arbiter, gate, watchdog
-├── Mix tasks                 # 18 `mix hypatia.*` tasks (rsr_score, watch, triage_issues, ci_triage, …)
+├── Mix tasks                 # 26 `mix hypatia.*` tasks (rsr_score, watch, triage_issues, ci_triage, …)
 ├── Web tier                  # 9 modules — dashboard, SSE, Prometheus /metrics, GraphQL, SARIF
 ├── Neural subsystem          # 8 networks on a blackboard + coordinator GenServer
 │   ├── Graph of Trust        # PageRank trust over repos/bots/recipes
@@ -32,7 +32,7 @@ Hypatia                       # 191 Elixir source files under lib/ (recursive tr
 ├── Data layer                 # verisim-data (canonical flat-file store)
 ├── Safety systems             # Rate limiter, quarantine, batch rollback (see Known Gaps — inert)
 ├── OTP Application           # 24 supervised children (+2 conditional) — see lib/application.ex
-├── Elixir rules engine       # 45 source files (lib/rules/): rule modules and their helpers — error catalog, pattern detection
+├── Elixir rules engine       # 46 source files (lib/rules/): rule modules and their helpers — error catalog, pattern detection
 ├── Idris2 ABI               # Types, GraphQL, gRPC, REST with dependent type proofs
 ├── Zig FFI                   # C ABI bridge (18 exported functions) + 16 protocol connectors
 ├── Rust workspace            # adapters, cli, data, fixer, integration
@@ -328,6 +328,9 @@ into redoing finished work.
 7. **Neural training-data balance** — ~99% success in the historical outcome log.
    `lib/neural/rebalancer.ex` mitigates via synthetic regressions (Strategy A); B and C now exist
    but their effectiveness is unmeasured outside `mix hypatia.strategy_effectiveness`.
+   Experiment E5 (2026-12-25, `docs/operations/nesy-reinforcement/NS-05-e5-result.adoc`) made
+   rescan-verified outcomes instead: 94% of the held-out fixes that routing dispatches leave the
+   finding in place. No outcome log holds a rescan-verified row.
 8. **Containerfiles** — Haskell still uses non-Chainguard base images (no equivalents exist).
 9. **Zig FFI is ungated** — 18 exports and 16 connectors, no `zig build` in any workflow.
 

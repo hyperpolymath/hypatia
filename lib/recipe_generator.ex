@@ -12,8 +12,9 @@ defmodule Hypatia.RecipeGenerator do
   2. Similar patterns that DO have recipes (template transfer)
   3. The pattern's frequency across repos (high frequency = higher priority)
 
-  Generated recipes start at low confidence (0.50) and are marked
-  auto_fixable: false until a fix script is written and tested.
+  Generated recipes start at low confidence (0.50). They are marked
+  auto_fixable only when a fix script is mapped to their category, and never
+  for a licence/SPDX category, which is flag-only.
   They route through the "control" tier (report only) until
   confidence rises through successful manual fixes being recorded.
 
@@ -24,6 +25,7 @@ defmodule Hypatia.RecipeGenerator do
   require Logger
 
   alias Hypatia.RecipeMatcher
+  alias Hypatia.Rules.CicdRules
 
   @verisimdb_data_path Application.compile_env(:hypatia, :verisimdb_data_path, "data/verisim")
 
@@ -81,6 +83,21 @@ defmodule Hypatia.RecipeGenerator do
     do: Map.get(@category_fix_scripts, category)
 
   @doc """
+  Whether a generated recipe for `category` may be marked `auto_fixable`: only
+  when a fix script is mapped to it, and never when the category is
+  licence-related (`Hypatia.Rules.CicdRules.license_related_finding?/1`, owner
+  directive 2026-06-02: licence/SPDX findings are flag-only). `MissingLicense`
+  and `MissingSPDX` keep their mapped scripts as a pointer for a person, but are
+  not `auto_fixable`.
+  """
+  def auto_fixable_category?(category) when is_binary(category) do
+    Map.has_key?(@category_fix_scripts, category) and
+      not CicdRules.license_related_finding?(category)
+  end
+
+  def auto_fixable_category?(_), do: false
+
+  @doc """
   Scan the pattern registry for categories with no matching recipe.
   Returns a list of {category, pattern_count, sample_patterns}.
   """
@@ -125,7 +142,8 @@ defmodule Hypatia.RecipeGenerator do
 
   The generated recipe:
   - Starts at confidence 0.50 (low -- needs evidence to rise)
-  - Is NOT auto_fixable (requires manual fix script development)
+  - Is `auto_fixable` only when a fix script is mapped to its category, and
+    never for a licence/SPDX category (`auto_fixable_category?/1`)
   - Routes to "control" tier (report only)
   - Includes remediation guidance derived from pattern descriptions
 
@@ -151,7 +169,7 @@ defmodule Hypatia.RecipeGenerator do
       "pa_rule" => pa_rule,
       "languages" => ["*"],
       "confidence" => 0.50,
-      "auto_fixable" => Map.has_key?(@category_fix_scripts, category),
+      "auto_fixable" => auto_fixable_category?(category),
       "action" => Map.get(template, "action", "report"),
       "match" => Map.get(List.first(sample_patterns) || %{}, "description", category),
       "replacement" => remediation,

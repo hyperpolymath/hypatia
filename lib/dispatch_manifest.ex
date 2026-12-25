@@ -350,12 +350,13 @@ defmodule Hypatia.DispatchManifest do
   """
   @spec strategy(tuple()) :: String.t()
   def strategy({:eliminate, recipe, pattern}) do
-    # Capped recipes (owner ruling R1) are report_only whatever their confidence.
-    recipe |> TriangleRouter.recipe_strategy(Map.get(pattern, "match_kind")) |> Atom.to_string()
+    # Capped actions (owner ruling R1, and the licence cap on the recipe or
+    # the finding) are report_only whatever their confidence.
+    recipe |> TriangleRouter.action_strategy(pattern) |> Atom.to_string()
   end
 
-  def strategy({:substitute, recipe, _pattern}),
-    do: if(TriangleRouter.ownership_cap(recipe), do: "report_only", else: "review")
+  def strategy({:substitute, recipe, pattern}),
+    do: if(TriangleRouter.ownership_cap(recipe, pattern), do: "report_only", else: "review")
 
   def strategy({:control, _pattern}), do: "report_only"
 
@@ -369,7 +370,9 @@ defmodule Hypatia.DispatchManifest do
 
   defp action_to_manifest_entry({:eliminate, recipe, pattern} = action, context) do
     confidence = Map.get(recipe, "confidence", 0.0)
-    cap = TriangleRouter.ownership_cap(recipe)
+    # Capped actions (owner ruling R1, and the licence cap on the recipe or
+    # the finding) are report_only whatever their confidence.
+    cap = TriangleRouter.ownership_cap(recipe, pattern)
     repo = get_repo(pattern)
 
     %{
@@ -404,7 +407,7 @@ defmodule Hypatia.DispatchManifest do
     %{
       "tier" => "substitute",
       "strategy" => strategy(action),
-      "ownership_cap" => cap_name(recipe),
+      "ownership_cap" => cap_name(recipe, pattern),
       "pattern_id" => Map.get(pattern, "id", "unknown"),
       "match_kind" => Map.get(pattern, "match_kind"),
       "category" => Map.get(pattern, "category", "unknown"),
@@ -451,8 +454,8 @@ defmodule Hypatia.DispatchManifest do
   # pattern matched, `occurrences` times across the fleet: `observed` support
   # at level epi. Without a pattern id there is nothing to name, and the step
   # is factless (compile/1 refuses the manifest).
-  defp cap_name(recipe) do
-    case TriangleRouter.ownership_cap(recipe) do
+  defp cap_name(recipe, pattern) do
+    case TriangleRouter.ownership_cap(recipe, pattern) do
       nil -> nil
       cap -> Atom.to_string(cap)
     end

@@ -49,14 +49,16 @@ defmodule Hypatia.FleetDispatcher do
   - `:substitute` opens a rhodibot PR for a major or breaking bump
   - `:control` creates a sustainabot advisory when no auto-fix path is available
 
-  An `:eliminate` or `:substitute` recipe with an ownership cap
-  (`TriangleRouter.ownership_cap/1`, owner ruling R1) is never fixed here, by
+  An `:eliminate` or `:substitute` action with an ownership cap
+  (`TriangleRouter.ownership_cap/2`, owner ruling R1) is never fixed here, by
   any path: it becomes a sustainabot advisory that refers the finding to
-  cicd-squabbler, or flags it for a person (licence/SPDX).
+  cicd-squabbler, or flags it for a person (licence/SPDX). The licence cap
+  reads the finding as well as the recipe, so a licence-related finding is
+  flagged whatever recipe a match chose for it, and whatever its confidence.
   """
   def dispatch_routed_action({tier, recipe, pattern} = action)
       when tier in [:eliminate, :substitute] do
-    case TriangleRouter.ownership_cap(recipe) do
+    case TriangleRouter.ownership_cap(recipe, pattern) do
       nil -> dispatch_uncapped(action)
       cap -> dispatch_capped(cap, recipe, pattern)
     end
@@ -250,11 +252,11 @@ defmodule Hypatia.FleetDispatcher do
   # The tier of an eliminate dispatch: the tier of the recipe's confidence, capped by the
   # kind of match that chose the recipe (E0-19). The one place where the live dispatch path
   # decides it. A recipe that no matcher chose (a dependabot fix) has no kind, and is capped.
+  # An action with an ownership cap, the licence cap included, is `:report_only` here too
+  # (`TriangleRouter.action_strategy/2`), so this path cannot auto-execute one even if a
+  # caller reaches it without `dispatch_routed_action/1`.
   def eliminate_strategy(recipe, pattern) do
-    TriangleRouter.strategy_for(
-      Map.get(recipe, "confidence", 0.0),
-      Map.get(pattern, "match_kind")
-    )
+    TriangleRouter.action_strategy(recipe, pattern)
   end
 
   # Standard fleet dispatch path for eliminate tier.
@@ -587,7 +589,12 @@ defmodule Hypatia.FleetDispatcher do
     confidence = finding_field(finding, :confidence, 0.0)
 
     if fixable do
-      strategy = TriangleRouter.dispatch_strategy(confidence)
+      # The licence cap (owner directive 2026-06-02): a licence/SPDX finding is never
+      # auto-fixed or sent for a bot PR, whatever its confidence.
+      strategy =
+        confidence
+        |> TriangleRouter.dispatch_strategy()
+        |> TriangleRouter.licence_capped(finding)
 
       case strategy do
         :auto_execute ->

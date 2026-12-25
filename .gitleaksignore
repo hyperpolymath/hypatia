@@ -2,7 +2,7 @@
 #
 # Exact historical fingerprints only (commit:file:rule:line). The full-history
 # gitleaks pass in hyperpolymath/standards secret-scanner-reusable.yml scans
-# every commit; these five matches sit in two files that f2fe2df removed from
+# every commit; the first five matches sit in two files that f2fe2df removed from
 # the tree. Each entry names what the matched value is. None of them suppresses
 # a rule in any new commit or location.
 #
@@ -19,3 +19,9 @@
 # Prometheus recording-rule name (record = "cicd_hyper_a:api:<name>"). It is
 # a metric identifier, not a credential.
 269dac03d57835a1dfe3fb336095ffac61567ccf:deploy/terraform/modules/monitoring/main.tf:generic-api-key:421
+#
+# data/verisim/replay/e5-2026-12-25.jsonl at 89136ea, line 2521, is a file hash:
+# the `blob_sha256` of lib/mix/tasks/hypatia.verify_action_shas.ex, which happens
+# to begin like a Facebook token. Checked 2026-12-25 by hashing that file at the
+# commit that the row names. The file on main no longer has the field.
+89136eac9c9377a6b74a4914ee392ba877c6b4f4:data/verisim/replay/e5-2026-12-25.jsonl:facebook-page-access-token:2521

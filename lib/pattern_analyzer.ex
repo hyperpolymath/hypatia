@@ -16,6 +16,7 @@ defmodule Hypatia.PatternAnalyzer do
 
   alias Hypatia.VerisimConnector
   alias Hypatia.PatternRegistry
+  alias Hypatia.RecipeMatcher
   alias Hypatia.TriangleRouter
   alias Hypatia.FleetDispatcher
   alias Hypatia.DispatchManifest
@@ -67,16 +68,12 @@ defmodule Hypatia.PatternAnalyzer do
     patterns = patterns ++ enrolment_patterns
 
     # Step 3: Route each pattern+repo through the safety triangle.
-    # Tag each pattern with its routed_repo so manifest entries are 1:1.
+    # Tag each pattern with its routed_repo so manifest entries name one repo.
+    route = router(scans, repo_languages)
+
     routed =
       Enum.flat_map(patterns, fn pattern ->
-        repos = Map.get(pattern, "repos_affected_list", [])
-
-        Enum.map(repos, fn repo ->
-          language = Map.get(repo_languages, repo, "unknown")
-          tagged_pattern = Map.put(pattern, "routed_repo", repo)
-          TriangleRouter.route(tagged_pattern, repo, language)
-        end)
+        pattern |> Map.get("repos_affected_list", []) |> Enum.flat_map(&route.(pattern, &1))
       end)
 
     # Step 4: Enhance dispatch decisions with neural intelligence.
@@ -137,6 +134,8 @@ defmodule Hypatia.PatternAnalyzer do
     scorecard_patterns = run_scorecard_checks(scans)
     all_patterns = patterns ++ scorecard_patterns ++ run_fleet_enrolment_checks(scans)
 
+    route = router(scans, repo_languages)
+
     # Chunk repos and process in batches
     all_repos =
       all_patterns
@@ -173,11 +172,7 @@ defmodule Hypatia.PatternAnalyzer do
                 Map.get(pattern, "repos_affected_list", [])
                 |> Enum.filter(&(&1 in batch_repos))
 
-              Enum.map(repos, fn repo ->
-                language = Map.get(repo_languages, repo, "unknown")
-                tagged = Map.put(pattern, "routed_repo", repo)
-                TriangleRouter.route(tagged, repo, language)
-              end)
+              Enum.flat_map(repos, &route.(pattern, &1))
             end,
             max_concurrency: max_concurrency,
             timeout: 30_000,
@@ -496,6 +491,24 @@ defmodule Hypatia.PatternAnalyzer do
   defp extract_pattern({:eliminate, _recipe, pattern}), do: pattern
   defp extract_pattern({:substitute, _recipe, pattern}), do: pattern
   defp extract_pattern({:control, pattern}), do: pattern
+
+  @doc false
+  # A function that routes one pattern for one repository, on the files that the
+  # scan found there.
+  def router(scans, repo_languages) do
+    descriptions = PatternRegistry.descriptions_by_repo(scans)
+    scoped = RecipeMatcher.file_scoped_recipes()
+
+    fn pattern, repo ->
+      TriangleRouter.route_findings(
+        Map.put(pattern, "routed_repo", repo),
+        repo,
+        Map.get(repo_languages, repo, "unknown"),
+        Map.get(descriptions, {pattern["id"], repo}),
+        scoped
+      )
+    end
+  end
 
   defp build_language_map(scans) do
     Enum.reduce(scans, %{}, fn scan, acc ->
