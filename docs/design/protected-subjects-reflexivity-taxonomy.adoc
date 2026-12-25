@@ -55,13 +55,21 @@ rule catalog. *Detection is subject-agnostic* (a broken gate is a broken
 gate everywhere). What must differ is the *disposition*: the dispatch
 strategy cap, the fix locus, the priority, and the guards.
 
-This pattern already exists in the codebase and works:
+This pattern already exists in the codebase:
 
-* `lib/rules/cicd_rules.ex` — `license_finding_strategy/0 ⇒ :review`,
+* `lib/rules/cicd_rules.ex` — `license_finding_strategy/0 ⇒ :report_only`,
   `license_finding_severity_cap/1 ⇒ :warn`, `license_related_finding?/1`,
   `owner_license_classification/0`. License is "one detection, special
   disposition": the rule still fires anywhere, but the *finding* is capped
-  to review and never auto-executed.
+  to report-only and never auto-executed. Correction (2026-12-24): when this
+  design was written these functions had no caller, and the cap that worked
+  was the list of recipe ids in `.machine_readable/fix-ownership-policy.json`.
+  `Hypatia.TriangleRouter.ownership_cap/1,2` now applies the strategy cap by
+  content (recipe or finding), and `Hypatia.RecipeGenerator` never marks a
+  licence category `auto_fixable`. The strategy was `:review` here; it is
+  `:report_only`, the tier the policy file already gave every shipped licence
+  recipe, because the review tier lets a bot open a pull request.
+  `license_finding_severity_cap/1` still has no caller.
 * `lib/kin/gate.ex` — `check_bot_directives/2` (Check 0) already reads a
   per-repo `.bot_directives` file to decide whether a bot+action is
   permitted at all.
