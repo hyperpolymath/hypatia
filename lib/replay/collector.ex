@@ -54,7 +54,8 @@ defmodule Hypatia.Replay.Collector do
   files), `:whole_tree` (see `fix/6`). Returns `{:ok, meta, rows}` or `{:error, reason}`.
   """
   def collect(repo, opts) do
-    root = Path.join(Keyword.fetch!(opts, :work_dir), repo)
+    # A directory of its own: a repository may be called `scripts` or `store`.
+    root = Path.join([Keyword.fetch!(opts, :work_dir), "repos", repo])
     tree = Path.join(root, repo)
     File.rm_rf!(root)
     File.mkdir_p!(Path.join(root, "home"))

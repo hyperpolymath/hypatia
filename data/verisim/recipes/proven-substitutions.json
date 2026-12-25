@@ -3,44 +3,77 @@
     {
       "pa_rule": "PA009",
       "category": "CommandInjection",
-      "proven_modules": ["SafeCommand", "SafeSQL", "SafeGit", "SafeSSH"],
+      "proven_modules": [
+        "SafeCommand",
+        "SafeSQL",
+        "SafeGit",
+        "SafeSSH"
+      ],
       "confidence": 0.90,
-      "formally_proven": false
+      "formally_proven": false,
+      "fix_scope": {
+        "hold": "no script puts the module in; the script of the category is tried by its recipe, or removed none of the findings; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+      }
     },
     {
       "pa_rule": "PA010",
       "category": "UnsafeDeserialization",
-      "proven_modules": ["SafeJson", "SafeYAML", "SafeXML"],
+      "proven_modules": [
+        "SafeJson",
+        "SafeYAML",
+        "SafeXML"
+      ],
       "confidence": 0.95,
-      "formally_proven": true
+      "formally_proven": true,
+      "fix_scope": {
+        "hold": "no script puts the module in; the script of the category is tried by its recipe, or removed none of the findings; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+      }
     },
     {
       "pa_rule": "PA016",
       "category": "PathTraversal",
-      "proven_modules": ["SafePath"],
+      "proven_modules": [
+        "SafePath"
+      ],
       "confidence": 0.98,
-      "formally_proven": true
+      "formally_proven": true,
+      "fix_scope": {
+        "hold": "no script puts the module in; the script of the category is tried by its recipe, or removed none of the findings; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+      }
     },
     {
       "pa_rule": "PA014",
       "category": "InsecureProtocol",
-      "proven_modules": ["SafeUrl", "SafeNetwork"],
+      "proven_modules": [
+        "SafeUrl",
+        "SafeNetwork"
+      ],
       "confidence": 0.95,
-      "formally_proven": true
+      "formally_proven": true,
+      "fix_scope": {
+        "hold": "no script puts the module in; the script of the category is tried by its recipe, or removed none of the findings; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+      }
     },
     {
       "pa_rule": "PA013",
       "category": "AtomExhaustion",
       "triangle_tier": "eliminate",
-      "proven_modules": ["SafeAtom"],
+      "proven_modules": [
+        "SafeAtom"
+      ],
       "confidence": 0.90,
-      "formally_proven": false
+      "formally_proven": false,
+      "fix_scope": {
+        "hold": "no script puts the module in; the script of the category is tried by its recipe, or removed none of the findings; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+      }
     },
     {
       "pa_rule": "PA020",
       "category": "UnsafeTypeCoercion",
       "triangle_tier": "eliminate",
-      "proven_modules": ["SafeCoerce"],
+      "proven_modules": [
+        "SafeCoerce"
+      ],
       "confidence": 0.80,
       "formally_proven": false
     }
