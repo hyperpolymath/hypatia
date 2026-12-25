@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: MPL-2.0
+# The weekly live test of the Kautz 2 rung. Rules, fixed before the first week:
+# docs/operations/nesy-reinforcement/NS-08-live-weekly-preregistration.adoc
+#
+# `measure` runs the fleet's fix scripts on throwaway clones of public
+# repositories. It holds no secret and can write nothing. `publish` runs none of
+# that code: it appends the new rows to the branch `live-k2-ledger` of this
+# repository, and it is the only job that can write.
+#
+# NO `uses:` ANYWHERE, DELIBERATELY: a workflow that actions.lock does not list
+# must not depend on an action (see labels.yml).
+name: Live K2 test (weekly)
+
+on:
+  schedule:
+    - cron: '41 5 * * 6' # Saturday 05:41 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/live-k2.yml'
+      - 'scripts/live-k2-week.sh'
+      - 'data/verisim/live/**'
+      - 'data/verisim/replay/**'
+      - 'lib/replay/**'
+      - 'lib/mix/tasks/hypatia.live_test.ex'
+
+permissions: {}
+
+concurrency:
+  group: live-k2-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LEDGER_BRANCH: live-k2-ledger
+
+jobs:
+  measure:
+    name: Decide and check (no secrets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions: {}
+    outputs:
+      rows: ${{ steps.pack.outputs.rows }}
+      run: ${{ steps.pack.outputs.run }}
+    env:
+      # The tools of the training outcomes. A change of one is an amendment of NS-08.
+      FLEET_SHA: bd4350c31b7b21f5f7f2622c32f481da10adad68
+      PA_SHA: ffbc6b71c8b7faae0cf67e5b3395aee8a085a59c
+      SHA: ${{ github.sha }}
+      REPO: ${{ github.repository }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - name: Fetch the sources at their exact commits
+        run: |
+          set -euo pipefail
+          get() { # get DIR OWNER/NAME COMMIT
+            git init -q "$1"
+            git -C "$1" fetch -q --depth 1 "https://github.com/$2.git" "$3"
+            git -C "$1" checkout -q FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          get hypatia "$REPO" "$SHA"
+          get gitbot-fleet hyperpolymath/gitbot-fleet "$FLEET_SHA"
+          get panic-attack hyperpolymath/panic-attack "$PA_SHA"
+
+      - name: Install the pinned toolchain
+        run: sudo sh hypatia/scripts/dev/install-toolchain.sh
+
+      - name: Build the scanner
+        working-directory: panic-attack
+        run: cargo build --release --locked
+
+      - name: Build Hypatia
+        working-directory: hypatia
+        run: |
+          set -euo pipefail
+          sudo env LC_ALL=C.UTF-8 mix deps.get
+          sudo env LC_ALL=C.UTF-8 mix compile
+
+      - name: Fetch the ledger
+        run: |
+          set -euo pipefail
+          mkdir -p state
+          url="https://github.com/$REPO.git"
+          if git ls-remote --exit-code "$url" "refs/heads/$LEDGER_BRANCH" >/dev/null; then
+            git clone -q --depth 1 --branch "$LEDGER_BRANCH" "$url" ledger
+            cp ledger/dispatch-live.jsonl state/
+          else
+            echo "No ledger yet: this is the first week."
+            : > state/dispatch-live.jsonl
+          fi
+
+      - name: One week of the test
+        working-directory: hypatia
+        run: |
+          set -euo pipefail
+          repos=data/verisim/live/repositories.txt
+          if [ "$EVENT" = pull_request ]; then
+            # A test of the machinery on four repositories. Its rows are thrown away.
+            shuf -n 4 --random-source="$repos" "$repos" > ../state/few.txt
+            repos=../state/few.txt
+          fi
+          # Root, because the scripts must run without network (`unshare -n`).
+          sudo env LC_ALL=C.UTF-8 bash scripts/live-k2-week.sh \
+            --fleet ../gitbot-fleet --scanner ../panic-attack/target/release/panic-attack \
+            --ledger ../state/dispatch-live.jsonl --repos "$repos" --out ../week
+          sudo chown -R "$(id -u)" ../week
+
+      - name: Hand the rows to the next job
+        id: pack
+        run: |
+          set -euo pipefail
+          rows=$(gzip -9nc week/new.jsonl | base64 -w0)
+          [ "${#rows}" -lt 900000 ] || { echo "::error::too many rows for a job output"; exit 1; }
+          { echo "rows=$rows"; echo "run=$(cat week/run.json)"; } >> "$GITHUB_OUTPUT"
+          { echo '```json'; jq . week/run.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Append to the ledger
+    needs: measure
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Append the rows and push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROWS: ${{ needs.measure.outputs.rows }}
+          RUN: ${{ needs.measure.outputs.run }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [ -n "$RUN" ] || { echo "::error::the first job handed over nothing"; exit 1; }
+          gh auth setup-git
+          url="https://github.com/$REPO.git"
+          if git ls-remote --exit-code "$url" "refs/heads/$LEDGER_BRANCH" >/dev/null; then
+            git clone -q --depth 1 --branch "$LEDGER_BRANCH" "$url" ledger
+          else
+            git init -q -b "$LEDGER_BRANCH" ledger
+            git -C ledger remote add origin "$url"
+          fi
+          cd ledger
+          printf '%s' "$ROWS" | base64 -d | gzip -dc >> dispatch-live.jsonl
+          printf '%s\n' "$RUN" >> runs.jsonl
+          jq -e . dispatch-live.jsonl runs.jsonl > /dev/null
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add dispatch-live.jsonl runs.jsonl
+          git commit -q -m "Live K2 test: week of $(jq -r .date <<< "$RUN")"
+          git push -q origin "HEAD:refs/heads/$LEDGER_BRANCH"

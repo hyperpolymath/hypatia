@@ -50,9 +50,21 @@ bash kautz_level_check.sh --evidence hypatia-evidence.json \
   --out hypatia-result.json --badge badge.svg
 ----
 
-Level 2 needs an E5 pass on outcomes of *production* dispatch, and a dispatch tier
-that a network changed, with its cause on record, in each of the last 4 weeks. A
-pass on sandbox outcomes sets `provisional_k2` and earns nothing.
+Level 2 needs an E5 pass on outcomes of *production* dispatch or of the weekly live
+test, and a dispatch tier that a network changed, with its cause on record, in each of
+the last 4 weeks. The owner ruled on 2026-12-25 that the live test counts; its rules
+are in `NS-08-live-weekly-preregistration.adoc`. A pass on a replay of past findings
+sets `provisional_k2` and earns nothing.
+
+The ledger of the live test is on the branch `live-k2-ledger`. How far it is:
+
+[source,bash]
+----
+git fetch origin live-k2-ledger
+git show FETCH_HEAD:dispatch-live.jsonl > dispatch-live.jsonl
+mix hypatia.live_test --status --ledger dispatch-live.jsonl --date $(date -u +%F)
+----
+
 `test/kautz_evidence_test.exs` holds both directions, and
 `test/replay/shipped_receipt_test.exs` checks that the committed evidence is what
 the script writes.

@@ -30,15 +30,7 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
 
   use Mix.Task
 
-  alias Hypatia.Neural.{
-    Blackboard,
-    Coordinator,
-    GraphNeuralNetwork,
-    SequenceModel,
-    VariationalAutoencoder
-  }
-
-  alias Hypatia.Replay.{Compare, Corpus, Evaluate}
+  alias Hypatia.Replay.{Compare, Corpus, Evaluate, Store}
 
   @impl Mix.Task
   def run(argv) do
@@ -99,26 +91,15 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
   end
 
   defp evaluate(corpus, receipt, fresh) do
-    # `unique_integer` repeats between VMs, so two runs could share a store. `mkdir!`
-    # stops when the directory is there already.
-    store = Path.join(System.tmp_dir!(), "hypatia-e5-#{System.pid()}")
-    File.mkdir!(store)
-    File.cp_r!(Hypatia.Paths.recipes(), Path.join(store, "recipes"))
-    Application.put_env(:hypatia, :verisimdb_data_path, store)
-
-    for process <- [Blackboard, GraphNeuralNetwork, VariationalAutoencoder, SequenceModel],
-        do: {:ok, _} = process.start_link([])
-
-    {:ok, _} = Coordinator.start_link([])
-
-    rows = Corpus.load(corpus)
-    first = Evaluate.run(rows, store, fresh)
-    second = Evaluate.run(rows, store, fresh)
-    result = Evaluate.finish(first, second)
+    result =
+      Store.with_store("e5", fn store ->
+        rows = Corpus.load(corpus)
+        first = Evaluate.run(rows, store, fresh)
+        Evaluate.finish(first, Evaluate.run(rows, store, fresh))
+      end)
 
     File.mkdir_p!(Path.dirname(receipt))
     File.write!(receipt, [canonical(result), "\n"])
-    File.rm_rf!(store)
     Mix.shell().info("pass: #{result["pass"]}")
     for {rule, held} <- Enum.sort(result["rules"]), do: Mix.shell().info("  #{rule}: #{held}")
   end
