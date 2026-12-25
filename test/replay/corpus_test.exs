@@ -58,6 +58,7 @@ defmodule Hypatia.Replay.CorpusTest do
   test "no repository is on both sides" do
     rows = for i <- 1..400, do: row("#{i}", "r#{rem(i, 40)}", "distinct text #{i}")
     {built, _} = Corpus.build(rows)
+    refute Enum.any?(built, &Map.has_key?(&1, "blob_sha256"))
     repos = fn part -> for r <- built, r["part"] == part, into: MapSet.new(), do: r["repo"] end
     assert MapSet.disjoint?(repos.("train"), repos.("held_out"))
     assert MapSet.size(repos.("train")) > 0 and MapSet.size(repos.("held_out")) > 0

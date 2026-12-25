@@ -8,8 +8,14 @@
     "PA005-todo-macro",
     "PA005-unimplemented-macro"
   ],
-  "target_categories": ["PanicPath", "unsafe_panic"],
-  "languages": ["rust", "*"],
+  "target_categories": [
+    "PanicPath",
+    "unsafe_panic"
+  ],
+  "languages": [
+    "rust",
+    "*"
+  ],
   "confidence": 0.70,
   "auto_fixable": false,
   "fix_script": "fix-unwrap-to-match.sh",
@@ -19,5 +25,8 @@
   "proven_module": null,
   "formally_proven": false,
   "successful_fixes": 0,
-  "failed_fixes": 0
+  "failed_fixes": 0,
+  "fix_scope": {
+    "hold": "it runs the script of recipe-unwrap-to-match, which removed 0 of 950; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+  }
 }

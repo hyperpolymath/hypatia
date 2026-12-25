@@ -1,16 +1,34 @@
 {
- "symbolic_enforced": true,
- "neural_present": true,
- "symbolic_owns_loop": true,
+ "k0_complete": false,
+ "measured_receipt": null,
  "neural_called_as_subroutine": true,
  "neural_output_changes_decisions": false,
- "measured_receipt": null,
- "k0_complete": false,
+ "neural_present": true,
+ "provisional_k2": {
+  "as_of": "2026-12-25",
+  "basis": "sandbox_replay",
+  "e5_pass": false,
+  "failed_rules": [
+   "R4_recall"
+  ],
+  "plan_rule_alone": true,
+  "precision_with_network": 1.0,
+  "precision_without": 0.056774,
+  "receipt_sha256": "d21815f71983b22cb14de6e6e5beed3a36055714115457030a25cad7d9444d48",
+  "tier_changes_by_network_last_4_weeks": [
+   0,
+   0,
+   0,
+   0
+  ]
+ },
  "sources": {
-  "symbolic": "README.adoc: Elixir rules lib/rules/, symbolic gate, DispatchGuard",
-  "neural": "README.adoc: 8 networks blackboard; GNN/VAE placeholders, Sequence unfed, ProverRecommender trained but unqueried, none carries confidence weight",
-  "integration": "lib/pattern_analyzer.ex enhance_with_neural/1 demote-only",
   "e0": "E0 true-outcome programme complete except owner acceptance, draft PR #1303; A2/A5/A6/A7 partly verified",
+  "integration": "lib/pattern_analyzer.ex enhance_with_neural/1 demote-only",
+  "neural": "README.adoc: 8 networks blackboard; GNN/VAE placeholders, Sequence unfed, ProverRecommender trained but unqueried, none carries confidence weight",
+  "symbolic": "README.adoc: Elixir rules lib/rules/, symbolic gate, DispatchGuard",
   "ultraplan": "metadatastician/standards docs/ULTRAPLAN-KAUTZ-LADDER-2026-10-19.adoc: estate K0 with holes, K1 unmeasured; K2 falsifier replay enhance_with_neural precision unchanged"
- }
+ },
+ "symbolic_enforced": true,
+ "symbolic_owns_loop": true
 }
