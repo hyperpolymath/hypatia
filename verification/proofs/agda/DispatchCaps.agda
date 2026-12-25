@@ -133,9 +133,10 @@ capOnlyLowers autoExecute other = refl
 
 -- 5. Refuted: "auto-execute only on a confidence in [0, 1]".  The code checks
 -- no upper bound (line 76 asks only is_number), so 1.001 auto-executes.
--- The learned update clamps to at most 0.99 (lib/outcome_tracker.ex,
--- @confidence_cap, line 21), so such a value comes only from a recipe file
--- that the update did not write; the router itself does not refuse it.
+-- With a qualified outcome the update clamps to 0.99 (lib/outcome_tracker.ex,
+-- @confidence_cap, line 21; see ConfidenceUpdate.agda), so such a value comes
+-- only from a prior in a recipe file
+-- that no outcome has yet updated; the router itself does not refuse it.
 outOfRangeAutoExecutes : recipeStrategy noCap 1001 exact ≡ autoExecute
 outOfRangeAutoExecutes = refl
 
