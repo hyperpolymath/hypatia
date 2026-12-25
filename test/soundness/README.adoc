@@ -23,7 +23,10 @@ fails before that change merges.
   │   │   ├── elixir_system_shell.ex
   │   │   ├── ...
   │   ├── cicd_rules/                -- one file per cicd_rules rule_id
-  │   └── security_errors/           -- one file per security_errors rule_id
+  │   ├── security_errors/           -- one file per security_errors rule_id
+  │   └── proof-image/               -- negative controls for deploy/proofs/Containerfile:
+  │                                     a checker must reject each (not scanner rules;
+  │                                     not in manifest.json)
   └── README.adoc                    -- this file
 
 The test runner is `test/soundness_test.exs`, tagged `:soundness`.

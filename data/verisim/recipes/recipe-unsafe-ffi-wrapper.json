@@ -8,8 +8,14 @@
     "PA012-raw-nif",
     "PA012-unsafe-extern"
   ],
-  "target_categories": ["UnsafeFFI"],
-  "languages": ["rust", "elixir", "zig"],
+  "target_categories": [
+    "UnsafeFFI"
+  ],
+  "languages": [
+    "rust",
+    "elixir",
+    "zig"
+  ],
   "confidence": 0.70,
   "auto_fixable": false,
   "fix_script": "fix-unsafe-ffi.sh",
@@ -19,5 +25,8 @@
   "proven_module": null,
   "formally_proven": false,
   "successful_fixes": 0,
-  "failed_fixes": 0
+  "failed_fixes": 0,
+  "fix_scope": {
+    "hold": "0 of 53 findings removed: the script adds comments; training part of the E5 corpus, rescan of 2026-12-25 (NS-05)"
+  }
 }

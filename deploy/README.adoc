@@ -6,6 +6,7 @@ Container and deployment configuration for Hypatia.
 == Files
 
 * `Containerfile` — Chainguard-based container image definition (Podman/Docker compatible)
+* `proofs/` — the pinned proof toolchain image (Agda, Rocq, Lean); see `proofs/README.adoc`
 
 == Build
 
