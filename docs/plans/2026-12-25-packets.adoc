@@ -68,23 +68,24 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Do not touch: the rule's logic.
 * Depends on: none. Suits: Sonnet.
 
-=== P05. Deterministic scan output (absorbs 676; records 866 as out of repo)
+=== P05. Deterministic scan output (issue 676): mostly outside this repo
 
-* Goal: two scans of the same tree give byte-identical output.
-* Files: not checked. Start with `grep -rn "Jason.encode" lib/hypatia` to find the emit boundary.
-* Change: sort every emitted array by a stable key at the emit boundary; make language classification independent of file-walk order.
-* Command: run the scanner twice on a fixture tree and `diff` the two outputs (not tested).
-* Done when: a test runs the scan twice and asserts equality.
-* Do not touch: the verisimdb writer; it is outside this repo (issue 866), so only note it.
+* Checked: the issue body names unstable arrays `recommended_attacks`, `dependency_graph.edges` and `taint_matrix.rows`. No `.ex` file under `lib/` mentions `dependency_graph`, and the only files in the repo naming `recommended_attacks` or `taint_matrix` are test code under `integration/`. So the writer of those arrays is not in Hypatia. This agrees with issue 866. The array half of issue 676 is therefore dropped here and belongs to the writer's repo.
+* Remaining job: the language flips. Not located. Candidates, by name only: `lib/mix/tasks/hypatia.audit_repos.ex:522` (`detect_languages_local`; line 600 sorts by count alone, with no stated tie-break), `lib/mix/tasks/hypatia.repo_batch_ops.ex:288`, `lib/hypatia/reviewer.ex:319`. First step: find which of these, if any, writes the `"language"` field of a scan file. If none does, the whole issue is outside this repo: say so and stop.
+* If one does: add the tie-break the issue asks for, by file count and then by a fixed language priority list.
+* Command: the test file for the module found (not tested).
+* Done when: a test with two languages of equal count returns the same answer for both input orders.
 * Depends on: none. Suits: Sonnet.
 
 === P06. RE010 provenance check (absorbs 978)
 
-* Goal: a `run-id` input or an `attestations` permission alone must not count as artefact provenance.
-* Files: `lib/rules/research_extensions.ex` (RE010 section at about line 1719), its test.
-* Change: not checked beyond the rule's location. Read the RE010 function, confirm the issue's claim, then require an actual verification step.
-* Command: `mix test` on the research-extensions test file (not tested).
-* Done when: tests cover run-id only (finding), attestations permission only (finding), real verification step (no finding).
+* Goal: a `run-id` or an `attestations: read` permission must not suppress the finding by itself.
+* Files: `lib/rules/research_extensions.ex:1731-1756`; tests at `test/research_extensions_test.exs:3283` onwards.
+* Checked: the claim is true. Line 1745 sets `run_id_constrained?` from a text match on `run-id: ${{ github.event.workflow_run.id`; line 1750 counts `attestations:\s*read` as provenance verification; line 1752 reports only when both are absent. The two patterns at 1745 and 1746 are also redundant: the second is a special case of the first.
+* Change: (1) remove the `attestations: read` alternative at line 1750, keeping `cosign`, `slsa-verifier` and `gh attestation verify`. (2) Stop `run_id_constrained?` from suppressing the finding; mention it in the finding text as attribution, not provenance. (3) Update the fix advice at about line 1766, which tells the user that setting run-id is enough. The issue's third point, an indirectly checked run id such as `steps.source.outputs.run`, needs the parsed model of P09: leave it and say so.
+* Command: `mix test test/research_extensions_test.exs` (not tested). Existing tests at lines 3324 and 3344 assert no finding and may encode the old behaviour: read them, and change one only if it asserts exactly what the issue calls wrong, saying so in the PR.
+* Done when: new tests show run-id alone gives a finding, `attestations: read` alone gives a finding, and `gh attestation verify` gives none.
+* Do not touch: other RE rules.
 * Depends on: none. Suits: Sonnet.
 
 === P07. SSRF rule and OWASP crosswalk (absorbs part of 889)
@@ -124,7 +125,7 @@ Nothing in this plan was run. No test or build command below has been tried: all
 
 * Goal: confirm or finish three small CI items.
 * Files: `.github/workflows/ci.yml`, `roadmap-sync.yml`, `security-policy.yml`.
-* Change: (a) say whether the cache steps at `ci.yml:175-189` cover the Rust build; if not, add a pinned cache step in the same style. (b) List jobs in `roadmap-sync.yml` that use secrets and lack `harden-runner`. (c) List the three failures in `security-policy.yml` and fix each at its cause.
+* Change: (a) say whether the cache steps at `ci.yml:175-189` cover the Rust build; if not, add a pinned cache step in the same style. (b) List jobs in `roadmap-sync.yml` that use secrets and lack `harden-runner`. (c) Issue 916, checked against `security-policy.yml` and `deny.toml`: failure 2 is mostly fixed (`deny.toml` is committed and line 9 reads `unmaintained = "workspace"`), but `security-policy.yml:145` still installs `tool: cargo-deny` unpinned, so pin it; failure 3 looks fixed (`security-status` at line 743 has a checkout at line 765), so confirm with a run; failure 1 names `crossbeam-epoch` and `h2`, now at 0.9.21 and 0.4.20 in `Cargo.lock`, and whether those are the patched versions was not checked: run `cargo audit` and report.
 * Do not touch: the proof lanes (PR 1327). Never remove or loosen a check.
 * Depends on: PR 1327 merged, PR 1326 decided. Suits: Sonnet.
 
@@ -134,29 +135,33 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Files: `adapters/` (not checked).
 * Depends on: P07. Suits: Sonnet.
 
-=== P13. ci-health sweep honesty (absorbs 1251, 683, 638)
+=== P13. ci-health sweep honesty (absorbs 1251; 683 and 638 not read)
 
-* Goal: a repository the sweep could not read is reported as "unread", never "healthy"; the allowlist is not wiped after it is healed.
-* Files: not checked. Start with `grep -rn "ci_health" lib .github scripts`.
-* Done when: a test feeds an unreadable repository and sees "unread".
-* Depends on: none. Suits: Sonnet.
+* Goal: a repository the sweep could not read is never counted as healthy, and a failed repair is reported.
+* Files: `scripts/ci-health/sweep.sh`, `scripts/ci-health/detect.sh`, `scripts/ci-health/README.adoc`.
+* Checked: the claim is true. `sweep.sh:26` runs `detect.sh` with `2>/dev/null` and `|| true`; `sweep.sh:32` and `:35` run `remediate.sh` with `|| true`; `detect.sh` ends API reads with `|| true` at lines 59, 84 and 86 (lines 53, 56 and 110 were seen only in part). No script there contains `not-scanned` or `installation/repositories`.
+* Blocked on a decision: the issue offers two fixes, scope to the installation or record denied reads, and asks the owner to choose. See the decisions list.
+* Part that needs no decision: at `sweep.sh:32` and `:35`, capture the exit status of `remediate.sh` and write a failure line to the report instead of swallowing it.
+* Command: `bash -n scripts/ci-health/sweep.sh`, then a dry run against a mock `gh` as the allow-list corpus tests do (not tested).
+* Done when: a mock `remediate.sh` that exits 1 produces a visible failure line in the report.
+* Do not touch: the allow-list patterns. Shell only.
+* Depends on: Jonathan's choice for the read half. Suits: Sonnet.
 
-=== P14. Consonance cases (absorbs 1290)
+=== P14. Consonance cases (absorbs 1290): gated, do not start
 
-* Goal: add the three cases named in the issue: warrant expiry, duplicate witness, exact retraction.
-* Files: not checked. Follows the proof rules: no waiver, and a failing control for each.
-* Depends on: check it does not overlap `claude/fable-hard-1225`. Suits: needs deep reasoning.
+* Checked from the issue body: it lists six cases, not three (expired warrant; duplicate witness is not corroboration; placeholder counted as language evidence; exact retraction; repository identity across expiry; aggregator inflation), with falsifiers. It opens with a sequence gate: local training in another repository first, under programme 1275, Hypatia after.
+* So this is not a packet until Jonathan lifts the gate. When it is lifted, case 4 (exact retraction) is the natural first one, because the ledger already has rows `retraction-reject` and `retraction-accept`; see Q01.
+* Suits: needs deep reasoning.
 
 === P15. Event chain E0 to E5 (absorbs 984)
 
 * Goal: split the programme into one packet per stage. Planning only.
 * Depends on: none. Suits: Opus.
 
-=== P16. Mirror to forges (absorbs 845)
+=== P16. Mirror to forges (issue 845): workflow side done
 
-* Goal: fix the empty Gitea host variable in the mirror workflow. The rejected Disroot and Bitbucket keys need Jonathan.
-* Files: the mirror workflow under `.github/workflows/` (not checked).
-* Depends on: none. Suits: Haiku for the variable.
+* Checked: `.github/workflows/mirror.yml` lines 15-30 record that the reusable workflow pin was bumped on 2026-09-26 for this issue, and lines 102-105 now report an enabled Gitea mirror with an empty `vars.GITEA_HOST` by name. The silent empty-variable fault is therefore handled in the workflow. Not checked: a recent run.
+* Nothing left for a helper. What remains is configuration only Jonathan can do: set `vars.GITEA_HOST` and its fingerprint, and replace or drop the Disroot and Bitbucket keys.
 
 === P17. Dependency PRs (1320, 1321, 1322, 1323, 1326)
 
@@ -233,3 +238,5 @@ These cannot be done inside this repo by a helper, or are open-ended programmes.
 . Merge the four overlapping ruleset issues into one?
 . Q05: may the two sources the argued rows rest on be vendored or imported, so the correspondence can be checked rather than argued?
 . Q01: if retraction is already on a scan or dispatch path, may the ledger row move from open?
+. Issue 1251: scope the sweep to the App installation, or keep the full list and record denied reads as not-scanned?
+. Issue 1290: is the sequence gate lifted, so that Hypatia may start on the consonance cases?
