@@ -24,8 +24,8 @@ one had looked at:
   the fresh repositories were collected again with it. The figures here are its.
 * The gain is 66.2 points (95%: 50.0 to 84.6). The rule asked for 10.
 * There are more verified fixes, 21 against 8.
-* No verified fix breaks the syntax of a shell, Elixir or JSON file. All 72 distinct
-  fresh workflows that the new script changed pass `actionlint` with no new error.
+* No verified fix breaks the syntax of a shell, Elixir or JSON file. None of the
+  70 distinct fresh workflows that the script changed has a new `actionlint` error.
 
 [cols="3,1,1",options="header"]
 |===
