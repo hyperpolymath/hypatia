@@ -46,7 +46,8 @@ defmodule Hypatia.Replay.Collector do
   @doc """
   Collect the rows of one repository.
 
-  Options: `:url` (what to clone), `:work_dir`, `:scripts_dir` (the fleet's
+  Options: `:url` (what to clone), `:before` (optional ISO date: take the last
+  commit before it), `:work_dir`, `:scripts_dir` (the fleet's
   `scripts/` directory), `:registry` (its decoded `fix-script-registry.json`),
   `:scanner` (path of panic-attack), `:blob_dir` (optional, keeps the scanned
   files), `:whole_tree` (see `fix/6`). Returns `{:ok, meta, rows}` or `{:error, reason}`.
@@ -58,7 +59,7 @@ defmodule Hypatia.Replay.Collector do
     File.mkdir_p!(Path.join(root, "home"))
 
     try do
-      with :ok <- clone(Keyword.fetch!(opts, :url), tree, root),
+      with :ok <- clone(Keyword.fetch!(opts, :url), opts[:before], tree, root),
            {:ok, commit, committed_at} <- head(tree, root),
            {:ok, scan} <- scan(tree, opts) do
         findings = findings(scan)
@@ -84,7 +85,24 @@ defmodule Hypatia.Replay.Collector do
 
   # ── Repository and scanner ─────────────────────────────
 
-  defp clone(url, tree, root) do
+  # `before` is a date: the tree is the last commit of the default branch before
+  # that date. Such a clone has the history, and fetches only the files it needs.
+  defp clone(url, before, tree, root) when is_binary(before) do
+    args = ["clone", "-q", "--filter=blob:none", "--no-checkout", "--", url, tree]
+
+    with {_, 0} <- run("git", args, root, 600),
+         {out, 0} <-
+           run("git", ["-C", tree, "rev-list", "-1", "--before=" <> before, "HEAD"], root, 60),
+         commit when commit != "" <- String.trim(out),
+         {_, 0} <- run("git", ["-C", tree, "checkout", "-q", "--detach", commit], root, 600) do
+      :ok
+    else
+      "" -> {:error, {:no_commit_before, before}}
+      {out, code} -> {:error, {:clone_failed, code, String.slice(out, 0, 200)}}
+    end
+  end
+
+  defp clone(url, nil, tree, root) do
     case run("git", ["clone", "-q", "--depth", "1", "--", url, tree], root, 600) do
       {_, 0} -> :ok
       {out, code} -> {:error, {:clone_failed, code, String.slice(out, 0, 200)}}

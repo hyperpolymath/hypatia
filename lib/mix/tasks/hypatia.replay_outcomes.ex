@@ -18,6 +18,7 @@ defmodule Mix.Tasks.Hypatia.ReplayOutcomes do
     * `--scanner` - the panic-attack binary
     * `--out`, `--meta` - the rows, and one line for each repository
     * `--owner` - the GitHub owner to clone from (default `hyperpolymath`)
+    * `--before` - an ISO date: collect at the last commit before it
     * `--jobs` - repositories at a time (default 4)
     * `--blobs` - optional directory that keeps the scanned files
     * `--whole-tree` - run each script on the whole clone (slow; the check that
@@ -39,6 +40,7 @@ defmodule Mix.Tasks.Hypatia.ReplayOutcomes do
     meta: :string,
     owner: :string,
     jobs: :integer,
+    before: :string,
     blobs: :string,
     whole_tree: :boolean
   ]
@@ -65,6 +67,7 @@ defmodule Mix.Tasks.Hypatia.ReplayOutcomes do
     Application.put_env(:hypatia, :verisimdb_data_path, store)
 
     collect_opts = [
+      before: opts[:before],
       work_dir: work,
       scripts_dir: scripts,
       registry:

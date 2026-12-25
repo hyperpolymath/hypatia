@@ -149,7 +149,29 @@ week with a recorded reason. So:
 The evidence file of the checker is written by a script that reads the receipt
 and applies these two conditions. Nobody types it.
 
+== Amendment 1, 2026-12-25 07:21 UTC, before any look at the held-out part
+
+The first collection took each repository at its head of today. Only the
+training part of it was read: 1,697 rows, 37 of them `verified`. Today's heads
+hold what earlier sweeps of the same scripts could not fix, so they understate
+what the recipes did when they were dispatched. The plan asks for a _quarter's
+dispatches_, which are findings of the past.
+
+So the collection is repeated at four earlier dates: 2026-02-12 and 2026-03-20
+(the first and the last full dispatch manifest in `verisimdb-data`), and
+2026-06-30 and 2026-09-30 (the two quarter ends since). `--before DATE` takes the
+last commit before the date. All five snapshots go through the rules above
+together. The split is by repository, so the snapshots of one repository are all
+on one side, and the bootstrap resamples whole repositories.
+
+The pass rule, the arms, the salt and the thresholds do not change.
+
+One reading is added, and it is not part of the pass rule: _forward in time_.
+The network is trained on the training repositories at the four earlier dates
+only, and evaluated on the held-out repositories at today's heads.
+
 == What the result decides
+
 
 A pass says that the network earns its place on the dispatch path when
 production outcomes exist. A failure says that it is inert or harmful for the
