@@ -18,12 +18,44 @@ classification still gives a status. Target: Kautz 6. Current: see badge.
 |none |Symbolic-only, neural-only (without symbol I/O), or neither |Both present |Not none
 |K0 (estate rung) |Symbolic checks enforced; SARIF from every reporter; verdict grid sole PR surface; fake gates caught |Rules/gate enforced (`lib/rules/`, DispatchGuard); SARIF ingest and grid completeness still holed (ultraplan); E0 true outcomes complete except owner acceptance (draft PR #1303, A2/A5/A6/A7 partly) |K0-partial
 |1 |Symbols in/out, all processing neural, no symbolic solver |Symbolic solver owns loop |No
-|2 Symbolic[Neuro] |Symbolic owns loop, calls neural subroutine, neural output measurably changes decisions on true outcomes; replay receipt (precision vs no-neural) |Design yes (`enhance_with_neural/1` demote-only, `lib/pattern_analyzer.ex`); README: GNN/VAE placeholders, Sequence unfed, ProverRecommender unqueried, none carries weight; no replay receipt |No — architecture only
+|2 Symbolic[Neuro] |Symbolic owns loop, calls neural subroutine, neural output measurably changes decisions on true outcomes; replay receipt (precision vs no-neural) |Design yes (`enhance_with_neural/1` demote-only, `lib/pattern_analyzer.ex`); README: GNN/VAE placeholders, Sequence unfed, ProverRecommender unqueried, none carries weight. Since 2026-12-25 the RBF outcome head does, and E5 was measured and did not pass (below) |No — measured on sandbox outcomes, not passed
 |3 Neuro\|Symbolic |Neural front-end emits symbolic IR; exact reasoner consumes and sometimes refuses; receipt |No IR-emitting front-end |No
 |4 |Symbolic generates training data (rules compiled away) or learned patterns distilled into rules with provenance receipt |Recipe generation is template transfer; no distilled rule points at outcome rows |No
 |5 |Logic in network structure/loss; ablation receipt |No constraint term in training |No
 |6 Neuro[Symbolic] |Learned invocation policy for exact reasoning inside one trained system; ablation-to-fixed-rule receipt shows learned policy wins |Invocation is scripted |No
 |===
+
+== E5, 2026-12-25: measured, not passed
+
+The K2 replay has run on held-out repositories, on outcomes that a rescan
+decided. Without the network 44 of 775 dispatched fixes held (5.7%). With it, 34
+of 34 did. The rule of the ultraplan (precision changes by more than 1 point) is
+met. The stricter rule that was fixed beforehand is not: the network kept 77% of
+the good fixes, and 80% was asked. So E5 failed, and the level is unchanged.
+
+Report: `docs/operations/nesy-reinforcement/NS-05-e5-result.adoc`. Rules:
+`NS-04-e5-preregistration.adoc` in the same folder. Receipt: `e5-receipt.json`.
+
+=== Who writes the evidence
+
+`neural_output_changes_decisions`, `measured_receipt` and `provisional_k2` in
+`hypatia-evidence.json` are written by a script. Do not type them:
+
+[source,bash]
+----
+bash evidence_from_receipt.sh --receipt e5-receipt.json \
+  --evidence hypatia-evidence.json --out hypatia-evidence.json \
+  --as-of 2026-12-25 --dispatch-dir ../../data/verisim/dispatch
+bash kautz_level_check.sh --evidence hypatia-evidence.json \
+  --out hypatia-result.json --badge badge.svg
+----
+
+Level 2 needs an E5 pass on outcomes of *production* dispatch, and a dispatch tier
+that a network changed, with its cause on record, in each of the last 4 weeks. A
+pass on sandbox outcomes sets `provisional_k2` and earns nothing.
+`test/kautz_evidence_test.exs` holds both directions, and
+`test/replay/shipped_receipt_test.exs` checks that the committed evidence is what
+the script writes.
 
 == What E0 changed, and the next discriminant
 

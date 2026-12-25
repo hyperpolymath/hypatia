@@ -21,7 +21,8 @@ defmodule Hypatia.ConfidenceAnnealing do
   Each recipe tracks an annealing state:
   - `temperature` -- controls how much confidence is flattened toward 0.5
   - `outcome_count` -- total observations (successes + failures + FPs)
-  - `stage` -- dispatch tier lock based on outcome count thresholds
+  - `success_count` -- the successes among them
+  - `stage` -- dispatch tier lock based on success count thresholds
   - `last_reheat` -- timestamp of most recent drift-triggered reheat
 
   Temperature decays exponentially with each outcome:
@@ -33,15 +34,19 @@ defmodule Hypatia.ConfidenceAnnealing do
 
   ## Staged unlock
 
-  Recipes must accumulate enough outcomes before graduating to higher
+  Recipes must accumulate enough successes before graduating to higher
   dispatch tiers, regardless of raw confidence:
 
-  | Stage        | Min outcomes | Max dispatch tier |
-  |--------------|-------------|-------------------|
-  | :nascent     | 0           | :report_only      |
-  | :adolescent  | 5           | :review           |
-  | :mature      | 15          | :auto_execute     |
-  | :veteran     | 50          | :auto_execute     |
+  | Stage        | Min successes | Max dispatch tier |
+  |--------------|---------------|-------------------|
+  | :nascent     | 0             | :report_only      |
+  | :adolescent  | 5             | :review           |
+  | :mature      | 15            | :auto_execute     |
+  | :veteran     | 50            | :auto_execute     |
+
+  Failures and false positives cool the temperature, because they are
+  evidence too, and they never unlock a tier. When every outcome counted here,
+  a recipe with 377 refuted fixes and no success was a veteran (NS-05).
 
   ## Reheat
 
@@ -101,6 +106,7 @@ defmodule Hypatia.ConfidenceAnnealing do
   @type annealing_state :: %{
           temperature: float(),
           outcome_count: non_neg_integer(),
+          success_count: non_neg_integer(),
           stage: stage(),
           recent_outcomes: [atom()],
           last_reheat: DateTime.t() | nil,
@@ -113,13 +119,14 @@ defmodule Hypatia.ConfidenceAnnealing do
   Create a fresh annealing state for a new or unknown recipe.
 
   Starts at maximum temperature (most conservative). The recipe must
-  accumulate outcomes before it can graduate past :report_only.
+  accumulate successes before it can graduate past :report_only.
   """
   @spec new_state() :: annealing_state()
   def new_state do
     %{
       temperature: @initial_temperature,
       outcome_count: 0,
+      success_count: 0,
       stage: :nascent,
       recent_outcomes: [],
       last_reheat: nil,
@@ -131,14 +138,15 @@ defmodule Hypatia.ConfidenceAnnealing do
   Create an annealing state from existing recipe data.
 
   Used when bootstrapping annealing for recipes that already have
-  outcome history. Sets temperature based on existing outcome count.
+  outcome history. Sets temperature based on existing outcome count, and
+  stage based on the successes.
   """
   @spec from_existing(non_neg_integer(), non_neg_integer(), non_neg_integer()) ::
           annealing_state()
   def from_existing(successes, failures, false_positives) do
     total = successes + failures + false_positives
     temperature = compute_temperature(total)
-    stage = compute_stage(total)
+    stage = compute_stage(successes)
 
     # Reconstruct approximate recent outcomes for drift detection
     recent = build_approximate_recent(successes, failures, false_positives)
@@ -146,6 +154,7 @@ defmodule Hypatia.ConfidenceAnnealing do
     %{
       temperature: temperature,
       outcome_count: total,
+      success_count: successes,
       stage: stage,
       recent_outcomes: recent,
       last_reheat: nil,
@@ -161,7 +170,7 @@ defmodule Hypatia.ConfidenceAnnealing do
   2. Appends to recent_outcomes (capped at drift window size)
   3. Recalculates temperature (exponential decay)
   4. Checks for drift → reheat if needed
-  5. Recalculates stage based on new count
+  5. Recalculates stage based on the successes so far
 
   Returns the updated annealing state.
   """
@@ -169,6 +178,7 @@ defmodule Hypatia.ConfidenceAnnealing do
           annealing_state()
   def record_outcome(state, outcome) do
     new_count = state.outcome_count + 1
+    successes = state.success_count + if(outcome == :success, do: 1, else: 0)
 
     # Update recent outcomes window (FIFO, capped at drift window)
     recent = Enum.take([outcome | state.recent_outcomes], @drift_window_size)
@@ -195,7 +205,8 @@ defmodule Hypatia.ConfidenceAnnealing do
       state
       | temperature: temperature,
         outcome_count: new_count,
-        stage: compute_stage(new_count),
+        success_count: successes,
+        stage: compute_stage(successes),
         recent_outcomes: recent,
         last_reheat: last_reheat
     }
@@ -290,6 +301,7 @@ defmodule Hypatia.ConfidenceAnnealing do
     %{
       temperature: Float.round(state.temperature, 4),
       outcome_count: state.outcome_count,
+      success_count: state.success_count,
       stage: state.stage,
       max_tier: max_dispatch_tier(state),
       drift_detected: drift_detected?(state),
@@ -345,7 +357,7 @@ defmodule Hypatia.ConfidenceAnnealing do
     1.0 / (1.0 + :math.exp(-scaled))
   end
 
-  # Determine stage from outcome count
+  # Determine stage from the number of successes
   defp compute_stage(count) do
     @stage_thresholds
     |> Enum.reverse()
