@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# Proof toolchain image: Agda with agda-stdlib, Rocq with its Stdlib, and Lean 4.
+#
+# This is the one place the proof lanes get their checkers from
+# (PROOF-POLICY section 6: a prover comes from the Guix manifest or a
+# container). Every input is pinned: the two base images by digest, the
+# Agda and Lean release archives by SHA-256, and agda-stdlib by tag, commit
+# and a SHA-256 manifest of its sources. A changed input fails the build;
+# nothing falls back to an unpinned download.
+#
+# The digests of the release archives were recorded on first download
+# (2026-12-24): neither project publishes a checksum file for them. The
+# agda-stdlib pins are the ones verify-proofs.yml already enforces.
+#
+# The bundled tools keep their own licences (Agda, agda-stdlib, Rocq, its
+# Stdlib, Lean 4). The MPL-2.0 header above covers this file only.
+#
+# Build (podman, as CI does):
+#   podman build -f deploy/proofs/Containerfile --target smoke .
+#   podman build -f deploy/proofs/Containerfile -t hypatia-proofs .
+# The smoke stage checks one small file with each checker; the final stage
+# is the image without the smoke files.
+
+ARG DEBIAN_IMAGE=docker.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+# Rocq 9.3.1 with Rocq Stdlib 9.2.0 on OCaml 4.14.2+flambda (image labels).
+ARG ROCQ_IMAGE=docker.io/rocq/rocq-prover:9.3.1@sha256:7040d7895affeebbfcce685391f0117d9be590f732410da7fd750b7739e2eb96
+
+# ---------------------------------------------------------------------------
+# fetch: download and verify everything that is not in the base images.
+# ---------------------------------------------------------------------------
+FROM ${DEBIAN_IMAGE} AS fetch
+
+ARG AGDA_VERSION=2.8.0.2
+ARG AGDA_SHA256=2bcf24bb561b1be859bba841e5d67962d1616b3251bc147f878e4f60a2fbd9f7
+ARG STDLIB_TAG=v2.3
+ARG STDLIB_COMMIT=8326c7475af1fa456ca04a0203c168d5d7ff842b
+# SHA-256 over the sha256sum lines of every src/**/*.agda (sorted by path,
+# C locale) followed by that of standard-library.agda-lib. Same definition
+# as STDLIB_MANIFEST_SHA256 in .github/workflows/verify-proofs.yml.
+ARG STDLIB_MANIFEST_SHA256=708122c83138910255c36adbcdfcd6d94a402980325f5fddacb30d22dd3be37e
+ARG LEAN_VERSION=4.36.0
+ARG LEAN_SHA256=2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb
+
+# The archive contents are verified by SHA-256 below, so these packages
+# only carry the download; their versions do not reach the final image.
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils zstd \
+ && rm -rf /var/lib/apt/lists/*
+
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+RUN curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /tmp/agda.tar.xz \
+      "https://github.com/agda/agda/releases/download/v${AGDA_VERSION}/Agda-v${AGDA_VERSION}-linux.tar.xz" \
+ && echo "${AGDA_SHA256}  /tmp/agda.tar.xz" | sha256sum -c - \
+ && mkdir -p /out/opt/agda/bin \
+ && tar -xJf /tmp/agda.tar.xz -C /out/opt/agda/bin \
+ && chmod 0755 /out/opt/agda/bin/agda \
+ && rm /tmp/agda.tar.xz
+
+RUN git clone --quiet --depth 1 --branch "${STDLIB_TAG}" https://github.com/agda/agda-stdlib.git /out/opt/agda-stdlib \
+ && got="$(git -C /out/opt/agda-stdlib rev-parse HEAD)" \
+ && if [ "$got" != "${STDLIB_COMMIT}" ]; then \
+      echo "agda-stdlib ${STDLIB_TAG} is $got; the pin is ${STDLIB_COMMIT}" >&2; \
+      exit 1; \
+    fi \
+ && manifest="$(cd /out/opt/agda-stdlib \
+      && { find src -type f -name '*.agda' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum; \
+           sha256sum standard-library.agda-lib; } \
+      | sha256sum | cut -d' ' -f1)" \
+ && if [ "$manifest" != "${STDLIB_MANIFEST_SHA256}" ]; then \
+      echo "agda-stdlib source manifest is $manifest; the pin is ${STDLIB_MANIFEST_SHA256}" >&2; \
+      exit 1; \
+    fi \
+ && rm -rf /out/opt/agda-stdlib/.git
+
+RUN curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o /tmp/lean.tar.zst \
+      "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/lean-${LEAN_VERSION}-linux.tar.zst" \
+ && echo "${LEAN_SHA256}  /tmp/lean.tar.zst" | sha256sum -c - \
+ && mkdir -p /out/opt \
+ && tar --zstd -xf /tmp/lean.tar.zst -C /out/opt \
+ && mv "/out/opt/lean-${LEAN_VERSION}-linux" /out/opt/lean \
+ && rm /tmp/lean.tar.zst
+
+# ---------------------------------------------------------------------------
+# proofs: the image the proof lanes run in.
+# ---------------------------------------------------------------------------
+FROM ${ROCQ_IMAGE} AS proofs
+
+ARG AGDA_VERSION=2.8.0.2
+ARG STDLIB_TAG=v2.3
+ARG STDLIB_COMMIT=8326c7475af1fa456ca04a0203c168d5d7ff842b
+ARG LEAN_VERSION=4.36.0
+
+USER root
+
+# jq is what scripts/proof-ledger.sh needs to write receipts.
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends jq \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fetch /out/opt/ /opt/
+
+# The base image puts Rocq on PATH only through its `opam exec` entrypoint,
+# which a CI runner replaces, so the switch is named here directly.
+ENV OPAM_SWITCH_PREFIX=/home/rocq/.opam/4.14.2+flambda \
+    AGDA_DIR=/opt/agda-dir \
+    PATH=/opt/agda/bin:/opt/lean/bin:/home/rocq/.opam/4.14.2+flambda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HYPATIA_PROOFS_AGDA="Agda ${AGDA_VERSION}" \
+    HYPATIA_PROOFS_AGDA_STDLIB="${STDLIB_TAG}@${STDLIB_COMMIT}" \
+    HYPATIA_PROOFS_ROCQ="Rocq 9.3.1, Stdlib 9.2.0" \
+    HYPATIA_PROOFS_LEAN="Lean ${LEAN_VERSION}"
+
+# Agda writes interface files next to the library it checks, so the library
+# belongs to the image's default user; root (which CI uses) writes anyway.
+RUN mkdir -p /opt/agda-dir \
+ && echo /opt/agda-stdlib/standard-library.agda-lib > /opt/agda-dir/libraries \
+ && chown -R rocq:rocq /opt/agda-stdlib /opt/agda-dir
+
+LABEL org.opencontainers.image.title="hypatia-proofs" \
+      org.opencontainers.image.description="Pinned proof checkers: Agda ${AGDA_VERSION} with agda-stdlib ${STDLIB_TAG}, Rocq 9.3.1 with Stdlib 9.2.0, Lean ${LEAN_VERSION}" \
+      org.opencontainers.image.source="https://github.com/hyperpolymath/hypatia"
+
+USER rocq
+WORKDIR /home/rocq
+ENTRYPOINT []
+CMD ["/bin/bash"]
+
+# ---------------------------------------------------------------------------
+# smoke: check one small file with each checker. Not part of the image.
+# ---------------------------------------------------------------------------
+FROM proofs AS smoke
+
+COPY --chown=rocq:rocq deploy/proofs/smoke/ /home/rocq/smoke/
+# The negative controls are deliberate known-bad samples, so they live with
+# the others under test/soundness/fixtures/ (scripts/check-trusted-base.sh).
+COPY --chown=rocq:rocq test/soundness/fixtures/proof-image/ /home/rocq/smoke/
+WORKDIR /home/rocq/smoke
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+RUN agda --version \
+ && agda --safe --without-K --cubical-compatible Smoke.agda \
+ && rocq --version \
+ && rocq compile -R theories Smoke theories/Smoke.v \
+ && rocqchk -o -R theories Smoke Smoke.Smoke 2>&1 | tee /tmp/rocqchk.txt \
+ && grep -Eq '^\* Axioms: <none> *$' /tmp/rocqchk.txt \
+ && lean --version \
+ && lean Smoke.lean | tee /tmp/lean.txt \
+ && grep -q "'Smoke.rat_add_comm' depends on axioms" /tmp/lean.txt \
+ && grep -q "'Smoke.nat_add_zero' does not depend on any axioms" /tmp/lean.txt \
+ && ! agda --safe --without-K --cubical-compatible BadPostulate.agda \
+ && rocq compile -R theories Smoke theories/BadAxiom.v \
+ && rocqchk -o -R theories Smoke Smoke.BadAxiom 2>&1 | tee /tmp/rocqchk-bad.txt \
+ && grep -q "Smoke.BadAxiom.anything" /tmp/rocqchk-bad.txt \
+ && { lean BadSorry.lean 2>&1 || true; } | tee /tmp/lean-bad.txt \
+ && grep -q sorryAx /tmp/lean-bad.txt \
+ && jq --version

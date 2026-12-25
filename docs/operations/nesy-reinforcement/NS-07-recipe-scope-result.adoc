@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= NS-07: recipes that hold back, before and after
+:toc:
+:toclevels: 2
+
+Date: 2026-12-25. Rules: xref:NS-06-recipe-scope-preregistration.adoc[NS-06], fixed
+before the fresh data. Figures: `ns-07-recipe-comparison.json` in this folder.
+
+== Question 1: the recipes do better
+
+The three rules hold. No network is involved. On findings of repositories that no
+one had looked at:
+
+[cols="3,2,2,2",options="header"]
+|===
+|Recipes |Dispatched |Of those, gone after a rescan |Precision (95%)
+
+|Before (`main`) |209 |8 |3.8% (2.0 to 7.4)
+|After |30 |21 |70.0% (52.1 to 83.3)
+|===
+
+* The first reading was 23 of 30 (76.7%). A review then found that the script could
+  break a job without a trace. The safer script holds two more findings back, and
+  the fresh repositories were collected again with it. The figures here are its.
+* The gain is 66.2 points (95%: 50.0 to 84.6). The rule asked for 10.
+* There are more verified fixes, 21 against 8.
+* No verified fix breaks the syntax of a shell, Elixir or JSON file. None of the
+  70 distinct fresh workflows that the script changed has a new `actionlint` error.
+
+[cols="3,1,1",options="header"]
+|===
+|Recipe, after |Dispatched |Gone
+
+|`recipe-fix-workflow-tmp` |22 |13
+|`recipe-fix-proven-substitute` (shell files) |8 |8
+|===
+
+The other 9 workflows were not changed: the script refused them, for a job in a
+container or because another file of the repository may use the same name.
+
+Files that are near copies of training files are not in these figures. There the
+recipes were partly chosen on what they were tested on: 59 of 61 after, 2 of 142
+before.
+
+== What a reader must not conclude
+
+* *The sample is small.* The 30 dispatches come from 12 repositories.
+* *The fleet cannot run the new script yet.* The comparison used a copy of the
+  fleet's scripts with `fix-workflow-tmp.sh` and its line in the registry added.
+  Until that is ported to `gitbot-fleet`, dispatch would pick the script of the
+  category, which leaves workflows as they are.
+* *Gone is not correct.* The first version of the script satisfied the rescan and
+  `actionlint`, and would have broken jobs (NS-06, amendment 1). The recipe is in the
+  `review` tier: a person reads each change.
+* These are sandbox outcomes. They change nothing about the Kautz level.
+
+== What the review found
+
+The first version of this change would not have done in the pipeline what is measured
+above. The replay routes each finding by itself. `PatternAnalyzer` routed one
+description for each pattern in all repositories, so a `Containerfile` that came first
+in a scan held back the shell files and workflows of every other repository.
+
+The pipeline now routes what each repository has of a pattern, and dispatches each
+recipe once for it. On the 586 scans of `verisimdb-data` (3,392 pairs of a pattern and
+a repository; nothing was dispatched):
+
+[cols="3,1,1",options="header"]
+|===
+|Recipe |Routes before the repair |After
+
+|`recipe-fix-proven-substitute` (shell files) |0 |60
+|`recipe-fix-workflow-tmp` |305 |257
+|`recipe-fix-hardcoded-secrets` |14 |8
+|`recipe-deno-least-privilege` |8 |7
+|===
+
+These are routes and not outcomes: no script ran on those repositories.
+
+Four smaller repairs came with it:
+
+* `fix-workflow-tmp.sh` leaves a workflow alone when a use is inside an expression or
+  when a step is a `docker://` action. On the 950 collected workflows that use the
+  shared directory, with all 79 fresh ones, it writes the same files as before. It cannot
+  see that an action named by its repository runs in a
+  container.
+* The script also leaves a workflow alone when it uses a name that cannot be read there
+  (`$NAME`, or the directory by itself) and another file of the repository uses the
+  directory. It moved the workflow's side of such a pair and not the other. This is
+  the repair that changed the figures.
+* The comparison command said that its syntax rule holds, but it does not lint
+  workflows. It now says so. `actionlint` was run by hand for this page.
+* The shipped corpus of E5 no longer holds file hashes. A secret scanner took one of
+  them for a token.
+
+== A result that was thrown away
+
+The comparison was read once on faulty data. Two collections had run at the same
+time and shared a work directory, and 42 rows of the _before_ side carried a recipe
+that did not exist before. Both collections were run again, one directory each, with
+the same recipes and rules. The faulty reading gave 23 of 29 after and 8 of 209
+before, so the conclusion is the same, and it is not used.
+
+== What changed
+
+* A recipe may declare `fix_scope`: the files that its script can edit, or a hold
+  with the measurement behind it. `RecipeMatcher` passes over a recipe that is out of
+  scope. A finding with no recipe left goes to a person.
+* Eight recipes and five category fallbacks are held. Three recipes have a scope.
+  `recipe-fix-sql-injection` no longer claims `CommandInjection`.
+* `scripts/fix-scripts/fix-workflow-tmp.sh` and `recipe-fix-workflow-tmp` are new.
+
+On the training part of E5 the same change takes 2,849 dispatches to 757 and keeps
+each of the 152 fixes that held.
+
+== Question 2: the network
+
+No answer yet. R1 of NS-04 asks for at least 200 held-out rows with 30 verified
+fixes. The 82 fresh repositories give 135 rows in 31 repositories, with 29 verified
+fixes, and a further 69 rows are near copies of training files. The network was
+therefore not run on them, and nobody has seen how it does there. They can still
+serve as part of a larger held-out set.
+
+*The training side of this collection is not usable.* The collector kept its copy
+of the fleet's scripts next to the clones, and one training repository is called
+`scripts`. Its clone replaced that copy. The repositories after it, about 55 of 274 at
+each date, then looked as if no script existed for their findings, and seven more
+collections stopped with an error. The clones now have a directory of their own
+(`test/replay/collector_test.exs`).
+
+* A complete training side can only take rows away from the 135, as near copies, so
+  the answer to R1 stands.
+* Question 1 is not affected. No fresh repository has such a name, and the
+  comparison used the training rows of E5, which were collected without a copy of the
+  scripts. It was computed again from those rows and is the same file.
+* E5 is not affected, for the same reason.
+
+E5 can be repeated only with the recipes that it measured, at commit `b522ce6`:
+`mix hypatia.replay_evaluate` stops when a finding routes differently.
+
+== Next step 1: measure the network on top of these recipes
+
+It needs more fresh findings first, about twice as many. Add public repositories that
+are in neither list, and push the longer list before any of them is collected.
+
+`FLEET` is a checkout of `gitbot-fleet` (`bd4350c3` was used here), `SCANNER` is the
+`panic-attack` binary (`ffbc6b71`), and `OUT` is an empty directory outside this
+repository. The last date is the day of the run. The scripts run without network, and
+nothing is pushed.
+
+[source,bash]
+----
+export LC_ALL=C.UTF-8 TODAY=$(date -u +%F)
+for part in training fresh; do
+  for date in 2026-02-12 2026-03-20 2026-06-30 2026-09-30 "$TODAY"; do
+    before=(--before "$date"); [ "$date" = "$TODAY" ] && before=()
+    mix hypatia.replay_outcomes "${before[@]}" --whole-tree \
+      --ported fix-workflow-tmp.sh --fleet "$FLEET" --scanner "$SCANNER" \
+      --repos "data/verisim/replay/e6-$part-repositories.txt" \
+      --out "$OUT/$part-$date.jsonl" --meta "$OUT/$part-$date-meta.jsonl"
+  done
+done
+
+# Anything but "no_commit_before" is a repository to look at before going on.
+grep -h '"error"' "$OUT"/*-meta.jsonl | grep -v no_commit_before
+
+args=(); for f in "$OUT"/*-20??-??-??.jsonl; do
+  d=${f%.jsonl}; args+=(--collected "${d: -10}=$f"); done
+mix hypatia.replay_evaluate --corpus "$OUT/e6.jsonl" "${args[@]}" \
+  --fresh data/verisim/replay/e6-fresh-repositories.txt
+
+# R1. Go on only with 200 rows, 20 repositories, 30 verified and 30 not.
+jq -s 'map(select(.part == "held_out")) |
+  {rows: length, repositories: (map(.repo) | unique | length),
+   verdicts: (group_by(.verdict) | map({(.[0].verdict): length}) | add)}' "$OUT/e6.jsonl"
+
+# Once. Whatever it says is the result.
+mix hypatia.replay_evaluate --corpus "$OUT/e6.jsonl" --receipt "$OUT/e6-receipt.json" \
+  --fresh data/verisim/replay/e6-fresh-repositories.txt
+----
+
+Without `--ported` once the fleet has the script. If the corpus is then shipped, it
+takes the place of `e5-2026-12-25.jsonl`, because production trains on every corpus
+in that directory, and `shipped_receipt_test.exs` has to name the new receipt.
+
+== Next step 2: port the script to `gitbot-fleet`
+
+Run in a checkout of `gitbot-fleet`, with `HYPATIA` as the checkout of this one:
+
+[source,bash]
+----
+cp "$HYPATIA/scripts/fix-scripts/fix-workflow-tmp.sh" scripts/
+r=scripts/fix-script-registry.json
+jq '.registry.by_recipe["recipe-fix-workflow-tmp"] = "fix-workflow-tmp.sh"' "$r" > "$r.new" &&
+  mv "$r.new" "$r"
+
+shellcheck scripts/fix-workflow-tmp.sh
+bash scripts/tests/dispatch-paths.sh
+bash tests/template-drift-recipes-test.sh
+bash tests/automation-quarantine-test.sh
+bash tests/outcome-verdict-test.sh
+----
+
+This was run on a local clone at `bd4350c3`: the registry gains one entry, and
+the four tests pass before and after. Nothing was pushed there. The quarantine stays
+as it is, so the port alone dispatches nothing.
+
+== Also for `gitbot-fleet`
+
+. Agree with Hypatia on the form of `fix_script`. Hypatia writes a path for the
+  `eliminate` tier, and `dispatch-runner.sh` refuses it.
+. `fix-command-injection.sh` stops with an error on 113 of 300 training findings.

@@ -13,11 +13,11 @@ Hypatia is the neurosymbolic CI/CD intelligence layer for the hyperpolymath ecos
 ## Architecture
 
 ```
-Hypatia                       # 190 Elixir source files under lib/ (recursive tree count, 2026-12-24)
+Hypatia                       # 198 Elixir source files under lib/ (recursive tree count, 2026-12-25)
 ├── Elixir pipeline          # core: pattern analysis, dispatch, learning
 ├── Merge orchestration       # 12 modules — leases, ledger, ticker (largest subsystem)
 ├── Kin subsystem             # 6 modules — contingency, arbiter, gate, watchdog
-├── Mix tasks                 # 18 `mix hypatia.*` tasks (rsr_score, watch, triage_issues, ci_triage, …)
+├── Mix tasks                 # 25 `mix hypatia.*` tasks (rsr_score, watch, triage_issues, ci_triage, …)
 ├── Web tier                  # 9 modules — dashboard, SSE, Prometheus /metrics, GraphQL, SARIF
 ├── Neural subsystem          # 8 networks on a blackboard + coordinator GenServer
 │   ├── Graph of Trust        # PageRank trust over repos/bots/recipes
@@ -178,6 +178,7 @@ OutcomeTracker.record_outcome()         -- Feedback loop
 | `liquid_state_machine.ex` | Reservoir | Temporal anomaly detection in event streams |
 | `echo_state_network.ex` | Reservoir | Confidence trajectory forecasting + drift detection |
 | `radial_neural_network.ex` | RBF | Finding similarity, novelty detection, classification |
+| `fix_outcome.ex` | RBF, logistic | Outcome head of the RBF network: the probability that a fix holds. Trained on rescan-verified outcomes only (`data/verisim/replay/`, qualified log rows); when trained it alone gives the coordinator confidence, demote-only |
 | `graph_neural_network.ex` | GNN | Structural learning over the repo/finding graph |
 | `variational_autoencoder.ex` | VAE | **Placeholder.** Encodes nothing yet: the latent vector is all zeros and the cluster is always 0. Its result says `placeholder: true` and it has weight 0.0 in the derived confidence |
 | `sequence_model.ex` | Sequence | Sequential dispatch modelling |
@@ -327,6 +328,9 @@ into redoing finished work.
 7. **Neural training-data balance** — ~99% success in the historical outcome log.
    `lib/neural/rebalancer.ex` mitigates via synthetic regressions (Strategy A); B and C now exist
    but their effectiveness is unmeasured outside `mix hypatia.strategy_effectiveness`.
+   Experiment E5 (2026-12-25, `docs/operations/nesy-reinforcement/NS-05-e5-result.adoc`) made
+   rescan-verified outcomes instead: 94% of the held-out fixes that routing dispatches leave the
+   finding in place. No outcome log holds a rescan-verified row.
 8. **Containerfiles** — Haskell still uses non-Chainguard base images (no equivalents exist).
 9. **Zig FFI is ungated** — 18 exports and 16 connectors, no `zig build` in any workflow.
 

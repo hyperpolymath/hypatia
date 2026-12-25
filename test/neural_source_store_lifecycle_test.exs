@@ -5,6 +5,7 @@ defmodule Hypatia.Neural.SourceStoreLifecycleTest do
   use ExUnit.Case, async: false
 
   alias Hypatia.{
+    DispatchManifest,
     FleetDispatcher,
     LearningScheduler,
     OutcomeTracker,
@@ -253,6 +254,91 @@ defmodule Hypatia.Neural.SourceStoreLifecycleTest do
     assert immature.advisory_clamped
     assert immature.annealing_clamped
     assert {:control, _} = PatternAnalyzer.apply_neural_recommendation(action, immature)
+  end
+
+  # The outcome head of the RBF network. The rows are controlled inputs: the fix
+  # holds in shell files and never in workflow files.
+  test "with rescan truth in the store, the outcome head decides and its decision is on record",
+       ctx do
+    write_training_store(ctx.first)
+    recipe = @finding["recipe_id"]
+    describe = &"Hardcoded temporary path without mktemp in #{&1}"
+
+    rows =
+      for i <- 1..150, {ext, verdict} <- [{".sh", "verified"}, {".yml", "no_op"}] do
+        %{
+          "recipe_id" => recipe,
+          "category" => "PathTraversal",
+          "severity" => "Medium",
+          "description" => describe.("scripts/job#{i}#{ext}"),
+          "verdict" => verdict,
+          "part" => "train"
+        }
+      end
+
+    File.mkdir_p!(Path.join(ctx.first, "replay"))
+
+    File.write!(
+      Path.join(ctx.first, "replay/fixture.jsonl"),
+      Enum.map(rows, &[Jason.encode!(&1), "\n"])
+    )
+
+    {server, _cohort} = coordinator()
+
+    action = fn file ->
+      {:eliminate, %{"id" => recipe, "confidence" => 0.90},
+       %{
+         "id" => "PA016-fixture",
+         "category" => "PathTraversal",
+         "severity" => "Medium",
+         "description" => describe.(file),
+         "match_kind" => "category"
+       }}
+    end
+
+    # Before the learning cycle no network knows an outcome, and the record says so.
+    [{:control, held}] = PatternAnalyzer.enhance_with_neural([action.("a.sh")], server)
+
+    assert %{"from" => "review", "to" => "report_only", "cause" => "no_outcome_trained_network"} =
+             held["neural_decision"]
+
+    assert :ok = Coordinator.force_cycle(server)
+    assert {:ok, %{cycle_count: 1}} = barrier(server, ctx.first)
+    assert Coordinator.health_report(server).rbf.outcome_head.trained
+
+    [shell, workflow] =
+      PatternAnalyzer.enhance_with_neural([action.("b.sh"), action.("b.yml")], server)
+
+    assert {:eliminate, kept, %{"neural_decision" => %{"cause" => "none", "to" => "review"}}} =
+             shell
+
+    assert kept["confidence"] == 0.90
+    assert kept["neural_confidence"] > 0.9
+    assert kept["neural_confidence_readiness"].contributing_models == [:rbf]
+    assert kept["neural_confidence_readiness"].confidence_source == :fix_outcome
+    # The networks that were not trained on outcomes are named and not averaged in.
+    assert kept["neural_confidence_readiness"].components.esn == :not_outcome_trained
+
+    assert {:control, dropped} = workflow
+
+    assert %{
+             "from" => "review",
+             "to" => "report_only",
+             "cause" => "fix_outcome_probability",
+             "confidence" => low
+           } = dropped["neural_decision"]
+
+    assert low < 0.1
+
+    # The manifest step carries the record.
+    assert {:ok, [_, step]} = DispatchManifest.compile([shell, workflow])
+    assert step["neural_decision"] == dropped["neural_decision"]
+
+    # A head in a trace is not enough: the state of this coordinator must hold it.
+    state = :sys.get_state(server)
+    forged = %{networks: %{rbf: [%{key: :novelty_result, value: %{fix_probability: 0.99}}]}}
+    untrained = %{state | fix_outcome: Hypatia.Neural.FixOutcome.init()}
+    refute Coordinator.confidence_assessment(forged, untrained).confidence == 0.99
   end
 
   # E0-23: the autoencoder encodes nothing yet (an all-zero latent, cluster 0). Its

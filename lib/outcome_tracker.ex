@@ -22,7 +22,9 @@ defmodule Hypatia.OutcomeTracker do
   @confidence_floor 0.10
   # Bump when the admissible-evidence definition changes. Legacy states
   # without this marker are NOT trusted even if the counts happen to match.
-  @annealing_evidence_version 1
+  # Version 2: the stage follows the successes and not every outcome. A state that
+  # version 1 saved is not read; it is rebuilt from the outcome log.
+  @annealing_evidence_version 2
 
   # The fields that tie a row to its receipt (design section 3, E0-09). They are
   # set by Hypatia, or by the trusted fleet import, never by a caller of the public
@@ -2443,9 +2445,10 @@ defmodule Hypatia.OutcomeTracker do
   @doc false
   def reconcile_annealing_state(stored, counts) do
     expected = qualified_count(counts)
+    successes = counts.successes
 
     case stored do
-      %{outcome_count: ^expected} ->
+      %{outcome_count: ^expected, success_count: ^successes} ->
         stored
 
       _ ->
@@ -2498,6 +2501,7 @@ defmodule Hypatia.OutcomeTracker do
       "qualification_version" => @annealing_evidence_version,
       "temperature" => state.temperature,
       "outcome_count" => state.outcome_count,
+      "success_count" => state.success_count,
       "stage" => Atom.to_string(state.stage),
       "recent_outcomes" => Enum.map(state.recent_outcomes, &Atom.to_string/1),
       "last_reheat" => if(state.last_reheat, do: DateTime.to_iso8601(state.last_reheat)),
@@ -2562,6 +2566,7 @@ defmodule Hypatia.OutcomeTracker do
     %{
       temperature: Map.get(data, "temperature", 1.0),
       outcome_count: Map.get(data, "outcome_count", 0),
+      success_count: Map.get(data, "success_count", 0),
       stage: String.to_existing_atom(Map.get(data, "stage", "nascent")),
       recent_outcomes:
         data
