@@ -48,7 +48,7 @@ the network; 8 dispatched and 8 held with it.
 
 == Corrections, 2026-12-25 08:30 UTC
 
-Three statements of the first version of this page were wrong or not shown. The
+Four statements of the first version of this page were wrong or not shown. The
 receipt, the corpus and the verdict of E5 do not change.
 
 . *Not every dispatch would have run its script.* For the `eliminate` tier Hypatia
@@ -65,6 +65,13 @@ receipt, the corpus and the verdict of E5 do not change.
   the same time, in one work directory, because of a defect in the collector. One
   after the other they give the same 131 rows on the 30 repositories, as was
   stated. The collections of E5 itself did not overlap.
+. *The replay routes finer than the pipeline does.* E5 routes each finding by itself.
+  `PatternAnalyzer` keeps one description for each pattern, also when the pattern is in
+  many repositories, and routes that one for all of them. The description names the
+  file, and the network reads the file. So E5 measures the decision on a finding, and
+  the pipeline of this commit would not take the same decision for every repository.
+  The pull request that follows routes the findings of each repository (NS-07). Found
+  by a review of that pull request, after the result.
 
 == What this may claim, and what it may not
 
