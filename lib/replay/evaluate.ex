@@ -160,9 +160,15 @@ defmodule Hypatia.Replay.Evaluate do
   end
 
   defp action(row) do
-    row
-    |> Map.take(["category", "description", "severity", "file", "line"])
-    |> Collector.routed_action(row["repo"], ".", row["language"] || "unknown")
+    routed =
+      row
+      |> Map.take(["category", "description", "severity", "file", "line"])
+      |> Collector.routed_action(row["repo"], ".", row["language"] || "unknown")
+
+    # The tree is gone. The collector kept what `enhance_with_neural/1` would read
+    # from it, through the same function.
+    pattern = Map.put(elem(routed, tuple_size(routed) - 1), "code_context", row["code_context"])
+    put_elem(routed, tuple_size(routed) - 1, pattern)
   end
 
   defp neural(%FixOutcome{trained: true} = head, action) do

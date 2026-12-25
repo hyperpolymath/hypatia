@@ -26,8 +26,9 @@ defmodule Hypatia.Neural.FixOutcome do
   ## Features
 
   Everything comes from the fields that a routed pattern has in production
-  (`recipe_id`, `category`, `severity`, `description`), for training and for use
-  alike, through the one function `vector/2`. The file is read out of the
+  (`recipe_id`, `category`, `severity`, `description`, and the `code_context` that
+  `PatternAnalyzer` adds with `code_context/2`), for training and for use alike,
+  through the one function `vector/2`. The file name is read out of the
   description, because the pattern has no field for it.
   """
 
@@ -38,9 +39,14 @@ defmodule Hypatia.Neural.FixOutcome do
   @min_each 20
   # A recipe or a file type needs this many training rows to get its own input.
   @min_support 5
-  @centers 40
-  @ridge 0.1
+  # Chosen by cross-validation by repository on the training part (NS-05).
+  @centers 80
+  @ridge 0.001
   @seed 20_261_225
+
+  @kinds ~w(edge letter digit expansion quote space sign)
+  @context_keys Enum.map(@kinds, &("after_" <> &1)) ++
+                  Enum.map(@kinds, &("before_" <> &1)) ++ ["on_comment", "places"]
 
   defstruct network: nil,
             recipes: [],
@@ -94,8 +100,19 @@ defmodule Hypatia.Neural.FixOutcome do
     end
   end
 
-  @doc "Train on the rescan-verified outcomes of a data root."
-  def train_from_store(data_root), do: data_root |> training_examples() |> train()
+  @doc """
+  Train on the rescan-verified outcomes of a data root.
+
+  A `previous` head that was trained on the same outcomes is returned as it is,
+  so that a learning cycle without new outcomes costs only the read.
+  """
+  def train_from_store(data_root, previous \\ init()) do
+    examples = training_examples(data_root)
+
+    if previous.trained and previous.provenance.digest == digest(examples),
+      do: previous,
+      else: train(examples)
+  end
 
   @doc """
   The prediction for a finding: `%{probability: p, is_novel: boolean}`.
@@ -158,9 +175,77 @@ defmodule Hypatia.Neural.FixOutcome do
       flag(String.contains?(file, ".github/workflows/")),
       flag(Regex.match?(~r{(^|/)(tests?|examples?|fixtures?|benches)/}, file))
     ] ++
+      context_inputs(Map.get(finding, "code_context")) ++
       one_hot(Map.get(finding, "recipe_id"), head.recipes) ++
       one_hot(extension(file), head.extensions)
   end
+
+  @doc """
+  What surrounds the thing that a finding names, in the file it names.
+
+  The marker is the first word of the description that the file also contains; a
+  word with a sign in it (`/tmp/`, `String.to_atom`) goes before a plain one. The
+  result says, for all places of the marker, which kinds of character follow it
+  and precede it, how many places are on comment lines, and how many places
+  there are. Nothing in it knows a category, a recipe or a fix script.
+
+  A pattern has no field for the code, so the caller that has the file computes
+  this once, at routing time, and stores it as `"code_context"`.
+  """
+  def code_context(text, description) when is_binary(text) and is_binary(description) do
+    case marker(text, description) do
+      nil ->
+        nil
+
+      marker ->
+        places =
+          for line <- String.split(text, "\n"),
+              [before | rest] = String.split(line, marker),
+              {left, right} <- Enum.zip([before | rest], rest),
+              do: {kind(String.last(left)), kind(String.first(right)), comment?(line)}
+
+        total = length(places)
+        share = fn picked -> Float.round(Enum.count(places, picked) / total, 3) end
+
+        Map.new(
+          Enum.map(@kinds, &{"after_" <> &1, share.(fn {_, a, _} -> a == &1 end)}) ++
+            Enum.map(@kinds, &{"before_" <> &1, share.(fn {b, _, _} -> b == &1 end)}) ++
+            [
+              {"on_comment", share.(&elem(&1, 2))},
+              {"places", Float.round(min(:math.log10(1 + total) / 3, 1.0), 3)}
+            ]
+        )
+    end
+  end
+
+  def code_context(_text, _description), do: nil
+
+  defp marker(text, description) do
+    [subject | _] = String.split(description, ~r/ in \S+(?: \(.*)?$/s)
+
+    subject
+    |> String.split(~r/[\s(),]+/, trim: true)
+    |> Enum.filter(&(String.length(&1) > 1 and String.contains?(text, &1)))
+    |> Enum.sort_by(&Regex.match?(~r/^[A-Za-z]+$/, &1))
+    |> List.first()
+  end
+
+  defp kind(nil), do: "edge"
+  defp kind(<<c, _::binary>>) when c in ?a..?z or c in ?A..?Z or c == ?_, do: "letter"
+  defp kind(<<c, _::binary>>) when c in ?0..?9, do: "digit"
+  defp kind(<<c, _::binary>>) when c in [?$, ?{, ?}, ?%], do: "expansion"
+  defp kind(<<c, _::binary>>) when c in [?", ?', ?`], do: "quote"
+  defp kind(<<c, _::binary>>) when c in [?\s, ?\t], do: "space"
+  defp kind(_), do: "sign"
+
+  defp comment?(line), do: Regex.match?(~r{^\s*(#|//|--|;|\*)}, line)
+
+  defp context_inputs(%{} = context) do
+    [0.0 | Enum.map(@context_keys, &(Map.get(context, &1) || 0.0))]
+  end
+
+  # The first input says that there is no context, which is not the same as zeros.
+  defp context_inputs(_none), do: [1.0 | Enum.map(@context_keys, fn _ -> 0.0 end)]
 
   @doc false
   # "… in path/to/file (note)": the description names the file last.
@@ -218,6 +303,8 @@ defmodule Hypatia.Neural.FixOutcome do
     examples
     |> Enum.map(fn {finding, held} ->
       Enum.map_join(~w(recipe_id category severity description), <<0>>, &text(finding, &1)) <>
+        <<0>> <>
+        inspect(context_inputs(Map.get(finding, "code_context")), limit: :infinity) <>
         <<0>> <> to_string(held)
     end)
     |> Enum.sort()

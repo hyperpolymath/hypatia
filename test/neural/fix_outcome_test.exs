@@ -100,6 +100,65 @@ defmodule Hypatia.Neural.FixOutcomeTest do
     assert file.("no file here") == ""
   end
 
+  describe "code_context/2" do
+    @description "Hardcoded /tmp/ path without mktemp in a.sh"
+
+    test "it says what surrounds the marker, whatever the category" do
+      context = FixOutcome.code_context("x=\"/tmp/name\"\n# see /tmp/$APP\n", @description)
+      assert context["after_letter"] == 0.5
+      assert context["after_expansion"] == 0.5
+      assert context["before_quote"] == 0.5
+      assert context["on_comment"] == 0.5
+    end
+
+    test "a word with a sign goes before a plain word, and no marker is no context" do
+      assert %{"after_sign" => 1.0} =
+               FixOutcome.code_context(
+                 "path\nString.to_atom(x)",
+                 "2 path String.to_atom calls in a.ex"
+               )
+
+      assert FixOutcome.code_context("nothing", "Hardcoded secret in a.sh") == nil
+      assert FixOutcome.code_context(nil, "x") == nil
+    end
+
+    test "the head uses it" do
+      of = fn text -> FixOutcome.code_context(text, @description) end
+
+      examples =
+        for i <- 1..150, {text, held} <- [{"/tmp/name", true}, {"/tmp/$APP", false}] do
+          {finding(".sh", i, %{"code_context" => of.(text)}), held}
+        end
+
+      head = FixOutcome.train(examples)
+      p = &FixOutcome.predict(head, finding(".sh", 7, %{"code_context" => of.(&1)})).probability
+      assert p.("/tmp/other") > 0.95
+      assert p.("/tmp/$OTHER") < 0.05
+    end
+  end
+
+  test "the same outcomes do not train twice" do
+    root = Path.join(System.tmp_dir!(), "fix-outcome-#{System.unique_integer([:positive])}")
+    on_exit(fn -> File.rm_rf!(root) end)
+    File.mkdir_p!(Path.join(root, "replay"))
+
+    write = fn examples ->
+      rows =
+        for {finding, held} <- examples,
+            do: Map.put(finding, "verdict", if(held, do: "verified", else: "no_op"))
+
+      File.write!(Path.join(root, "replay/a.jsonl"), Enum.map(rows, &[Jason.encode!(&1), "\n"]))
+    end
+
+    write.(examples())
+    head = FixOutcome.train_from_store(root)
+    assert head.trained
+    marked = %{head | reason: :kept}
+    assert FixOutcome.train_from_store(root, marked) == marked
+    write.([{finding(".sh", 1000), false} | examples()])
+    assert FixOutcome.train_from_store(root, marked).reason == nil
+  end
+
   test "a logistic fit gives the share of yes, which the squashed regression cannot" do
     examples = [{[0.0, 0.0], 90, 100}, {[5.0, 5.0], 5, 100}]
 

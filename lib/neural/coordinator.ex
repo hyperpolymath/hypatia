@@ -783,7 +783,7 @@ defmodule Hypatia.Neural.Coordinator do
       | trust_graph: updated_graph,
         esn: trained_esn,
         rbf: trained_rbf,
-        fix_outcome: train_fix_outcome(state.source_store),
+        fix_outcome: train_fix_outcome(state),
         cycle_count: state.cycle_count + 1,
         last_cycle: DateTime.utc_now()
     }
@@ -794,8 +794,8 @@ defmodule Hypatia.Neural.Coordinator do
     updated_state
   end
 
-  defp train_fix_outcome(source) do
-    head = FixOutcome.train_from_store(source)
+  defp train_fix_outcome(state) do
+    head = FixOutcome.train_from_store(state.source_store, state.fix_outcome)
 
     if head.trained do
       Logger.info("Neural Coordinator: outcome head trained on #{inspect(head.provenance)}")

@@ -37,6 +37,7 @@ defmodule Hypatia.Replay.Collector do
   """
 
   alias Hypatia.{DispatchManifest, PatternRegistry, TriangleRouter}
+  alias Hypatia.Neural.FixOutcome
 
   @sketch_size 32
   @script_seconds 300
@@ -292,6 +293,7 @@ defmodule Hypatia.Replay.Collector do
       "syntax_after" => syntax(seen.tree, file),
       "file_lines" => original.lines,
       "blob_sha256" => original.sha256,
+      "code_context" => FixOutcome.code_context(original.text, finding["description"]),
       "sketch" => original.sketch,
       "verdict" => verdict
     })
@@ -348,13 +350,14 @@ defmodule Hypatia.Replay.Collector do
 
         %{
           sha256: sha,
+          text: text,
           lines: text |> String.split("\n") |> length(),
           sketch: sketch(text),
           syntax: syntax(tree, file)
         }
 
       _ ->
-        %{sha256: nil, lines: nil, sketch: [], syntax: nil}
+        %{sha256: nil, text: nil, lines: nil, sketch: [], syntax: nil}
     end
   end
 
