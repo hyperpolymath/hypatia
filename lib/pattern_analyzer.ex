@@ -338,10 +338,12 @@ defmodule Hypatia.PatternAnalyzer do
   # `cause` separates what a network said from the symbolic gates that sit in the
   # same recommendation. DispatchManifest writes the record into the step.
   defp record_neural_decision(enhanced, action, recommendation) do
+    from = DispatchManifest.strategy(action)
+
     record = %{
-      "from" => DispatchManifest.strategy(action),
+      "from" => from,
       "to" => DispatchManifest.strategy(enhanced),
-      "cause" => neural_cause(recommendation)
+      "cause" => neural_cause(recommendation, from)
     }
 
     record =
@@ -356,9 +358,9 @@ defmodule Hypatia.PatternAnalyzer do
     put_pattern(enhanced, "neural_decision", record)
   end
 
-  defp neural_cause(:unavailable), do: "coordinator_unavailable"
+  defp neural_cause(:unavailable, _from), do: "coordinator_unavailable"
 
-  defp neural_cause({:ok, rec}) do
+  defp neural_cause({:ok, rec}, from) do
     outcome_trained =
       get_in(rec, [Access.key(:confidence_readiness, %{}), Access.key(:confidence_source)]) ==
         :fix_outcome
@@ -368,6 +370,9 @@ defmodule Hypatia.PatternAnalyzer do
       Map.get(rec, :is_novel) == true -> "fix_outcome_novel"
       Map.get(rec, :raw_strategy) == :report_only -> "fix_outcome_probability"
       Map.get(rec, :annealing_clamped) == true -> "outcome_maturity_gate"
+      from != "auto_execute" -> "none"
+      Map.get(rec, :raw_strategy) == :review -> "fix_outcome_probability"
+      Map.get(rec, :advisory_clamped) == true -> "review_ceiling"
       true -> "none"
     end
   end
