@@ -29,6 +29,9 @@ defmodule Hypatia.A2ml.RecordDialect do
   It never raises on malformed input — it reports.
   """
 
+  # See the note in Hypatia.Rules.PinSites: the pass miscompiles accumulators.
+  @compile :no_ssa_opt_destructive_update
+
   @doc "Parse record-dialect `text` into a nested map (the record tree)."
   @spec parse(String.t()) :: {:ok, map()} | {:error, term()}
   def parse(text) when is_binary(text) do

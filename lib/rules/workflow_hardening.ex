@@ -96,6 +96,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   scoped narrowly enough to make regex tractable.
   """
 
+  # See the note in Hypatia.Rules.PinSites: the pass miscompiles accumulators.
+  @compile :no_ssa_opt_destructive_update
+
   require Logger
 
   alias Hypatia.{Kyaml, Workflow}

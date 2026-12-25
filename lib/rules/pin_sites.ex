@@ -31,16 +31,14 @@ defmodule Hypatia.Rules.PinSites do
   given: the mask keeps the line's bytes where they were.
   """
 
-  # OTP 28 miscompiles `walk/4` (seen on 28.3 and 28.5.0.8; OTP 27 is fine):
-  # the destructive-update pass turns its `seen <> <<c>>` accumulator into an
-  # in-place append (private_append) although `seen` is still referenced, and
-  # the VM then segfaults in garbage collection (exit 139). That killed the
-  # estate scan and `mix hypatia.rsr_score`. Which input crashes depends on
-  # memory layout: zig-dnssec fa8d500 on 28.3, rsr-template-repo af8665c on
-  # 28.5.0.8. The OTP 28.4 fix for OTP-19951 (same pass) does not cover it.
-  # Turning the pass off for this module only costs a copy per appended byte
-  # on one line. Remove only after both reproductions pass on the OTP 28
-  # release the estate runs, with this line deleted.
+  # The compiler's destructive-update pass (CVE-2026-133560) turns an
+  # `acc <> x` accumulator here into an unsafe in-place append (private_append),
+  # and the VM then segfaults in garbage collection (exit 139). Seen in
+  # `take_quoted/3` on OTP 27.3.4.19 and in `walk/4` on 28.3 and 28.5.0.8.
+  # Which input crashes a scan depends on memory layout. Turning the pass off
+  # costs a copy per appended byte. OTP 27.3.4.21, 28.5.0.11 and 29.2.1 turn it
+  # off by default: remove once nothing builds Hypatia on an older release.
+  # test/compiler_miscompile_guard_test.exs covers this and the other modules.
   @compile :no_ssa_opt_destructive_update
 
   # One `uses:` site anywhere on a line, bounded on the left so `reuses:` is
