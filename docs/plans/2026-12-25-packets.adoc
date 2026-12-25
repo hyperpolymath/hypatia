@@ -23,11 +23,11 @@ Nothing in this plan was built or tested: every test or build command below is "
 
 * *Issue 865* (secret_detected carve-out for `harvested-registry/`): done. `lib/hypatia/scanner_suppression.ex:63-67` already maps `"secret_detected" => ["harvested-registry/"]`. Left for Jonathan to close; see P10 for the one remaining test check.
 * *Issue 893* (hardcoded fleet path): partly done. `config/config.exs:11` reads `HYPATIA_FLEET_PATH`. Three hardcoded fallbacks remain; see P03.
-* *Issue 1257* (restore Rust caching): partly done. `.github/workflows/ci.yml:175,189` use `actions/cache/restore` and `/save`, pinned. Not checked whether these cover the Rust build; see P11.
-* *Issue 906* (harden-runner in `roadmap-sync.yml`): `harden-runner` appears once in that file. Not checked that it covers every job that references secrets; see P11.
+* *Issue 1257* (restore Rust caching): not done. An earlier draft of this plan called it partly done; that was wrong. The cache steps in `ci.yml` are for the Haskell job only. See P18.
+* *Issue 906* (harden-runner in `roadmap-sync.yml`): done. The workflow has one job, `sync` (line 38); it runs `step-security/harden-runner` at line 50, before its only secret use at line 62.
 * *Issue 676, array half*: not in this repo; see P05.
 * *Issue 845, workflow half*: done in `.github/workflows/mirror.yml`; see P16.
-* *Issue 916, failures 2 and 3*: mostly fixed in the tree; see P11.
+* *Issue 916, failure 3*: looks fixed in the tree. Failure 2 is still live on `main`; see P11.
 * *Issue 864*: the contradiction is no longer in the tree; see the decisions list.
 
 == Packets, most important first
@@ -129,13 +129,25 @@ Nothing in this plan was built or tested: every test or build command below is "
 * Issue 865 is confirmed done: the same test file has a `describe` block for the `harvested-registry/` carve-out at line 313, and a second test at line 322 that other rules still scan that path.
 * Depends on: none. Suits: Haiku.
 
-=== P11. Small CI confirmations (absorbs 1257, 906, 916)
+=== P11. Make `Security Status` green on `main` (absorbs 916; unblocks P17)
 
-* Goal: confirm or finish three small CI items.
-* Files: `.github/workflows/ci.yml`, `roadmap-sync.yml`, `security-policy.yml`.
-* Change: (a) say whether the cache steps at `ci.yml:175-189` cover the Rust build; if not, add a pinned cache step in the same style. (b) List jobs in `roadmap-sync.yml` that use secrets and lack `harden-runner`. (c) Issue 916, checked against `security-policy.yml` and `deny.toml`: failure 2 is mostly fixed (`deny.toml` is committed and line 9 reads `unmaintained = "workspace"`), but `security-policy.yml:145` still installs `tool: cargo-deny` unpinned, so pin it; failure 3 looks fixed (`security-status` at line 743 has a checkout at line 765), so confirm with a run; failure 1 names `crossbeam-epoch` and `h2`, now at 0.9.21 and 0.4.20 in `Cargo.lock`, and whether those are the patched versions was not checked: run `cargo audit` and report.
-* Do not touch: the proof lanes (PR 1327). Never remove or loosen a check.
-* Depends on: PR 1327 merged, PR 1326 decided. Suits: Sonnet.
+* Goal: the `Rust licence & ban check` job produces a verdict, so `Security Status` stops failing on every PR.
+* Files: `.github/workflows/security-policy.yml` (job `rust-deny` at line 134, job `security-status` at line 743), `deny.toml`.
+* Checked: on `main` at 120da96 the `Security Status` check fails with the annotations "1 of 8 security checks did not complete" and "Rust licence & ban check did not complete successfully (result=failure)". So failure 2 of issue 916 is still live, although `deny.toml` is now committed and its line 9 reads `unmaintained = "workspace"`. `security-policy.yml:145` still installs `tool: cargo-deny` with no version. Failure 3 looks fixed: `security-status` has a checkout at line 765 and now reports the missing evidence by name. Failure 1 (`crossbeam-epoch` and `h2`, at 0.9.21 and 0.4.20 in `Cargo.lock`) was not checked against the advisories.
+* Change: (1) read the log of the `rust-deny` job on `main` to see why `cargo deny check` fails: a config error or a real finding. (2) Config error: fix `deny.toml` to the schema of the installed version. Real finding: fix the dependency, or report it; do not add an ignore without a dated reason and Jonathan's agreement. (3) Pin cargo-deny at line 145 to the exact version used, in the form the issue gives, `tool: cargo-deny@x.y.z`. A new pin may need the actions lock updated: check how `actions.lock` treats tool versions before pushing.
+* Command: `cargo deny check` locally with the same cargo-deny version (not tested).
+* Done when: `Rust licence & ban check` and `Security Status` pass on the PR, and the report shows advisories, bans, licences and sources were all evaluated.
+* Do not touch: `verify-proofs.yml` (PR 1327). Never remove or loosen a check.
+* Depends on: none. Suits: Sonnet.
+
+=== P18. Restore Rust caching (issue 1257)
+
+* Goal: Rust jobs stop building from a cold `target/`.
+* Files: `.github/workflows/ci.yml` (cargo steps at lines 46-109) and the other three workflows the issue names (tests, rust, release); `.github/workflows/actions.lock`.
+* Checked: not done. The only cache steps in `ci.yml` (lines 174-192) cache the cabal store for the Haskell job. No Rust cache step exists there. `actions/cache` at v6.1.0 is already pinned in the repo at the commit the issue names.
+* Change, as the issue sets out: (1) regenerate `actions.lock` in the estate repair order; the issue says `zz-one-off-lock-regen.yml` runs it on GitHub, which a helper cannot trigger: ask. (2) In the same PR add the pinned `actions/cache` step keyed on `Cargo.lock`, caching `~/.cargo/registry`, `~/.cargo/git` and `target`. (3) Check on the PR that all four workflows start; the issue warns that a green lock check alone is not enough.
+* Done when: all four workflows start and a second run shows a cache hit.
+* Depends on: the lock regeneration, and PR 1326 decided (it bumps actions). Suits: Sonnet.
 
 === P12. Adapter redirect policy, timeout and rate limits (acceptance criteria 3 and 4 of issue 889)
 
@@ -180,7 +192,7 @@ Nothing in this plan was built or tested: every test or build command below is "
 
 * Checked through the checks API on this date. `main` at 120da96 already fails two checks: `CI/gate` and `Security Status`. PR 1326 fails those two and `bridge-gate`. PRs 1320, 1321, 1322 and 1323 each fail seven: those three and `Integration Status`, `Integration Tests`, `governance / Validate Hypatia Baseline` and `Escript packaging soundness`.
 * So none of the five is mergeable as it stands, and two of the failures are not theirs. The four that 1320 to 1323 add over 1326 were not investigated: they may come from an old base and not from the bumps.
-* Job: (1) find why `CI/gate` and `Security Status` fail on `main`; `Security Status` is very likely P11 item (c). (2) After that is fixed, ask Dependabot to rebase each PR and read the checks again. PR 1322 (`jiff`) is labelled major: read its changelog.
+* Job: (1) find why `CI/gate` and `Security Status` fail on `main`; `Security Status` is P11; `CI/gate` was not looked at. (2) After that is fixed, ask Dependabot to rebase each PR and read the checks again. PR 1322 (`jiff`) is labelled major: read its changelog.
 * Report only. Do not merge.
 * Depends on: P11. Suits: Haiku for the report, Sonnet for the `main` failures.
 
