@@ -73,18 +73,98 @@ each of the 152 fixes that held.
 
 == Question 2: the network
 
-Not answered here. The training repositories are being collected again with the new
-recipes. Until then the network of NS-05 has no outcome of
-`recipe-fix-workflow-tmp`, treats it as novel, and holds it.
+No answer yet. R1 of NS-04 asks for at least 200 held-out rows with 30 verified
+fixes. The 82 fresh repositories give 135 rows in 31 repositories, with 29 verified
+fixes, and a further 69 rows are near copies of training files. The network was
+therefore not run on them, and nobody has seen how it does there. They can still
+serve as part of a larger held-out set.
+
+*The training side of this collection is not usable.* The collector kept its copy
+of the fleet's scripts next to the clones, and one training repository is called
+`scripts`. Its clone replaced that copy. The repositories after it, about 55 of 274 at
+each date, then looked as if no script existed for their findings, and seven more
+collections stopped with an error. The clones now have a directory of their own
+(`test/replay/collector_test.exs`).
+
+* A complete training side can only take rows away from the 135, as near copies, so
+  the answer to R1 stands.
+* Question 1 is not affected. No fresh repository has such a name, and the
+  comparison used the training rows of E5, which were collected without a copy of the
+  scripts. It was computed again from those rows and is the same file.
+* E5 is not affected, for the same reason.
 
 E5 can be repeated only with the recipes that it measured, at commit `b522ce6`:
 `mix hypatia.replay_evaluate` stops when a finding routes differently.
 
-== Beyond this repository
+== Next step 1: measure the network on top of these recipes
 
-. `gitbot-fleet`: port `fix-workflow-tmp.sh`, and add it to
-  `fix-script-registry.json` for `recipe-fix-workflow-tmp`.
-. `gitbot-fleet` and Hypatia: agree on the form of `fix_script`. Hypatia writes a
-  path for the `eliminate` tier, and `dispatch-runner.sh` refuses it.
-. `gitbot-fleet`: `fix-command-injection.sh` stops with an error on 113 of 300
-  training findings.
+It needs more fresh findings first, about twice as many. Add public repositories that
+are in neither list, and push the longer list before any of them is collected.
+
+`FLEET` is a checkout of `gitbot-fleet` (`bd4350c3` was used here), `SCANNER` is the
+`panic-attack` binary (`ffbc6b71`), and `OUT` is an empty directory outside this
+repository. The last date is the day of the run. The scripts run without network, and
+nothing is pushed.
+
+[source,bash]
+----
+export LC_ALL=C.UTF-8 TODAY=$(date -u +%F)
+for part in training fresh; do
+  for date in 2026-02-12 2026-03-20 2026-06-30 2026-09-30 "$TODAY"; do
+    before=(--before "$date"); [ "$date" = "$TODAY" ] && before=()
+    mix hypatia.replay_outcomes "${before[@]}" --whole-tree \
+      --ported fix-workflow-tmp.sh --fleet "$FLEET" --scanner "$SCANNER" \
+      --repos "data/verisim/replay/e6-$part-repositories.txt" \
+      --out "$OUT/$part-$date.jsonl" --meta "$OUT/$part-$date-meta.jsonl"
+  done
+done
+
+# Anything but "no_commit_before" is a repository to look at before going on.
+grep -h '"error"' "$OUT"/*-meta.jsonl | grep -v no_commit_before
+
+args=(); for f in "$OUT"/*-20??-??-??.jsonl; do
+  d=${f%.jsonl}; args+=(--collected "${d: -10}=$f"); done
+mix hypatia.replay_evaluate --corpus "$OUT/e6.jsonl" "${args[@]}" \
+  --fresh data/verisim/replay/e6-fresh-repositories.txt
+
+# R1. Go on only with 200 rows, 20 repositories, 30 verified and 30 not.
+jq -s 'map(select(.part == "held_out")) |
+  {rows: length, repositories: (map(.repo) | unique | length),
+   verdicts: (group_by(.verdict) | map({(.[0].verdict): length}) | add)}' "$OUT/e6.jsonl"
+
+# Once. Whatever it says is the result.
+mix hypatia.replay_evaluate --corpus "$OUT/e6.jsonl" --receipt "$OUT/e6-receipt.json" \
+  --fresh data/verisim/replay/e6-fresh-repositories.txt
+----
+
+Without `--ported` once the fleet has the script. If the corpus is then shipped, it
+takes the place of `e5-2026-12-25.jsonl`, because production trains on every corpus
+in that directory, and `shipped_receipt_test.exs` has to name the new receipt.
+
+== Next step 2: port the script to `gitbot-fleet`
+
+Run in a checkout of `gitbot-fleet`, with `HYPATIA` as the checkout of this one:
+
+[source,bash]
+----
+cp "$HYPATIA/scripts/fix-scripts/fix-workflow-tmp.sh" scripts/
+r=scripts/fix-script-registry.json
+jq '.registry.by_recipe["recipe-fix-workflow-tmp"] = "fix-workflow-tmp.sh"' "$r" > "$r.new" &&
+  mv "$r.new" "$r"
+
+shellcheck scripts/fix-workflow-tmp.sh
+bash scripts/tests/dispatch-paths.sh
+bash tests/template-drift-recipes-test.sh
+bash tests/automation-quarantine-test.sh
+bash tests/outcome-verdict-test.sh
+----
+
+This was run on a local clone at `bd4350c3`: the registry gains one entry, and
+the four tests pass before and after. Nothing was pushed there. The quarantine stays
+as it is, so the port alone dispatches nothing.
+
+== Also for `gitbot-fleet`
+
+. Agree with Hypatia on the form of `fix_script`. Hypatia writes a path for the
+  `eliminate` tier, and `dispatch-runner.sh` refuses it.
+. `fix-command-injection.sh` stops with an error on 113 of 300 training findings.
