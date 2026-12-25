@@ -9,7 +9,7 @@ Status words used below:
 * *checked*: the claim was confirmed by reading the named file at 120da96.
 * *not checked*: taken from the issue title only; the first step of the packet is to confirm it.
 
-Nothing in this plan was run. No test or build command below has been tried: all are "not tested".
+Nothing in this plan was built or tested: every test or build command below is "not tested". What was run: searches of the tree, the `jq` listing of the proof ledger, read-only GitHub API calls, and `asciidoctor -w` on this file, which gave no warning.
 
 == Reserved, do not touch
 
@@ -25,6 +25,10 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * *Issue 893* (hardcoded fleet path): partly done. `config/config.exs:11` reads `HYPATIA_FLEET_PATH`. Three hardcoded fallbacks remain; see P03.
 * *Issue 1257* (restore Rust caching): partly done. `.github/workflows/ci.yml:175,189` use `actions/cache/restore` and `/save`, pinned. Not checked whether these cover the Rust build; see P11.
 * *Issue 906* (harden-runner in `roadmap-sync.yml`): `harden-runner` appears once in that file. Not checked that it covers every job that references secrets; see P11.
+* *Issue 676, array half*: not in this repo; see P05.
+* *Issue 845, workflow half*: done in `.github/workflows/mirror.yml`; see P16.
+* *Issue 916, failures 2 and 3*: mostly fixed in the tree; see P11.
+* *Issue 864*: the contradiction is no longer in the tree; see the decisions list.
 
 == Packets, most important first
 
@@ -61,11 +65,12 @@ Nothing in this plan was run. No test or build command below has been tried: all
 === P04. Wire the SHA-bump propagation rule (absorbs 421)
 
 * Goal: the rule runs in a scan.
-* Files: `lib/rules/sha_bump_propagation.ex` (exists, with `test/rules/sha_bump_propagation_test.exs`), plus the rule registry and dispatch module.
-* Change: checked: no other file under `lib/` mentions `sha_bump` or `ShaBumpPropagation`, so the rule is not registered. Find how a neighbouring rule module is registered (`grep -rn "CicdRules" lib`) and register this one the same way.
+* Files: `lib/rules/sha_bump_propagation.ex` (public functions `check/1` at line 121 and `normalise/1` at line 136; test at `test/rules/sha_bump_propagation_test.exs`), and the registry `lib/rules/rules.ex`, which aliases `CicdRules` and `CodeSafety` at lines 25-26.
+* Checked: no other file under `lib/` mentions `sha_bump` or `ShaBumpPropagation`, so the rule is not registered. Not checked: the issue body, and how `rules.ex` dispatches.
+* Change: read how `rules.ex` calls `CodeSafety`, then register this module the same way. `check/1` takes an event map, not a repository path, so it may need a different entry point from the file-scanning rules: if so, stop and report the shape rather than force it.
 * Command: `mix test test/rules/sha_bump_propagation_test.exs` (not tested).
-* Done when: a new test shows the rule fires through the normal scan entry point, not only when called directly.
-* Do not touch: the rule's logic.
+* Done when: a new test shows the rule fires through `Hypatia.Rules`, not only when called directly.
+* Do not touch: the rule's logic; `lib/rules/cicd_rules.ex` (PR 1324).
 * Depends on: none. Suits: Sonnet.
 
 === P05. Deterministic scan output (issue 676): mostly outside this repo
@@ -88,22 +93,24 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Do not touch: other RE rules.
 * Depends on: none. Suits: Sonnet.
 
-=== P07. SSRF rule and OWASP crosswalk (absorbs part of 889)
+=== P07. SSRF, open redirect and GraphQL injection rules; OWASP crosswalk (absorbs acceptance criteria 1, 2 and 5 of issue 889)
 
-* Goal: add a CWE-918 rule and a crosswalk table.
-* Files: new rule beside `lib/rules/code_safety.ex`; new doc under `docs/rules/`.
-* Change: checked: a search of `lib/` for `CWE-918` and `ssrf` finds nothing. Add one rule for request calls whose URL comes from a variable, with tests. The adapter part of issue 889 is P12.
+* Goal: three engine rules and a crosswalk.
+* Files: `lib/rules/code_safety.ex` and its tests; the legacy patterns to port are in `hypatia-cli-bash.sh` at about lines 282 and 466 (line numbers from the issue, not checked); a new crosswalk document under `docs/rules/`.
+* Checked: a search of `lib/` for `CWE-918` and `ssrf` finds nothing.
+* Change: (1) a CWE-918 rule for an HTTP client call whose URL is a variable, with a fixture it catches and a mutant fixture it must not pass. (2) Port CWE-601 and CWE-943 from the bash scanner, each with a positive and a negative fixture. (3) A crosswalk table from rule id to OWASP Top 10, API Top 10 and CICD-SEC.
 * Command: `mix test test/rules/` (not tested).
-* Done when: positive and negative tests pass; the crosswalk lists every existing CWE in `lib/rules/`.
-* Depends on: none. Suits: Sonnet.
+* Done when: the six fixtures behave as stated and every rule id in `code_safety.ex` has a crosswalk row.
+* Do not touch: `lib/rules/cicd_rules.ex` (PR 1324).
+* Depends on: P01 merged first, to avoid two edits to the same file. Suits: Sonnet.
 
-=== P08. Scan crash, exit 139 (absorbs 979)
+=== P08. Scan crash, exit 139 (issue 979): cannot be made exact from here
 
-* Goal: find why a repeat scan segfaults.
-* Files: not checked. Likely the native code under `ffi/` or `src/`.
-* Change: reproduce first; report the stack. Do not guess a fix.
-* Done when: a reproducer and a root cause are written up, or a clear "cannot reproduce" with the commands used.
-* Depends on: none. Suits: Opus.
+* Checked from the issue body: the crash was seen with the scanner pinned at `adb2f41`, on Elixir 1.19.4 and OTP 28.3, on a pull request of another repository, in two runs. The issue itself says exit 139 alone does not establish the cause and that the logs must be read first.
+* First step: read the job logs of the two runs named in the issue to see whether the JSON scan or the SARIF scan dies. That needs log access this plan did not have.
+* Then: reproduce against that tree at `adb2f41` and at current `main`. If `main` no longer crashes, say so with the command used and stop.
+* Do not: turn a scanner failure into a passing gate.
+* Depends on: log access. Suits: Opus.
 
 === P09. One parsed workflow model (absorbs 971, 919)
 
@@ -112,13 +119,14 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Change: design note first, under `docs/design/`; no code until Jonathan agrees.
 * Depends on: P02, P06 merged. Suits: Opus for the design, Sonnet for the migration.
 
-=== P10. Scanner test fixtures and GitGuardian (absorbs 887; closes the check on 865)
+=== P10. Scanner test fixtures and GitGuardian (absorbs 887)
 
 * Goal: stop the false positive on `test/scanner_suppression_test.exs`.
-* Files: that test file. Checked: no `.gitguardian.yaml` or `.gitguardian.yml` at the repo root.
+* Files: that test file. Checked: no `.gitguardian.yaml` or `.gitguardian.yml` at the repo root. Not checked: the issue body, and which lines the incident names.
 * Change: build the fake secrets at run time by joining parts, so no literal secret-shaped string is in the file. Do not add an ignore file: that would weaken a check, which is Jonathan's decision.
-* Also confirm a test covers the `harvested-registry/` carve-out; if so, say issue 865 can be closed.
 * Command: `mix test test/scanner_suppression_test.exs` (not tested).
+* Done when: the test passes and a search of the file for the secret shapes named in the incident finds none.
+* Issue 865 is confirmed done: the same test file has a `describe` block for the `harvested-registry/` carve-out at line 313, and a second test at line 322 that other rules still scan that path.
 * Depends on: none. Suits: Haiku.
 
 === P11. Small CI confirmations (absorbs 1257, 906, 916)
@@ -129,11 +137,16 @@ Nothing in this plan was run. No test or build command below has been tried: all
 * Do not touch: the proof lanes (PR 1327). Never remove or loosen a check.
 * Depends on: PR 1327 merged, PR 1326 decided. Suits: Sonnet.
 
-=== P12. Adapter rate-limit and redirect handling (rest of 889)
+=== P12. Adapter redirect policy, timeout and rate limits (acceptance criteria 3 and 4 of issue 889)
 
-* Goal: adapters honour HTTP 429 and a redirect policy.
-* Files: `adapters/` (not checked).
-* Depends on: P07. Suits: Sonnet.
+* Goal: the Rust adapters stop following redirects blindly, time out, and report rate limits as rate limits.
+* Files: `adapters/src/github.rs`, `adapters/src/error.rs`, `adapters/src/lib.rs`, tests under `adapters/tests/`.
+* Checked: `adapters/src/github.rs:55-57` builds the client with `reqwest::Client::builder().default_headers(headers).build()`, so no redirect policy and no timeout. `RateLimited(u64)` is defined at `adapters/src/error.rs:18` and a search of `adapters/src` finds no other use, so nothing constructs it. No file in `adapters/src` sets a redirect policy.
+* Change: (1) on the builder, set an explicit redirect policy that does not follow a redirect for a write verb, and a request timeout. (2) Map HTTP 429, and a 403 carrying a secondary-limit marker, to `RateLimited`, reading `Retry-After`. (3) Do the same in the other forge adapters that build their own client. The host allow-list for base URLs (`adapters/src/lib.rs:79-123`, not checked) changes behaviour for users: ask before adding it.
+* Command: `cargo test -p` the adapters crate, single crate only (not tested).
+* Done when: a test shows a secondary-limit 403 is returned as `RateLimited`, not as a permission error.
+* Depends on: none (P07 is independent after all). Suits: Sonnet.
+* Also in the issue, separate small job: `lib/direct_github_pr.ex` uses a fixed delay (default 5 seconds, per its own doc comment) with no `Retry-After`. Suits: Haiku.
 
 === P13. ci-health sweep honesty (absorbs 1251; 683 and 638 not read)
 
@@ -165,15 +178,11 @@ Nothing in this plan was run. No test or build command below has been tried: all
 
 === P17. Dependency PRs (1320, 1321, 1322, 1323, 1326)
 
-* Goal: one note per PR saying whether CI is green and whether the bump is major. PR 1322 (`jiff`) is labelled major: read its changelog first.
-* Change: report only. Do not merge.
-* Depends on: none. Suits: Haiku.
-
-== Proof packets, from the ledger
-
-Source: `verification/proof-ledger.jsonl` at 120da96, read with the `jq` command in `docs/proofs/needs.adoc`. That command was run: 74 rows, of which 42 proven, 22 tested-only, 8 open, 2 argued. `docs/proofs/gap-analysis.adoc` marks its own lists as superseded, so no packet is taken from it.
-
-Rules for every proof packet: no waiver or escape hatch of any kind; a deliberately wrong control the checker rejects; check single modules only; if the statement is false, prove the refutation.
+* Checked through the checks API on this date. `main` at 120da96 already fails two checks: `CI/gate` and `Security Status`. PR 1326 fails those two and `bridge-gate`. PRs 1320, 1321, 1322 and 1323 each fail seven: those three and `Integration Status`, `Integration Tests`, `governance / Validate Hypatia Baseline` and `Escript packaging soundness`.
+* So none of the five is mergeable as it stands, and two of the failures are not theirs. The four that 1320 to 1323 add over 1326 were not investigated: they may come from an old base and not from the bumps.
+* Job: (1) find why `CI/gate` and `Security Status` fail on `main`; `Security Status` is very likely P11 item (c). (2) After that is fixed, ask Dependabot to rebase each PR and read the checks again. PR 1322 (`jiff`) is labelled major: read its changelog.
+* Report only. Do not merge.
+* Depends on: P11. Suits: Haiku for the report, Sonnet for the `main` failures.
 
 === Q01. Is retraction wired at run time? (ledger row retraction-runtime-wiring)
 
