@@ -24,7 +24,7 @@ fixed=0 left=0
 
 # Print the rewritten workflow, or exit 3 and name the reason on stderr.
 rewrite() {
-  awk -v shared="$shared" '
+  awk -v bare="${shared%/}" '
     function refuse(why) { print why > "/dev/stderr"; refused = 1; exit 3 }
     {
       line = $0
@@ -35,17 +35,22 @@ rewrite() {
       if (body ~ /^container:/) refuse("a job in a container")
       if (in_steps && (indent < steps || (indent == steps && body !~ /^- /))) in_steps = 0
       if (!in_steps && body ~ /^steps: *(#.*)?$/) { in_steps = 1; steps = indent; print line; next }
-      if (!index(line, shared)) { print line; next }
+      if (!index(line, bare)) { print line; next }
       if (!in_steps) refuse("a use outside steps")
       if (line ~ /docker|podman|--volume|--mount/) refuse("a use with a container")
+      # Every use moves, also the bare directory (`-C`, `cd`): moving only the
+      # names in it would take the parts of one job to different places.
       out = ""; rest = line
-      while ((at = index(rest, shared)) > 0) {
+      while ((at = index(rest, bare)) > 0) {
         before = (at > 1) ? substr(rest, at - 1, 1) : " "
-        after = substr(rest, at + length(shared), 1)
-        if (before !~ /[ \t"\047=><(`,]/ || after !~ /[A-Za-z0-9_$]/)
-          refuse("a use inside a longer path or a pattern")
-        out = out substr(rest, 1, at - 1) "${{ runner.temp }}/"
-        rest = substr(rest, at + length(shared))
+        after = substr(rest, at + length(bare), 1)
+        if (after == "/") {
+          after = substr(rest, at + length(bare) + 1, 1)
+          if (after !~ /[A-Za-z0-9_$]/) refuse("a use inside a longer path or a pattern")
+        } else if (after !~ /^([ \t"\047)`;,]|$)/) refuse("a use inside a longer path or a pattern")
+        if (before !~ /[ \t"\047=><(`,]/) refuse("a use inside a longer path or a pattern")
+        out = out substr(rest, 1, at - 1) "${{ runner.temp }}"
+        rest = substr(rest, at + length(bare))
       }
       print out rest
     }' "$1"

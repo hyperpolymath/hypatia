@@ -54,6 +54,21 @@ A finding that no recipe can fix is `control`: it is reported to a person.
 * Copies are removed as in NS-04, and a fresh row whose file is a near copy of a
   training file is not used.
 
+== Amendment 1, 2026-12-25 08:20 UTC, before any fresh result was read
+
+`fix-workflow-tmp.sh` had a defect that neither the rescan nor `actionlint` shows.
+It moved `/tmp/name` and left a bare `/tmp`, so a job that unpacks with `-C /tmp` and
+then uses `/tmp/zig-x` would have come apart, with the finding "gone". It was found
+by reading a training workflow while its test was written. The script now moves
+every use in a file, or none. On the 560 training workflows the same 545 are
+changed, with no new `actionlint` error.
+
+The _after_ collection had started. It was stopped, its files are not used, and it
+runs again from the start with the corrected script. Only the number of
+repositories done had been looked at.
+
+This is also a limit of every figure here: "gone after a rescan" is not "correct".
+
 == Question 1: do the recipes do better?
 
 Over the fresh findings (repository, category and file content), with no network.
