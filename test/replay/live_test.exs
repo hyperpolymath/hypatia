@@ -97,6 +97,10 @@ defmodule Hypatia.Replay.LiveTest do
       assert Live.readiness(kind, "2027-01-24") == Live.readiness(ledger(@days), "2027-01-24")
     end
 
+    test "and a weekly run takes no reading before that" do
+      assert Live.read_when_ready(ledger(["2027-01-24"]), nil, "2027-01-24") == nil
+    end
+
     test "and reading it too early stops" do
       assert_raise ArgumentError, ~r/not ready/, fn ->
         Live.read(ledger(["2027-01-24"]), nil, "2027-01-24")

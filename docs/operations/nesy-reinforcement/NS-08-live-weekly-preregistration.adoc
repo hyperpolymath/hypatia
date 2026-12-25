@@ -53,7 +53,10 @@ with the network than without it?
 
 == When the ledger is read
 
-Once, on the first weekly run where all of this holds:
+Once, by the first weekly run after which all of this holds. That run takes the reading
+itself and puts it on the ledger branch as `receipt.json`, pass or fail. No later run
+adds a row or reads again. The evidence for level 2 is written as of the day after.
+
 
 * at least 200 findings in 20 repositories, 30 that held and 30 that did not (R1);
 * at least 25 dispatches without the network that did not hold. R3 asks for 20 changed

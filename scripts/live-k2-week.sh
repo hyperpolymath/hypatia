@@ -6,7 +6,8 @@
 #
 # Usage: live-k2-week.sh --fleet DIR --scanner FILE --ledger FILE --out DIR
 #          [--repos FILE] [--date YYYY-MM-DD] [--jobs N]
-# Writes OUT/new.jsonl (new ledger rows) and OUT/run.json (counts of the run).
+# Writes OUT/new.jsonl (new ledger rows) and OUT/run.json (counts of the run), and
+# OUT/receipt.json in the first week in which the ledger may be read.
 # The collector needs `unshare -n`, which needs root on most hosts.
 set -euo pipefail
 
@@ -29,6 +30,7 @@ for name in fleet scanner ledger out; do
   [[ -n "${!name}" ]] || { echo "missing --$name" >&2; exit 2; }
 done
 mkdir -p "$out"
+rm -f "$out/receipt.json"
 
 mix hypatia.replay_outcomes --repos "$repos" --fleet "$fleet" --scanner "$scanner" \
   --whole-tree --ported fix-workflow-tmp.sh --jobs "$jobs" \
@@ -46,7 +48,7 @@ if ((failed * 5 > total)); then
 fi
 
 mix hypatia.live_test --collected "$out/collected.jsonl" --ledger "$ledger" \
-  --date "$date" --out "$out/new.jsonl"
+  --date "$date" --out "$out/new.jsonl" --receipt "$out/receipt.json"
 
 jq -s -c --arg date "$date" --arg commit "$(git rev-parse HEAD)" \
   --arg rows "$(wc -l <"$out/new.jsonl")" \

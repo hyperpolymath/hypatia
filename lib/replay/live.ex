@@ -130,6 +130,12 @@ defmodule Hypatia.Replay.Live do
     |> Enum.count(&(&1 < @weeks))
   end
 
+  @doc "The reading when the ledger may be read, and nil when it may not."
+  def read_when_ready(ledger, head, date) do
+    {ready, _} = readiness(ledger, date)
+    if ready, do: read(ledger, head, date)
+  end
+
   @doc "Read the ledger: the receipt. Raises when it is not ready."
   def read(ledger, head, date) do
     {ready, counts} = readiness(ledger, date)

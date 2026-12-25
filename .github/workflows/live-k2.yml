@@ -7,6 +7,9 @@
 # that code: it appends the new rows to the branch `live-k2-ledger` of this
 # repository, and it is the only job that can write.
 #
+# The first run with a ledger that may be read takes the reading. `receipt.json` on
+# the ledger branch is that reading, and the test is over from then on.
+#
 # NO `uses:` ANYWHERE, DELIBERATELY: a workflow that actions.lock does not list
 # must not depend on an action (see labels.yml).
 name: Live K2 test (weekly)
@@ -26,22 +29,56 @@ on:
 
 permissions: {}
 
+# Scheduled and manual runs share the ledger, so they wait for each other.
 concurrency:
-  group: live-k2-${{ github.event_name }}-${{ github.ref }}
+  group: live-k2-${{ github.event_name == 'pull_request' && github.ref || 'ledger' }}
   cancel-in-progress: false
 
 env:
   LEDGER_BRANCH: live-k2-ledger
 
 jobs:
+  open:
+    name: Is the test still open?
+    # A run on another branch would see decisions that nobody publishes.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      open: ${{ steps.look.outputs.open }}
+    steps:
+      - name: Look for the reading
+        id: look
+        env:
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          open=true
+          url="https://github.com/$REPO.git"
+          if [ "$EVENT" != pull_request ] &&
+            [ -n "$(git ls-remote "$url" "refs/heads/$LEDGER_BRANCH")" ]; then
+            git clone -q --depth 1 --branch "$LEDGER_BRANCH" "$url" ledger
+            if [ -e ledger/receipt.json ]; then
+              open=false
+              echo "The reading was taken on $(jq -r .read_on ledger/receipt.json). The test is over."
+            fi
+          fi
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+
   measure:
     name: Decide and check (no secrets)
+    needs: open
+    if: needs.open.outputs.open == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions: {}
     outputs:
       rows: ${{ steps.pack.outputs.rows }}
       run: ${{ steps.pack.outputs.run }}
+      receipt: ${{ steps.pack.outputs.receipt }}
+      base: ${{ steps.ledger.outputs.base }}
     env:
       # The tools of the training outcomes. A change of one is an amendment of NS-08.
       FLEET_SHA: bd4350c31b7b21f5f7f2622c32f481da10adad68
@@ -78,17 +115,22 @@ jobs:
           sudo env LC_ALL=C.UTF-8 mix compile
 
       - name: Fetch the ledger
+        id: ledger
         run: |
           set -euo pipefail
           mkdir -p state
+          : > state/dispatch-live.jsonl
           url="https://github.com/$REPO.git"
-          if git ls-remote --exit-code "$url" "refs/heads/$LEDGER_BRANCH" >/dev/null; then
+          base=none
+          # A pull request tests the machinery and never the ledger.
+          if [ "$EVENT" != pull_request ] &&
+            [ -n "$(git ls-remote "$url" "refs/heads/$LEDGER_BRANCH")" ]; then
             git clone -q --depth 1 --branch "$LEDGER_BRANCH" "$url" ledger
             cp ledger/dispatch-live.jsonl state/
-          else
-            echo "No ledger yet: this is the first week."
-            : > state/dispatch-live.jsonl
+            base=$(git -C ledger rev-parse HEAD)
           fi
+          echo "The ledger is at: $base"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
 
       - name: One week of the test
         working-directory: hypatia
@@ -111,8 +153,12 @@ jobs:
         run: |
           set -euo pipefail
           rows=$(gzip -9nc week/new.jsonl | base64 -w0)
-          [ "${#rows}" -lt 900000 ] || { echo "::error::too many rows for a job output"; exit 1; }
+          # Linux takes at most 128 KiB in one environment variable.
+          [ "${#rows}" -lt 120000 ] || { echo "::error::too many rows for the next job"; exit 1; }
           { echo "rows=$rows"; echo "run=$(cat week/run.json)"; } >> "$GITHUB_OUTPUT"
+          if [ -e week/receipt.json ]; then
+            echo "receipt=$(jq -c . week/receipt.json)" >> "$GITHUB_OUTPUT"
+          fi
           { echo '```json'; jq . week/run.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
@@ -129,24 +175,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ROWS: ${{ needs.measure.outputs.rows }}
           RUN: ${{ needs.measure.outputs.run }}
+          RECEIPT: ${{ needs.measure.outputs.receipt }}
+          BASE: ${{ needs.measure.outputs.base }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           [ -n "$RUN" ] || { echo "::error::the first job handed over nothing"; exit 1; }
           gh auth setup-git
           url="https://github.com/$REPO.git"
-          if git ls-remote --exit-code "$url" "refs/heads/$LEDGER_BRANCH" >/dev/null; then
+          now=none
+          if [ -n "$(git ls-remote "$url" "refs/heads/$LEDGER_BRANCH")" ]; then
             git clone -q --depth 1 --branch "$LEDGER_BRANCH" "$url" ledger
+            now=$(git -C ledger rev-parse HEAD)
           else
             git init -q -b "$LEDGER_BRANCH" ledger
             git -C ledger remote add origin "$url"
           fi
+          # Two runs from one ledger, or one job run twice, would count findings twice.
+          [ "$now" = "$BASE" ] || { echo "::error::the ledger moved from $BASE to $now"; exit 1; }
           cd ledger
+          [ ! -e receipt.json ] || { echo "::error::the reading was taken: the test is over"; exit 1; }
           printf '%s' "$ROWS" | base64 -d | gzip -dc >> dispatch-live.jsonl
           printf '%s\n' "$RUN" >> runs.jsonl
           jq -e . dispatch-live.jsonl runs.jsonl > /dev/null
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add dispatch-live.jsonl runs.jsonl
-          git commit -q -m "Live K2 test: week of $(jq -r .date <<< "$RUN")"
+          title="Live K2 test: week of $(jq -r .date <<< "$RUN")"
+          if [ -n "$RECEIPT" ]; then
+            jq . <<< "$RECEIPT" > receipt.json
+            git add receipt.json
+            title="$title, and the reading: pass $(jq .pass receipt.json)"
+          fi
+          git commit -q -m "$title"
           git push -q origin "HEAD:refs/heads/$LEDGER_BRANCH"

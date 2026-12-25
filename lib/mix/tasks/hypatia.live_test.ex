@@ -8,14 +8,16 @@ defmodule Mix.Tasks.Hypatia.LiveTest do
   The weekly live test of the K2 rung. The rules are in
   `docs/operations/nesy-reinforcement/NS-08-live-weekly-preregistration.adoc`.
 
-      # one week: collected rows -> the new rows of the ledger, with every decision
+      # one week: collected rows -> the new rows of the ledger, with every decision.
+      # When the ledger is ready with them, the reading is taken at once: RECEIPT is
+      # written then, and only then.
       mix hypatia.live_test --collected rows.jsonl --ledger ledger.jsonl \\
-        --date 2026-12-27 --out new.jsonl
+        --date 2026-12-27 --out new.jsonl --receipt receipt.json
 
       # the counts that say whether the ledger may be read
       mix hypatia.live_test --status --ledger ledger.jsonl --date 2027-01-24
 
-      # the reading; it stops when the ledger is not ready
+      # the reading again, for a check; it stops when the ledger is not ready
       mix hypatia.live_test --ledger ledger.jsonl --date 2027-01-24 --receipt receipt.json
 
   `data/verisim/live/` holds the test repositories, the files that do not count
@@ -52,8 +54,8 @@ defmodule Mix.Tasks.Hypatia.LiveTest do
     cond do
       opts[:mark] -> with_network(fn _, _, mark -> print(mark) end, nil)
       opts[:status] -> opts |> ledger() |> Live.readiness(date(opts)) |> status()
-      opts[:receipt] -> read(opts)
-      true -> decide(opts)
+      opts[:collected] -> decide(opts)
+      true -> read(opts)
     end
   end
 
@@ -69,15 +71,17 @@ defmodule Mix.Tasks.Hypatia.LiveTest do
     collected = opts |> Keyword.fetch!(:collected) |> load()
     {rows, counts} = Live.admit(collected, ledger, known, MapSet.new(listed))
 
-    new =
-      with_network(
-        fn head, store, _ -> Live.decide(rows, head, store, date) end,
-        fixed_mark()
-      )
+    # The rows as the ledger will hold them, so that a later reading sees the same.
+    week = fn head, store, _ ->
+      new = rows |> Live.decide(head, store, date) |> Jason.encode!() |> Jason.decode!()
+      {new, Live.read_when_ready(ledger ++ new, head, date)}
+    end
 
+    {new, receipt} = with_network(week, fixed_mark())
     File.write!(Keyword.fetch!(opts, :out), Enum.map(new, &[Jason.encode!(&1), "\n"]))
     print(counts)
     status(Live.readiness(ledger ++ new, date))
+    if receipt && opts[:receipt], do: write(receipt, opts[:receipt])
   end
 
   defp read(opts) do
@@ -86,7 +90,11 @@ defmodule Mix.Tasks.Hypatia.LiveTest do
     receipt =
       with_network(fn head, _, _ -> Live.read(ledger, head, date(opts)) end, fixed_mark())
 
-    File.write!(opts[:receipt], [Jason.encode!(receipt), "\n"])
+    write(receipt, Keyword.fetch!(opts, :receipt))
+  end
+
+  defp write(receipt, path) do
+    File.write!(path, [Jason.encode!(receipt), "\n"])
     Mix.shell().info("pass: #{receipt["pass"]}")
     for {rule, held} <- Enum.sort(receipt["rules"]), do: Mix.shell().info("  #{rule}: #{held}")
   end
