@@ -285,10 +285,10 @@ defmodule Hypatia.PatternAnalyzer do
   @doc false
   # Public so that the K2 replay (`Hypatia.Replay.Evaluate`) runs this function
   # and not a copy of it.
-  def enhance_with_neural(routed_actions) do
+  def enhance_with_neural(routed_actions, server \\ NeuralCoordinator) do
     Enum.map(routed_actions, fn action ->
       pattern = DispatchGuard.recommendation_context(action)
-      recommendation = neural_recommendation(pattern)
+      recommendation = neural_recommendation(pattern, server)
 
       enhanced =
         case recommendation do
@@ -350,9 +350,9 @@ defmodule Hypatia.PatternAnalyzer do
 
   # Get a dispatch recommendation from the neural coordinator.
   # Returns {:ok, recommendation} or :unavailable if the coordinator is down.
-  defp neural_recommendation(pattern) do
+  defp neural_recommendation(pattern, server) do
     try do
-      case NeuralCoordinator.dispatch_recommendation(pattern) do
+      case NeuralCoordinator.dispatch_recommendation(pattern, server) do
         %{} = rec -> {:ok, rec}
         _ -> :unavailable
       end
