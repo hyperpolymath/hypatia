@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
+
+defmodule Mix.Tasks.Hypatia.ReplayOutcomes do
+  @shortdoc "Collect rescan-verified fix outcomes from throwaway clones (E5)"
+
+  @moduledoc """
+  Runs the fix script of each routed finding on a throwaway clone, rescans, and
+  writes one JSONL row for each finding. See `Hypatia.Replay.Collector`.
+
+      mix hypatia.replay_outcomes --repos repos.txt --fleet ../gitbot-fleet \\
+        --scanner /path/to/panic-attack --out rows.jsonl --meta meta.jsonl
+
+  Options:
+
+    * `--repos` - a file with one public repository name on each line
+    * `--fleet` - a gitbot-fleet checkout (its `scripts/` are run, no more)
+    * `--scanner` - the panic-attack binary
+    * `--out`, `--meta` - the rows, and one line for each repository
+    * `--owner` - the GitHub owner to clone from (default `hyperpolymath`)
+    * `--jobs` - repositories at a time (default 4)
+    * `--blobs` - optional directory that keeps the scanned files
+    * `--whole-tree` - run each script on the whole clone (slow; the check that
+      the default, files with findings only, gives the same verdicts)
+
+  Repositories that are already in `--meta` are skipped, so an interrupted run
+  continues. Nothing is pushed, and nothing enters the outcome log.
+  """
+
+  use Mix.Task
+
+  alias Hypatia.Replay.Collector
+
+  @switches [
+    repos: :string,
+    fleet: :string,
+    scanner: :string,
+    out: :string,
+    meta: :string,
+    owner: :string,
+    jobs: :integer,
+    blobs: :string,
+    whole_tree: :boolean
+  ]
+
+  @impl Mix.Task
+  def run(argv) do
+    {opts, [], []} = OptionParser.parse(argv, strict: @switches)
+    Mix.Task.run("app.config")
+    {:ok, _} = Application.ensure_all_started(:jason)
+    Logger.configure(level: :error)
+
+    fleet = opts |> Keyword.fetch!(:fleet) |> Path.expand()
+    scripts = Path.join(fleet, "scripts")
+    out = Keyword.fetch!(opts, :out)
+    meta = Keyword.fetch!(opts, :meta)
+    owner = Keyword.get(opts, :owner, "hyperpolymath")
+    if blobs = opts[:blobs], do: File.mkdir_p!(blobs)
+
+    work = Path.join(System.tmp_dir!(), "hypatia-replay-#{System.unique_integer([:positive])}")
+    store = Path.join(work, "store")
+    File.mkdir_p!(Path.join(store, "patterns"))
+    # The routing reads the shipped recipes and writes a registry of its own.
+    File.cp_r!(Hypatia.Paths.recipes(), Path.join(store, "recipes"))
+    Application.put_env(:hypatia, :verisimdb_data_path, store)
+
+    collect_opts = [
+      work_dir: work,
+      scripts_dir: scripts,
+      registry:
+        scripts |> Path.join("fix-script-registry.json") |> File.read!() |> Jason.decode!(),
+      scanner: opts |> Keyword.fetch!(:scanner) |> Path.expand(),
+      blob_dir: opts[:blobs],
+      whole_tree: Keyword.get(opts, :whole_tree, false)
+    ]
+
+    done = done(meta)
+
+    repos =
+      opts
+      |> Keyword.fetch!(:repos)
+      |> File.read!()
+      |> String.split("\n", trim: true)
+      |> Enum.reject(&MapSet.member?(done, &1))
+
+    repos
+    |> Task.async_stream(
+      fn repo ->
+        url = "https://github.com/#{owner}/#{repo}"
+        {repo, collect(repo, Keyword.put(collect_opts, :url, url))}
+      end,
+      max_concurrency: Keyword.get(opts, :jobs, 4),
+      timeout: :infinity,
+      ordered: false
+    )
+    |> Enum.each(fn {:ok, {repo, result}} -> write(repo, result, out, meta) end)
+
+    File.rm_rf!(work)
+  end
+
+  # One broken repository is one error line, not the end of the run.
+  defp collect(repo, opts) do
+    Collector.collect(repo, opts)
+  rescue
+    error -> {:error, {:crashed, Exception.message(error) |> String.slice(0, 300)}}
+  end
+
+  defp write(_repo, {:ok, meta_row, rows}, out, meta) do
+    File.write!(out, Enum.map(rows, &[Jason.encode!(&1), "\n"]), [:append])
+    File.write!(meta, [Jason.encode!(meta_row), "\n"], [:append])
+
+    Mix.shell().info(
+      "#{meta_row["repo"]}: #{meta_row["findings"]} findings, #{length(rows)} rows"
+    )
+  end
+
+  defp write(repo, {:error, reason}, _out, meta) do
+    row = %{"repo" => repo, "error" => inspect(reason)}
+    File.write!(meta, [Jason.encode!(row), "\n"], [:append])
+    Mix.shell().info("#{repo}: #{inspect(reason)}")
+  end
+
+  defp done(meta) do
+    case File.read(meta) do
+      {:ok, text} ->
+        text |> String.split("\n", trim: true) |> MapSet.new(&Jason.decode!(&1)["repo"])
+
+      {:error, :enoent} ->
+        MapSet.new()
+    end
+  end
+end
