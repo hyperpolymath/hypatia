@@ -18,6 +18,10 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
   `--fresh FILE` names the held-out repositories, one on each line, in place of the
   salted split (NS-06).
 
+      # NS-06 question 1: two collections of the same repositories
+      mix hypatia.replay_evaluate --compare out.json --before old.jsonl \\
+        --after new.jsonl --training train.jsonl
+
   The evaluation runs twice, and rule R7 compares the two receipts. It exits 0
   whether E5 passes or not: a failed E5 is a result. It runs in a throwaway
   store, dispatches nothing and changes no evidence file
@@ -34,18 +38,38 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
     VariationalAutoencoder
   }
 
-  alias Hypatia.Replay.{Corpus, Evaluate}
+  alias Hypatia.Replay.{Compare, Corpus, Evaluate}
 
   @impl Mix.Task
   def run(argv) do
     {opts, [], []} =
       OptionParser.parse(argv,
-        strict: [corpus: :string, collected: :keep, receipt: :string, fresh: :string]
+        strict: [
+          corpus: :string,
+          collected: :keep,
+          receipt: :string,
+          fresh: :string,
+          compare: :string,
+          before: :keep,
+          after: :keep,
+          training: :keep
+        ]
       )
 
     Mix.Task.run("app.config")
     {:ok, _} = Application.ensure_all_started(:jason)
     Logger.configure(level: :error)
+    if out = opts[:compare], do: compare(opts, out), else: evaluate_corpus(opts)
+  end
+
+  defp compare(opts, out) do
+    rows = fn key -> opts |> Keyword.get_values(key) |> Enum.flat_map(&Corpus.load/1) end
+    result = Compare.run(rows.(:before), rows.(:after), rows.(:training))
+    File.write!(out, [canonical(result), "\n"])
+    for {rule, held} <- Enum.sort(result["rules"]), do: Mix.shell().info("  #{rule}: #{held}")
+  end
+
+  defp evaluate_corpus(opts) do
     corpus = Keyword.fetch!(opts, :corpus)
 
     fresh =
