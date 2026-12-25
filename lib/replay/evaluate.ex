@@ -43,8 +43,8 @@ defmodule Hypatia.Replay.Evaluate do
   the tests arrange both). Writes the training outcomes there, runs one learning
   cycle and returns the receipt.
   """
-  def run(rows, store) do
-    {train, held_out} = parts(rows)
+  def run(rows, store, fresh \\ nil) do
+    {train, held_out} = parts(rows, fresh)
     install(train, store)
     head = learn()
     judged = judge_all(held_out, head, store)
@@ -72,14 +72,14 @@ defmodule Hypatia.Replay.Evaluate do
     Map.merge(first, %{"rules" => rules, "pass" => Enum.all?(Map.values(rules))})
   end
 
-  defp parts(rows) do
+  defp parts(rows, fresh) do
     # The part of a row is recomputed from its repository. A row that sits on the
     # wrong side stops the run.
-    for row <- rows, row["part"] != "train" and not Corpus.held_out?(row["repo"]) do
+    for row <- rows, row["part"] != "train" and Corpus.side(row["repo"], fresh) != :held_out do
       raise ArgumentError, "row #{row["id"]} is marked #{row["part"]} in a training repository"
     end
 
-    for row <- rows, row["part"] == "train" and Corpus.held_out?(row["repo"]) do
+    for row <- rows, row["part"] == "train" and Corpus.side(row["repo"], fresh) != :train do
       raise ArgumentError, "row #{row["id"]} is marked train in a held-out repository"
     end
 

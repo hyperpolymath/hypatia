@@ -15,6 +15,9 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
       # the corpus -> the receipt
       mix hypatia.replay_evaluate --corpus corpus.jsonl --receipt receipt.json
 
+  `--fresh FILE` names the held-out repositories, one on each line, in place of the
+  salted split (NS-06).
+
   The evaluation runs twice, and rule R7 compares the two receipts. It exits 0
   whether E5 passes or not: a failed E5 is a result. It runs in a throwaway
   store, dispatches nothing and changes no evidence file
@@ -36,36 +39,42 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
   @impl Mix.Task
   def run(argv) do
     {opts, [], []} =
-      OptionParser.parse(argv, strict: [corpus: :string, collected: :keep, receipt: :string])
+      OptionParser.parse(argv,
+        strict: [corpus: :string, collected: :keep, receipt: :string, fresh: :string]
+      )
 
     Mix.Task.run("app.config")
     {:ok, _} = Application.ensure_all_started(:jason)
     Logger.configure(level: :error)
     corpus = Keyword.fetch!(opts, :corpus)
 
+    fresh =
+      opts[:fresh] &&
+        opts[:fresh] |> File.read!() |> String.split("\n", trim: true) |> MapSet.new()
+
     case Keyword.get_values(opts, :collected) do
       [] -> :ok
-      collected -> build(collected, corpus)
+      collected -> build(collected, corpus, fresh)
     end
 
-    if receipt = opts[:receipt], do: evaluate(corpus, receipt)
+    if receipt = opts[:receipt], do: evaluate(corpus, receipt, fresh)
   end
 
-  defp build(collected, corpus) do
+  defp build(collected, corpus, fresh) do
     {rows, counts} =
       collected
       |> Enum.flat_map(fn spec ->
         [snapshot, path] = String.split(spec, "=", parts: 2)
         path |> Corpus.load() |> Enum.map(&Map.put(&1, "snapshot", snapshot))
       end)
-      |> Corpus.build()
+      |> Corpus.build(fresh)
 
     File.mkdir_p!(Path.dirname(corpus))
     File.write!(corpus, Enum.map(rows, &[canonical(&1), "\n"]))
     Mix.shell().info(canonical(counts))
   end
 
-  defp evaluate(corpus, receipt) do
+  defp evaluate(corpus, receipt, fresh) do
     store = Path.join(System.tmp_dir!(), "hypatia-e5-#{System.unique_integer([:positive])}")
     File.mkdir_p!(store)
     File.cp_r!(Hypatia.Paths.recipes(), Path.join(store, "recipes"))
@@ -77,8 +86,8 @@ defmodule Mix.Tasks.Hypatia.ReplayEvaluate do
     {:ok, _} = Coordinator.start_link([])
 
     rows = Corpus.load(corpus)
-    first = Evaluate.run(rows, store)
-    second = Evaluate.run(rows, store)
+    first = Evaluate.run(rows, store, fresh)
+    second = Evaluate.run(rows, store, fresh)
     result = Evaluate.finish(first, second)
 
     File.mkdir_p!(Path.dirname(receipt))
