@@ -12,6 +12,11 @@ https://semver.org/[Semantic Versioning].
 
 === Fixed
 
+==== The RSR oracle names a crash (2026-12-26)
+
+If the oracle dies from a signal, `rsr-oracle.yml` fails and says so, even when a
+scorecard line was already printed.
+
 ==== Toolchain pins move to OTP 27.3.4.21 (2026-12-26)
 
 OTP 27.3.4.21 turns the faulty destructive-update pass off by default
