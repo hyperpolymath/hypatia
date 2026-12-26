@@ -282,23 +282,57 @@ defmodule Hypatia.PatternAnalyzer do
   # Public so that the K2 replay (`Hypatia.Replay.Evaluate`) runs this function
   # and not a copy of it.
   def enhance_with_neural(routed_actions, server \\ NeuralCoordinator) do
+    # One action may stand for several files, and its script changes all of them.
+    # So each file is judged, and the most restrictive decision stands.
     Enum.map(routed_actions, fn action ->
-      action = with_code_context(action)
-      pattern = DispatchGuard.recommendation_context(action)
-      recommendation = neural_recommendation(pattern, server)
-
-      enhanced =
-        case recommendation do
-          {:ok, rec} ->
-            apply_neural_recommendation(action, rec)
-
-          :unavailable ->
-            # Missing neural checks must not leave auto-execution eligible.
-            apply_neural_recommendation(action, :unavailable)
-        end
-
-      record_neural_decision(enhanced, action, recommendation)
+      action
+      |> per_finding()
+      |> Enum.map(&enhance_one(&1, server))
+      |> Enum.min_by(&restriction/1)
     end)
+  end
+
+  defp per_finding(action) do
+    case Map.pop(extract_pattern(action), "finding_descriptions") do
+      {nil, _} ->
+        [action]
+
+      {descriptions, pattern} ->
+        Enum.map(descriptions, fn description ->
+          replace_pattern(action, Map.put(pattern, "description", description))
+        end)
+    end
+  end
+
+  defp replace_pattern({:control, _}, pattern), do: {:control, pattern}
+  defp replace_pattern({tier, recipe, _}, pattern), do: {tier, recipe, pattern}
+
+  # Lower is more restrictive.
+  defp restriction(action) do
+    rank = %{"report_only" => 0, "review" => 1, "auto_execute" => 2}
+
+    case action do
+      {:control, _} -> {0, 0, 0.0}
+      {_, recipe, _} -> {rank[DispatchManifest.strategy(action)], 1, recipe["confidence"] || 0.0}
+    end
+  end
+
+  defp enhance_one(action, server) do
+    action = with_code_context(action)
+    pattern = DispatchGuard.recommendation_context(action)
+    recommendation = neural_recommendation(pattern, server)
+
+    enhanced =
+      case recommendation do
+        {:ok, rec} ->
+          apply_neural_recommendation(action, rec)
+
+        :unavailable ->
+          # Missing neural checks must not leave auto-execution eligible.
+          apply_neural_recommendation(action, :unavailable)
+      end
+
+    record_neural_decision(enhanced, action, recommendation)
   end
 
   @max_context_bytes 1_000_000

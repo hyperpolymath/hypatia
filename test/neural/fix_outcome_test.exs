@@ -90,6 +90,15 @@ defmodule Hypatia.Neural.FixOutcomeTest do
         row.(%{"outcome" => "success"}),
         row.(%{"outcome" => "success", "verification" => "verified"}),
         row.(%{"outcome" => "false_positive", "verification" => "still_present"}),
+        # Counted by the symbolic learners, but no rescan observed them.
+        row.(%{"outcome" => "failure", "verification" => "failed"}),
+        row.(%{"outcome" => "failure", "verification" => "incomplete"}),
+        row.(%{
+          "outcome" => "false_positive",
+          "verification" => "rollback_requested",
+          "caused_by" => "batch_rollback",
+          "batch_id" => "b1"
+        }),
         %{"recipe_id" => "recipe-tmp", "outcome" => "success", "verification" => "verified"}
       ])
     )

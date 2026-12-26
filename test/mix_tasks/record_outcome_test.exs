@@ -104,6 +104,39 @@ defmodule Mix.Tasks.Hypatia.RecordOutcomeTest do
 
   # A runner learns what this task takes from `mix help hypatia.record_outcome`
   # (gitbot-fleet E0-02 reads it for --verdict), so every switch must be named there.
+  test "a rescanned outcome with its finding's fields trains the outcome head", %{root: root} do
+    System.put_env("FAKE_PA_MODE", "clean")
+    description = "Hardcoded /tmp/ path without mktemp in a.txt"
+
+    run_ok(
+      base_args([
+        "--outcome",
+        "success",
+        "--category",
+        "cat-x",
+        "--repo-path",
+        root,
+        "--description",
+        description,
+        "--severity",
+        "High",
+        "--code-context",
+        ~s({"places":0.1})
+      ])
+    )
+
+    assert [row] = stored_rows(root)
+    assert %{"category" => "cat-x", "description" => ^description, "severity" => "High"} = row
+    assert row["code_context"] == %{"places" => 0.1}
+    assert [{_, true}] = Hypatia.Neural.FixOutcome.training_examples(Path.join(root, "data"))
+  end
+
+  test "a code context that is not an object of numbers is refused", %{root: root} do
+    for bad <- ["[1]", ~s({"places":"x"}), "{"] do
+      assert_rejected(root, base_args(["--outcome", "success", "--code-context", bad]))
+    end
+  end
+
   # E0-22: the line of the fixed finding tells it from another finding of the category in the file.
   describe "--line" do
     setup %{root: root} do
