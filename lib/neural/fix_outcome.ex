@@ -17,7 +17,9 @@ defmodule Hypatia.Neural.FixOutcome do
 
     * `replay/*.jsonl`: rows of `Hypatia.Replay.Collector` (NS-05);
     * the outcome log, through `OutcomeTracker`: qualified, non-withdrawn rows
-      that also name the category and the description of their finding.
+      that a rescan decided (a `verified` success, or a `still_present` false
+      positive) and that also name the category and the description of their
+      finding. A failure that only a producer reported is not rescan truth.
 
   There is no rebalancing and no synthetic row. With fewer than
   200 rows, or fewer than 20 on either side, the head stays untrained and
@@ -43,6 +45,9 @@ defmodule Hypatia.Neural.FixOutcome do
   @centers 80
   @ridge 0.001
   @seed 20_261_225
+
+  # The rows that `OutcomeTracker.record_and_verify/5` writes after a rescan.
+  @rescanned [{"success", "verified"}, {"false_positive", "still_present"}]
 
   @kinds ~w(edge letter digit expansion quote space sign)
   @context_keys Enum.map(@kinds, &("after_" <> &1)) ++
@@ -157,6 +162,7 @@ defmodule Hypatia.Neural.FixOutcome do
     for row <- OutcomeTracker.load_outcome_rows(data_root),
         is_binary(row["category"]) and is_binary(row["description"]) and
           is_binary(row["recipe_id"]),
+        {row["outcome"], row["verification"]} in @rescanned,
         OutcomeTracker.qualified_outcome?(row),
         do: {row, row["outcome"] == "success"}
   end

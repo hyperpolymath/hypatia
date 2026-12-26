@@ -140,6 +140,7 @@ defmodule Hypatia.Replay.Evaluate do
 
     for row <- rows do
       action = action(row)
+      same_recipe!(row, action)
       {probability, novel} = neural(head, action)
       table = Map.fetch!(symbolic, row["recipe_id"])
       without = dispatched?(action)
@@ -177,6 +178,18 @@ defmodule Hypatia.Replay.Evaluate do
     # from it, through the same function.
     pattern = Map.put(elem(routed, tuple_size(routed) - 1), "code_context", row["code_context"])
     put_elem(routed, tuple_size(routed) - 1, pattern)
+  end
+
+  # The outcome of a row is what one script did. A finding that routes to another
+  # recipe today would be judged by the outcome of the old one.
+  defp same_recipe!(row, action) do
+    {:ok, [%{"recipe_id" => now}]} = DispatchManifest.compile([action])
+
+    if now != row["recipe_id"] do
+      raise ArgumentError,
+            "row #{row["id"]} routes to #{inspect(now)} and was collected with " <>
+              inspect(row["recipe_id"])
+    end
   end
 
   defp neural(%FixOutcome{trained: true} = head, action) do
@@ -358,7 +371,7 @@ defmodule Hypatia.Replay.Evaluate do
   # Trained on the earlier snapshots of the training repositories only, and used
   # on what the held-out repositories hold today. It is not part of the rule.
   defp forward(train, held_out) do
-    earlier = Enum.filter(train, &Enum.any?(&1["snapshots"], fn s -> s < @today end))
+    earlier = Enum.filter(train, &historical?/1)
     today = Enum.filter(held_out, &(@today in &1["snapshots"]))
     head = earlier |> Enum.map(&{&1, Corpus.verified?(&1)}) |> FixOutcome.train()
 
@@ -382,6 +395,17 @@ defmodule Hypatia.Replay.Evaluate do
       "N" => arm(decided, :n)
     }
   end
+
+  @doc false
+  # Identical findings are one row, which keeps one observation and lists the
+  # snapshots of all of them. Its verdict belongs to the past only when the commit
+  # that it was collected at was already there at one of the earlier snapshots.
+  def historical?(%{"committed_at" => at, "snapshots" => snapshots}) when is_binary(at) do
+    day = String.slice(at, 0, 10)
+    Enum.any?(snapshots, &(&1 < @today and day <= &1))
+  end
+
+  def historical?(_), do: false
 
   # ── Description ────────────────────────────────────────
 
