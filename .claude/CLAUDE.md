@@ -64,7 +64,7 @@ cargo build     # Build Rust workspace
 cargo test      # Test Rust workspace
 ```
 
-The toolchain is Elixir 1.19.4 on Erlang/OTP 27.3.4.19 (`mise.toml`; the `setup-beam` steps in
+The toolchain is Elixir 1.19.4 on Erlang/OTP 27.3.4.21 (`mise.toml`; the `setup-beam` steps in
 `ci.yml`, `tests.yml` and `merge-orchestrate.yml`). Format under that version: the formatter's
 output differs between minors (1.17 drops the parentheses 1.19 keeps in `(a and b) && c`), and
 the `elixir-format` job in `ci.yml` runs `mix format --check-formatted` on 1.19.4, as does

@@ -12,6 +12,14 @@ https://semver.org/[Semantic Versioning].
 
 === Fixed
 
+==== Toolchain pins move to OTP 27.3.4.21 (2026-12-26)
+
+OTP 27.3.4.21 turns the faulty destructive-update pass off by default
+(CVE-2026-133560), which also covers the dependencies that the per-module
+guard cannot reach. `mise.toml`, the CI lanes, the reusable `rsr-oracle`
+default, the escript soundness image and `install-toolchain.sh` move to it.
+Callers of `rsr-oracle` that do not set `otp-version` get it when they re-pin.
+
 ==== The scanner no longer segfaults on OTP 27.3.4.19 (2026-12-25)
 
 The Erlang compiler's destructive-update pass (CVE-2026-133560) miscompiles

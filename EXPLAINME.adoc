@@ -186,7 +186,7 @@ ____
 
 How this is implemented::
 link:Justfile[] (with `contractile.just`), link:lib/hypatia/cli.ex[],
-link:lib/mix/tasks/[]; link:mise.toml[] pins Erlang 27.3.4.19 and Elixir
+link:lib/mix/tasks/[]; link:mise.toml[] pins Erlang 27.3.4.21 and Elixir
 1.19.4. link:lib/application.ex[] supervises 24 children (two more when
 configured); link:lib/hypatia/web/router.ex[] serves `/`, `/metrics`, `/api`,
 and `protect/2` in link:lib/hypatia/web/api_router.ex[] applies the bearer
