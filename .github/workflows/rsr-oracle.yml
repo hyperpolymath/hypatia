@@ -107,7 +107,7 @@ on:
         description: Erlang/OTP version for the oracle.
         type: string
         required: false
-        default: '27.3.4.19'
+        default: '27.3.4.21'
     outputs:
       tier:
         description: Tier reported by the oracle (none|bronze|silver|gold|rhodium).
@@ -375,6 +375,13 @@ jobs:
           mix "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/oracle.log"
           status=${PIPESTATUS[0]}
           set -e
+
+          # A status above 128 is a signal: the VM died, so any scorecard line
+          # already printed is not a verdict.
+          if [ "$status" -gt 128 ]; then
+            echo "::error::the oracle CRASHED (exit status ${status}, SIG$(kill -l "$((status - 128))")): no verdict was produced"
+            exit "$status"
+          fi
 
           line=$(grep -m1 'tier=' "$RUNNER_TEMP/oracle.log" || true)
           if [ -z "$line" ]; then

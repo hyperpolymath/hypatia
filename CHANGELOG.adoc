@@ -12,6 +12,14 @@ https://semver.org/[Semantic Versioning].
 
 === Fixed
 
+==== CI, the oracle default and `mise.toml` move to OTP 27.3.4.21 (2026-12-26)
+
+OTP 27.3.4.19 still ran the compiler pass that miscompiles the scanner
+(CVE-2026-133560). 27.3.4.21 turns it off by default. Mix cache keys name the new
+release, so no BEAM from the old compiler is restored. `rsr-oracle.yml` now
+defaults to `27.3.4.21`; a caller gets it when it re-pins, and a caller that
+passes `otp-version: 27.3.4.19` must change that itself.
+
 ==== The scanner no longer segfaults on OTP 27.3.4.19 (2026-12-25)
 
 The Erlang compiler's destructive-update pass (CVE-2026-133560) miscompiles

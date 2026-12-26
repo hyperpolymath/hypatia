@@ -674,8 +674,8 @@ defmodule Hypatia.Rules.CiFailureTriage do
         "A tool crashed with SIGSEGV (exit 139), not a test verdict. Do not rerun: " <>
           "the estate case was deterministic (OTP 28.5.0.8 miscompiling PinSites in " <>
           "`mix hypatia.rsr_score`, hypatia#1062). Record the runtime version and " <>
-          "escalate. Owner ruling R2: the interim estate pin is OTP 27.3.4.19 until " <>
-          "hypatia#1062 merges; never edit code to dodge it."
+          "escalate. Owner ruling R2 pinned OTP 27; since standards#1900 the estate pin is " <>
+          "27.3.4.21 (27.3.4.19 also segfaults); never edit code to dodge it."
     },
     %{
       name: "bench_regression",
