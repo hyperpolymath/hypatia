@@ -107,7 +107,7 @@ on:
         description: Erlang/OTP version for the oracle.
         type: string
         required: false
-        default: '27.3.4.19'
+        default: '27.3.4.21'
     outputs:
       tier:
         description: Tier reported by the oracle (none|bronze|silver|gold|rhodium).
