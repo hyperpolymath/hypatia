@@ -53,13 +53,13 @@ workflows:
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
     '.github/workflows/governance.yml':
-        - 'metadatastician/standards@d465b1ad6db94a24ae76d97399cbce9a840b893b'
+        - 'metadatastician/standards@3e2441e609ecbb891399a9aff49ee536d737f44c'
     '.github/workflows/hypatia-remediation-sweep.yml':
         - 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
     '.github/workflows/hypatia-scan.yml':
-        - 'metadatastician/standards@d465b1ad6db94a24ae76d97399cbce9a840b893b'
+        - 'metadatastician/standards@3e2441e609ecbb891399a9aff49ee536d737f44c'
     '.github/workflows/inbox-steward-intake.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c'
@@ -73,7 +73,7 @@ workflows:
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124'
     '.github/workflows/mirror.yml':
-        - 'metadatastician/standards@d465b1ad6db94a24ae76d97399cbce9a840b893b'
+        - 'metadatastician/standards@3e2441e609ecbb891399a9aff49ee536d737f44c'
     '.github/workflows/pages.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346'
@@ -111,9 +111,9 @@ workflows:
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31'
     '.github/workflows/scorecard.yml':
-        - 'metadatastician/standards@d465b1ad6db94a24ae76d97399cbce9a840b893b'
+        - 'metadatastician/standards@3e2441e609ecbb891399a9aff49ee536d737f44c'
     '.github/workflows/secret-scanner.yml':
-        - 'metadatastician/standards@d465b1ad6db94a24ae76d97399cbce9a840b893b'
+        - 'metadatastician/standards@3e2441e609ecbb891399a9aff49ee536d737f44c'
     '.github/workflows/security-policy.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -337,9 +337,9 @@ dependencies:
         commit: 'sha1-e384daf6167a7a7567642d6a62060106244d2413'
         owner_id: 6759885
         repo_id: 1352485172
-    'metadatastician/standards@d465b1ad6db94a24ae76d97399cbce9a840b893b':
-        ref: 'd465b1ad6db94a24ae76d97399cbce9a840b893b'
-        commit: 'sha1-d465b1ad6db94a24ae76d97399cbce9a840b893b'
+    'metadatastician/standards@3e2441e609ecbb891399a9aff49ee536d737f44c':
+        ref: '3e2441e609ecbb891399a9aff49ee536d737f44c'
+        commit: 'sha1-3e2441e609ecbb891399a9aff49ee536d737f44c'
         owner_id: 297579217
         repo_id: 1116521501
         uses:
@@ -352,6 +352,7 @@ dependencies:
             - 'github/codeql-action@b96794f015dfd88f77b49b1c93e0fa7110f94c63'
             - 'ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e'
             - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
+            - 'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a'
     'ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e':
         ref: 'v2.5.0'
         commit: 'sha1-fa7117db83c52d787ae5a89f350999701505d78e'
@@ -372,6 +373,11 @@ dependencies:
         commit: 'sha1-b8fc24e13ab96efed5a0dd7ec0e96411a26065e3'
         owner_id: 2242
         repo_id: 204253808
+    'step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a':
+        ref: 'v2.22.4'
+        commit: 'sha1-1d88384fd173af6ecb012dfd0264a306b711241a'
+        owner_id: 88700172
+        repo_id: 422287306
     'step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c':
         ref: 'v2.24.1'
         commit: 'sha1-2729a7c62761011636927c1fdd6ae297c79cf96c'
