@@ -41,6 +41,9 @@ defmodule Hypatia.Replay.Collector do
 
   @sketch_size 32
   @script_seconds 300
+  # Scripts that read other files of the repository before they change one. On the
+  # small tree of `fix/6` they would change what the whole tree makes them refuse.
+  @reads_the_tree ["fix-workflow-tmp.sh"]
   # What `timeout` exits with when the time is up.
   @timed_out [124, 137]
 
@@ -98,13 +101,20 @@ defmodule Hypatia.Replay.Collector do
   end
 
   # `before` is a date: the tree is the last commit of the default branch before
-  # that date. Such a clone has the history, and fetches only the files it needs.
-  defp clone(url, before, tree, root) when is_binary(before) do
+  # that date, along first parents, so that a branch merged later does not count.
+  # Such a clone has the history, and fetches only the files it needs.
+  @doc false
+  def clone(url, before, tree, root) when is_binary(before) do
     args = ["clone", "-q", "--filter=blob:none", "--no-checkout", "--", url, tree]
 
     with {_, 0} <- run("git", args, root, 600),
          {out, 0} <-
-           run("git", ["-C", tree, "rev-list", "-1", "--before=" <> before, "HEAD"], root, 60),
+           run(
+             "git",
+             ["-C", tree, "rev-list", "-1", "--first-parent", "--before=" <> before, "HEAD"],
+             root,
+             60
+           ),
          commit when commit != "" <- String.trim(out),
          {_, 0} <- run("git", ["-C", tree, "checkout", "-q", "--detach", commit], root, 600) do
       :ok
@@ -114,7 +124,7 @@ defmodule Hypatia.Replay.Collector do
     end
   end
 
-  defp clone(url, nil, tree, root) do
+  def clone(url, nil, tree, root) do
     case run("git", ["clone", "-q", "--depth", "1", "--", url, tree], root, 600) do
       {_, 0} -> :ok
       {out, code} -> {:error, {:clone_failed, code, String.slice(out, 0, 200)}}
@@ -481,9 +491,11 @@ defmodule Hypatia.Replay.Collector do
   # some fork several processes for each line. So the script gets a small
   # repository that holds only the files with findings, and what it changed is
   # copied back before the rescan of the whole tree. `whole_tree: true` runs it
-  # on the whole tree instead; a comparison of the two is part of the report.
-  defp fix(path, tree, input, files, root, opts) do
-    if Keyword.get(opts, :whole_tree, false) do
+  # on the whole tree instead, and so does a script of `@reads_the_tree` always;
+  # a comparison of the two is part of the report.
+  @doc false
+  def fix(path, tree, input, files, root, opts) do
+    if Keyword.get(opts, :whole_tree, false) or Path.basename(path) in @reads_the_tree do
       run_script(path, tree, input, root)
     else
       small = Path.join([root, "small", Path.basename(tree)])

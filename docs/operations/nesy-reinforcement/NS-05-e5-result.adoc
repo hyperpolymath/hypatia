@@ -73,6 +73,19 @@ receipt, the corpus and the verdict of E5 do not change.
   The pull request that follows routes the findings of each repository (NS-07). Found
   by a review of that pull request, after the result.
 
+== Correction, 2026-12-26
+
+The receipt, the corpus and the verdict of E5 do not change here either.
+
+The reading "forward in time" did not train on the past only. Identical findings of
+several snapshots are one row with one verdict, and 337 of the 2,733 training rows
+that it used were collected at a commit later than 2026-09-30, the last earlier
+snapshot. So read its figures as not shown. The evaluation now leaves such rows out.
+It was not run again on this corpus: with the recipes of today 3,561 of its 4,678
+rows route to another recipe than the one that was run, which the evaluation now
+refuses. E5 can be repeated at commit `b522ce6` only (NS-07). Found by a review of
+#1344.
+
 == What this may claim, and what it may not
 
 * Every outcome here is real: a real finding, the fleet's own fix script, and a

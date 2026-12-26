@@ -66,6 +66,9 @@ defmodule Hypatia.TriangleRouter do
   `RecipeMatcher.file_scoped_recipes/0`; findings that no scope tells apart are
   routed once. Without descriptions the files are unknown, and no recipe with a
   file scope is chosen.
+
+  An action that stands for several findings lists their descriptions under
+  `"finding_descriptions"`: the neural step reads each file before it decides.
   """
   def route_findings(pattern, repo, language, descriptions, scoped)
 
@@ -75,16 +78,32 @@ defmodule Hypatia.TriangleRouter do
   def route_findings(pattern, repo, language, descriptions, scoped) do
     descriptions
     |> Enum.map(&Map.put(pattern, "description", &1))
-    |> Enum.uniq_by(fn finding ->
+    |> grouped_by(fn finding ->
       {infer_language(finding["description"], language),
        Enum.map(scoped, &RecipeMatcher.in_fix_scope?(&1, finding))}
     end)
-    |> Enum.map(&route(&1, repo, language))
-    |> Enum.uniq_by(fn
-      {tier, recipe, _} -> {tier, recipe["id"]}
-      {:control, _} -> :control
+    |> Enum.map(fn [first | _] = group ->
+      {route(first, repo, language), Enum.map(group, & &1["description"])}
+    end)
+    |> grouped_by(fn
+      {{tier, recipe, _}, _} -> {tier, recipe["id"]}
+      {{:control, _}, _} -> :control
+    end)
+    |> Enum.map(fn [{action, _} | _] = group ->
+      with_descriptions(action, Enum.flat_map(group, &elem(&1, 1)))
     end)
   end
+
+  # Groups in the order in which their first member appears.
+  defp grouped_by(items, key) do
+    groups = Enum.group_by(items, key)
+    items |> Enum.map(key) |> Enum.uniq() |> Enum.map(&Map.fetch!(groups, &1))
+  end
+
+  defp with_descriptions({tier, recipe, pattern}, [_, _ | _] = all),
+    do: {tier, recipe, Map.put(pattern, "finding_descriptions", Enum.sort(all))}
+
+  defp with_descriptions(action, _one_or_control), do: action
 
   @doc """
   Route a batch of patterns for a repo+language combination.

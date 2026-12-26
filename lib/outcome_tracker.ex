@@ -1536,6 +1536,9 @@ defmodule Hypatia.OutcomeTracker do
     category = Keyword.get(opts, :category, "")
     verify_requested? = Keyword.get(opts, :verify, false) and outcome == :success
 
+    # The outcome head learns only from rows that name their category.
+    extra = if category_named?(category), do: Map.put(extra, "category", category), else: extra
+
     # A rescan runs only when it can name the category that it looks for.
     # With a blank category, `verify_fix/4` would find no weak point of that
     # category in any scan and answer `:verified`.

@@ -106,6 +106,15 @@ defmodule Hypatia.FixScopeTest do
              ]
     end
 
+    test "an action for several files lists each of them for the neural step" do
+      {:ok, registry} = PatternRegistry.sync_from_scans([scan("a", ["y.sh", "x.sh"])])
+      route = PatternAnalyzer.router([scan("a", ["y.sh", "x.sh"])], %{})
+      [pattern] = Map.values(registry["patterns"])
+
+      assert [{_, %{"id" => "recipe-fix-proven-substitute"}, routed}] = route.(pattern, "a")
+      assert routed["finding_descriptions"] == [tmp("x.sh"), tmp("y.sh")]
+    end
+
     test "a repository whose files are not in the scan gets no recipe with a file scope" do
       assert routed([scan("a", ["x.sh"])], []) == [{"a", nil, tmp("x.sh")}]
     end

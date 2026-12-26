@@ -307,7 +307,8 @@ defmodule Hypatia.DispatchManifest do
 
     manifest_path = Path.join(dispatch_dir, "pending.jsonl")
 
-    # Also write a timestamped archive copy
+    # Also add to the archive of the day. It is the record of every decision, so a
+    # later run on the same day must not replace what an earlier one decided.
     archive_name = "dispatch-#{Date.utc_today() |> Date.to_iso8601()}.jsonl"
     archive_path = Path.join(dispatch_dir, archive_name)
 
@@ -321,7 +322,7 @@ defmodule Hypatia.DispatchManifest do
     content = if content != "", do: content <> "\n", else: ""
 
     File.write!(manifest_path, content)
-    File.write!(archive_path, content)
+    File.write!(archive_path, content, [:append])
 
     stats = %{
       total: length(lines),
@@ -368,6 +369,13 @@ defmodule Hypatia.DispatchManifest do
 
   defp with_neural_decision(entry, _pattern), do: entry
 
+  # What the outcome head read around the finding before the fix. The runner hands
+  # it back with the outcome, because the fix changes the file.
+  defp with_code_context(entry, %{"code_context" => %{} = context}),
+    do: Map.put(entry, "code_context", context)
+
+  defp with_code_context(entry, _pattern), do: entry
+
   defp action_to_manifest_entry({:eliminate, recipe, pattern} = action, context) do
     confidence = Map.get(recipe, "confidence", 0.0)
     # Capped actions (owner ruling R1, and the licence cap on the recipe or
@@ -397,6 +405,7 @@ defmodule Hypatia.DispatchManifest do
       "facts" => facts_for(pattern) ++ recipe_tier_facts(recipe, context),
       "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
     }
+    |> with_code_context(pattern)
     |> with_neural_decision(pattern)
   end
 
@@ -424,6 +433,7 @@ defmodule Hypatia.DispatchManifest do
       "facts" => facts_for(pattern),
       "timestamp" => DateTime.utc_now() |> DateTime.to_iso8601()
     }
+    |> with_code_context(pattern)
     |> with_neural_decision(pattern)
   end
 

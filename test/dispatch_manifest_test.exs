@@ -160,6 +160,24 @@ defmodule Hypatia.DispatchManifestTest do
       refute File.exists?(Path.join(dir, "pending.jsonl"))
     end
 
+    test "a second run on the same day keeps the record of the first", %{
+      dir: dir,
+      dispatch: dispatch
+    } do
+      for id <- ["PA006-z", "PA007-w"] do
+        Hypatia.PatternAnalyzer.dispatch_and_write([{:control, %{"id" => id}}],
+          dispatch: dispatch,
+          dispatch_dir: dir
+        )
+      end
+
+      lines = &(&1 |> File.read!() |> String.split("\n", trim: true) |> length())
+      [archive] = Path.wildcard(Path.join(dir, "dispatch-*.jsonl"))
+      assert lines.(archive) == 2
+      # pending.jsonl is the work of the last run only.
+      assert lines.(Path.join(dir, "pending.jsonl")) == 1
+    end
+
     test "negative control: when every step names its fact, every action is dispatched",
          %{dir: dir, dispatch: dispatch} do
       routed = [

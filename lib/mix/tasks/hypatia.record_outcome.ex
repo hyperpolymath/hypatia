@@ -34,7 +34,16 @@ defmodule Mix.Tasks.Hypatia.RecordOutcome do
                                                if omitted)
       --repo-path   /path/to/local/clone      (defaults to
                                                $HYPATIA_REPOS_DIR/<repo>)
+      --description "... in path/to/file"     (of the finding, as in the manifest
+                                               entry; written on the row)
+      --severity    High                      (of the finding; written on the row)
+      --code-context '{"places":0.1}'         (the "code_context" of the manifest
+                                               entry, a JSON object of numbers;
+                                               written on the row)
       --no-verify                             (record without re-scanning)
+
+  The outcome head (`Hypatia.Neural.FixOutcome`) learns from a row only when
+  it names a category and a description and a rescan decided it.
       --verdict     verified|no_op|incomplete|unverified|failed
                                               (the postcondition verdict of
                                                the fleet; see below)
@@ -84,6 +93,9 @@ defmodule Mix.Tasks.Hypatia.RecordOutcome do
     match_kind: :string,
     line: :integer,
     category: :string,
+    description: :string,
+    severity: :string,
+    code_context: :string,
     repo_path: :string,
     no_verify: :boolean,
     verdict: :string,
@@ -250,6 +262,23 @@ defmodule Mix.Tasks.Hypatia.RecordOutcome do
     %{}
     |> put_label("pattern_id", Keyword.get(opts, :pattern_id))
     |> put_label("match_kind", kind)
+    |> put_label("category", Keyword.get(opts, :category))
+    |> put_label("description", Keyword.get(opts, :description))
+    |> put_label("severity", Keyword.get(opts, :severity))
+    |> put_label("code_context", code_context!(Keyword.get(opts, :code_context)))
+  end
+
+  defp code_context!(text) when text in [nil, ""], do: nil
+
+  defp code_context!(text) do
+    with {:ok, %{} = context} <- Jason.decode(text),
+         true <- Enum.all?(Map.values(context), &is_number/1) do
+      context
+    else
+      _ ->
+        Mix.shell().error("invalid --code-context (use a JSON object of numbers)")
+        exit({:shutdown, 1})
+    end
   end
 
   defp put_label(labels, _key, nil), do: labels
