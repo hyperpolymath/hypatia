@@ -1,7 +1,7 @@
 [tools]
 # Language runtimes
 # Match the OTP 27.3.4.21 / Elixir 1.19.4 lanes in .github/workflows/ci.yml and tests.yml.
-# Never go below 27.3.4.21: older builds miscompile the scanner (CVE-2026-133560).
+# OTP 27.3.4.21 turns off the compiler pass that segfaulted the scanner (CVE-2026-133560).
 # OTP 27.3.4.19 and later drop header and URL credentials when a redirect changes host or port.
 # Scheme alone is not checked: same-host, same-port HTTPS-to-HTTP redirects are not protected.
 # Keep explicit redirect guards.
