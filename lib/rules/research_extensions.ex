@@ -864,7 +864,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
         # original scalar, including folded values and alias use sites.
         text = if(shell?, do: Workflow.shell_mask(text), else: text),
         {host, port, at} <- url_hosts(text) ++ scp_hosts(text),
-        host = host |> String.downcase() |> String.trim_trailing("."),
+        host = normalize_endpoint_host(host),
         not Regex.match?(@github_hosts, host),
         not loopback?(host),
         do: {host, port, line_of.(at)}
@@ -929,12 +929,17 @@ defmodule Hypatia.Rules.ResearchExtensions do
   defp any_port({host, nil}), do: {host, :any}
   defp any_port(endpoint), do: endpoint
 
+  # A single terminal dot denotes the DNS root, including on wildcard suffixes.
+  defp normalize_endpoint_host(host) do
+    host |> String.downcase() |> String.replace_suffix(".", "")
+  end
+
   # A literal endpoint as {host pattern, port or nil}: `host` or
   # `host:digits`. Anything else (secret:, var:, an expression) is nil.
   defp literal_endpoint(endpoint) do
     case Regex.run(~r/\A([a-z0-9*][a-z0-9.*-]*)(?::(\d{1,5}))?\z/, String.downcase(endpoint)) do
-      [_, host] -> {host, nil}
-      [_, host, port] -> {host, String.to_integer(port)}
+      [_, host] -> {normalize_endpoint_host(host), nil}
+      [_, host, port] -> {normalize_endpoint_host(host), String.to_integer(port)}
       nil -> nil
     end
   end

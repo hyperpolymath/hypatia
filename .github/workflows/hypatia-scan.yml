@@ -32,3 +32,29 @@ jobs:
     # Only the one secret the callee declares (standards#1108 §6b).
     secrets:
       HYPATIA_SCAN_PAT: ${{ secrets.HYPATIA_SCAN_PAT }}
+
+  verdict:
+    name: Post the fork governance summary
+    needs: [hypatia]
+    # Failed or skipped scans still need an honest summary. Non-PR events
+    # retain their scan without manufacturing a PR number or a comment.
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    uses: metadatastician/standards/.github/workflows/fork-governance-reusable.yml@3e2441e609ecbb891399a9aff49ee536d737f44c
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    with:
+      pr-number: ${{ format('{0}', github.event.pull_request.number) }}
+      hypatia-result: ${{ needs.hypatia.result }}
+      hypatia-verdict: ${{ needs.hypatia.outputs.verdict }}
+      hypatia-advisory: ${{ needs.hypatia.outputs.advisory }}
+      hypatia-artifact: verdict-grid
+      # These lanes have no producer in this run. Empty inputs render them
+      # indeterminate; the k9iser manifest job is not K9-DEED conformance.
+      deed-result: ''
+      k9-result: ''
+      k9-verdict: ''
+      k9-artifact: ''
+    # No PAT is forwarded. The pinned callee renders reviewer metadata,
+    # posts on same-repository PRs, and packages an artifact for fork PRs.

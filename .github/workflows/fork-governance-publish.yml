@@ -1,0 +1,23 @@
+# This workflow is managed by gh actions-lock.
+# SPDX-License-Identifier: MPL-2.0
+name: Fork governance publish
+
+on:
+  workflow_run:
+    workflows: [Hypatia Security Scan]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      ${{ github.event.workflow_run.event == 'pull_request'
+          && github.event.workflow_run.head_repository.full_name != github.repository }}
+    uses: metadatastician/standards/.github/workflows/fork-governance-publish-reusable.yml@3e2441e609ecbb891399a9aff49ee536d737f44c
+    permissions:
+      actions: read
+      pull-requests: write
+    # The default-branch publisher validates the triggering run's artifact
+    # as data against its PR/head/repository/branch. It executes no fork code,
+    # receives no PAT, and serializes updates in the canonical callee.

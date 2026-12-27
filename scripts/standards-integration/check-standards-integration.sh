@@ -46,7 +46,7 @@ done
 
 WF="$ROOT/.github/workflows"
 LOCK="$WF/actions.lock"
-CALLERS=(governance.yml hypatia-scan.yml mirror.yml scorecard.yml secret-scanner.yml)
+CALLERS=(governance.yml hypatia-scan.yml fork-governance-publish.yml mirror.yml scorecard.yml secret-scanner.yml)
 
 # Print matching standards `uses:` lines from the supplied workflow file,
 # stripping inline comments first. No matches produce no output; pipeline
@@ -83,7 +83,7 @@ $uses_lines
 EOF_USES
 done
 distinct=$(printf '%s\n' "${pins[@]}" | sort -u | grep -c . || true)
-[ "$distinct" = "1" ] || fail "standards pins diverge across callers: ${pins[*]} (bump all five + actions.lock together)"
+[ "$distinct" = "1" ] || fail "standards pins diverge across callers: ${pins[*]} (bump all callers + actions.lock together)"
 PIN=$(printf '%s\n' "${pins[@]}" | sort -u)
 
 # --- Lock consistency: actions.lock must record the same pin per workflow
@@ -180,5 +180,5 @@ if [ "$VERIFY_REMOTE" = "1" ]; then
   echo "remote=verified repo=metadatastician/standards commit=$PIN"
 fi
 
-echo "outcome=pass category=findings-channel-ready severity=none standards_pin=$PIN callers=5 detail=immutable pin, lock closure and scanner-source contract hold; this is not a scan result"
+echo "outcome=pass category=findings-channel-ready severity=none standards_pin=$PIN callers=${#CALLERS[@]} detail=immutable pin, lock closure and scanner-source contract hold; this is not a scan result"
 exit 0

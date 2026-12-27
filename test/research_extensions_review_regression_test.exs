@@ -105,9 +105,41 @@ defmodule Hypatia.Rules.ResearchExtensionsReviewRegressionTest do
     end
   end
 
-  test "a dotted Docker image without an explicit registry is not an endpoint" do
-    steps = "- uses: docker://my.action:1\n  env:\n    K: ${{ secrets.TOKEN }}\n"
-    assert findings(steps) == []
+  test "declared and allowed FQDNs normalize the same trailing root dot" do
+    for {url, allowed, declared} <- [
+          {"example.com.", "example.com.:443", "example.com.:443"},
+          {"example.com", "example.com.:443", "example.com:443"},
+          {"sub.example.com.", "*.example.com.:443", "*.example.com:443"}
+        ] do
+      steps =
+        """
+        - uses: step-security/harden-runner@v2
+          with:
+            egress-policy: block
+            allowed-endpoints: '#{allowed}'
+        """ <> run("curl https://#{url}/")
+
+      assert findings(steps, [declared]) == []
+    end
+  end
+
+  test "a DNS root dot cannot widen the port or the domain" do
+    steps = run("curl https://sub.example.com./")
+    assert findings(steps, ["*.EXAMPLE.COM.:443"]) == []
+
+    for declared <- ["*.example.com.:80", "*.other.com.:443", "sub.example.com..:443"] do
+      assert [finding] = findings(steps, [declared])
+      assert finding.reason =~ "sub.example.com"
+    end
+
+    assert [_] = findings(run("curl https://example.com./"), ["*.example.com.:443"])
+  end
+
+  test "dotted Docker Hub image names are not explicit registries" do
+    for image <- ["my.action", "my.action:1", "my.action:latest"] do
+      steps = "- uses: docker://#{image}\n  env:\n    K: ${{ secrets.TOKEN }}\n"
+      assert findings(steps) == []
+    end
   end
 
   test "job environment overrides remove the workflow's shadowed secret" do

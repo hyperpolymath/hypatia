@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= Reviewer coverage in the Hypatia PR summary
+
+`hypatia-scan.yml` keeps one scanner invocation. On a pull request, its
+`verdict` job waits for that invocation and calls the standards summary
+renderer even when the scanner fails or is skipped. It passes the actual
+job result, verdict, advisory and `verdict-grid` artifact. A summary job
+completing successfully means it rendered/published the report; it does
+not mean the scanner or every reviewer approved the change.
+
+The renderer and fork publisher use the same immutable standards revision
+as the other callers. Omitting `canon-ref` selects the renderer from that
+reusable's own commit. The standards integration check includes the fork
+publisher in its pin, lock and secret-inheritance checks.
+
+== Scope and missing evidence
+
+DEED and K9 have no lane producer in this scan workflow. Their empty result
+and verdict inputs remain indeterminate in the summary, and no K9 artifact
+download is attempted. The separate k9iser manifest job is not substituted
+for K9-DEED conformance. Integrating those lanes is outstanding; Hypatia's
+intentional invalid DEED fixtures require a proper production/fixture
+selection contract before adopting the canonical DEED sweep.
+
+External reviewer coverage is a metadata snapshot for the head checked
+during collection. Silence, quota limits, unavailable metadata and stale
+reviews never become approval. Reviews arriving later need a fresh summary
+run. This is not a new merge gate, a reviewer request or a replacement for
+the required checks and review-thread disposition.
+
+== Same-repository and fork routes
+
+On a same-repository PR, the pinned summary reusable updates its one marked
+comment. The scanner retains its existing permissions and read-only scanner
+secret. The summary gets only its explicit contents/actions read and
+pull-requests write permissions; it receives no PAT.
+
+On a fork PR, the read-only run renders the summary and uploads
+`fork-governance-comment`. `fork-governance-publish.yml` listens only for
+completed `Hypatia Security Scan` runs and delegates fork PRs to the pinned
+canonical publisher from the default branch. That publisher validates the
+artifact as data against the triggering run's PR/head/repository/branch,
+serializes publication and refuses stale-run replacement. This caller
+contains no PR-head checkout or executable artifact consumption.
+
+Push, schedule and manual scan events do not invent a PR number or publish
+a summary comment. The fork publisher cannot be exercised merely by a
+successful same-repository PR: it must first exist on the default branch,
+and its actual fork route requires separate hosted evidence.
+
+== Validation
+
+`test/reviewer_summary_contract_test.exs` parses the actual caller workflows
+through `Hypatia.Workflow`. It checks the dependency/result wiring, explicit
+indeterminate lanes, immutable shared pins, permission/secret boundaries and
+the fork event route. CI's rule regression step includes it. The existing
+standards integration shell controls additionally cover a missing publisher,
+a floating publisher pin and inherited publisher secrets.
+
+These contract checks do not establish that Actions admitted the reusables,
+that the metadata API succeeded, or that a comment was published. Acceptance
+also requires canonical lock generation/verification, a hosted PR summary,
+post-merge runs and an observed fork publication. Keep missing evidence
+explicit; do not use a locally rendered example as deployed proof.
