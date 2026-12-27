@@ -937,7 +937,7 @@ defmodule Hypatia.Rules.ResearchExtensions do
   # A literal endpoint as {host pattern, port or nil}: `host` or
   # `host:digits`. Anything else (secret:, var:, an expression) is nil.
   defp literal_endpoint(endpoint) do
-    case Regex.run(~r/\A([a-z0-9*][a-z0-9.*-]*)(?::(\d{1,5}))?\z/, String.downcase(endpoint)) do
+    case Regex.run(~r/\A([a-z0-9*][a-z0-9.*-]*)(?::(\d{1,5}))?\z/i, endpoint) do
       [_, host] -> {normalize_endpoint_host(host), nil}
       [_, host, port] -> {normalize_endpoint_host(host), String.to_integer(port)}
       nil -> nil

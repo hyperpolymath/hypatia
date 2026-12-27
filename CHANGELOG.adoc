@@ -18,8 +18,8 @@ results stay indeterminate.
 
 === Fixed
 
-RE001 compares discovered, declared and allowed hosts consistently when a
-fully qualified name ends in a DNS root dot. Port and subdomain checks still apply.
+RE001 matches URLs and runner allowlists ending in a DNS root dot against
+DEED hostnames. The DEED grammar and port and subdomain checks stay intact.
 
 ==== The RSR oracle names a crash (2026-12-26)
 
