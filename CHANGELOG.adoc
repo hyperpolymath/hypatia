@@ -10,7 +10,16 @@ https://semver.org/[Semantic Versioning].
 
 == [Unreleased]
 
+=== Added
+
+The pull request security scan now reports reviewer coverage alongside the
+scan result. A separate publisher handles fork summaries. Missing DEED and K9
+results stay indeterminate.
+
 === Fixed
+
+RE001 matches URLs and runner allowlists ending in a DNS root dot against
+DEED hostnames. The DEED grammar and port and subdomain checks stay intact.
 
 ==== The RSR oracle names a crash (2026-12-26)
 

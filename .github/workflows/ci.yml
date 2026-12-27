@@ -339,8 +339,12 @@ jobs:
             test/security_errors_test.exs \
             test/batch_security_scan_category_test.exs \
             test/research_extensions_test.exs \
+            test/research_extensions_review_regression_test.exs \
+            test/research_extensions_wiring_test.exs \
+            test/kyaml_workflow_test.exs \
             test/research_extensions_equivalence_test.exs \
             test/workflow_test.exs \
+            test/reviewer_summary_contract_test.exs \
             test/review_observation_test.exs \
             test/review_github_collector_test.exs \
             test/review_evidence_test.exs \

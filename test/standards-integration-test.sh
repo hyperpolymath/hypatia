@@ -27,7 +27,7 @@ expect_outcome() { # name expected_exit expected_outcome root extra...
 fixture() { # fixture <dir>: minimal copy of the integration surface
   local dir="$1"
   mkdir -p "$dir/.github/workflows"
-  for f in governance.yml hypatia-scan.yml mirror.yml scorecard.yml secret-scanner.yml actions.lock; do
+  for f in governance.yml hypatia-scan.yml fork-governance-publish.yml mirror.yml scorecard.yml secret-scanner.yml actions.lock; do
     cp "$ROOT/.github/workflows/$f" "$dir/.github/workflows/$f"
   done
 }
@@ -69,6 +69,19 @@ cat >> "$TMP/second-job/.github/workflows/governance.yml" <<'YAML'
     uses: metadatastician/standards/.github/workflows/governance-reusable.yml@1111111111111111111111111111111111111111
 YAML
 expect_outcome second-job-divergent 1 fail --root "$TMP/second-job"
+
+# The privileged fork publisher is part of the same immutable-pin contract.
+fixture "$TMP/publisher-floating"
+sed -i -E 's|(metadatastician/standards/\.github/workflows/[^@]+)@[0-9a-f]{40}|\1@main|' "$TMP/publisher-floating/.github/workflows/fork-governance-publish.yml"
+expect_outcome publisher-floating-pin 1 fail --root "$TMP/publisher-floating"
+
+fixture "$TMP/publisher-missing"
+rm "$TMP/publisher-missing/.github/workflows/fork-governance-publish.yml"
+expect_outcome publisher-missing 1 fail --root "$TMP/publisher-missing"
+
+fixture "$TMP/publisher-secrets"
+printf '\n    secrets: inherit\n' >> "$TMP/publisher-secrets/.github/workflows/fork-governance-publish.yml"
+expect_outcome publisher-secret-inheritance 1 fail --root "$TMP/publisher-secrets"
 
 # Negative 7: dangling transitive lock record — a nested uses: with no
 # exact top-level dependency entry (the PR #992 download-artifact case).

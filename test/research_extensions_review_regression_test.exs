@@ -48,6 +48,12 @@ defmodule Hypatia.Rules.ResearchExtensionsReviewRegressionTest do
           :endpoints (#{quoted.(endpoints)}) :enforcement none)))
     """)
 
+    # A hardened job can pass without a declaration. Check the fixture itself
+    # so an invalid declaration cannot turn a comparison into a vacuous pass.
+    if options[:check_declaration] do
+      assert {:ok, _, [_]} = Hypatia.Deed.egress_declarations(repo)
+    end
+
     ResearchExtensions.re001_missing_harden_runner(repo)
   end
 
@@ -105,9 +111,45 @@ defmodule Hypatia.Rules.ResearchExtensionsReviewRegressionTest do
     end
   end
 
-  test "a dotted Docker image without an explicit registry is not an endpoint" do
-    steps = "- uses: docker://my.action:1\n  env:\n    K: ${{ secrets.TOKEN }}\n"
-    assert findings(steps) == []
+  test "dotted URLs and runner entries match valid DEED hostnames" do
+    for {url, allowed, declared} <- [
+          {"example.com.", "example.com.:443", "EXAMPLE.COM:443"},
+          {"example.com", "example.com.:443", "example.com:443"},
+          {"sub.example.com.", "*.example.com.:443", "*.example.com:443"}
+        ] do
+      steps =
+        """
+        - uses: step-security/harden-runner@v2
+          with:
+            egress-policy: block
+            allowed-endpoints: '#{allowed}'
+        """ <> run("curl https://#{url}/")
+
+      assert findings(steps, [declared], check_declaration: true) == []
+      assert [_ | _] = findings(steps, ["elsewhere.com:443"], check_declaration: true)
+    end
+  end
+
+  test "a DNS root dot cannot widen the port or the domain" do
+    steps = run("curl https://sub.EXAMPLE.COM./")
+    assert findings(steps, ["*.example.com:443"]) == []
+    assert [invalid] = findings(steps, ["*.EXAMPLE.COM.:443"])
+    assert invalid.reason =~ "wrong shape"
+
+    for declared <- ["*.example.com:80", "*.other.com:443"] do
+      assert [finding] = findings(steps, [declared])
+      assert finding.reason =~ "sub.example.com"
+    end
+
+    assert [_] = findings(run("curl https://example.com./"), ["*.example.com:443"])
+    assert [_] = findings(steps, ["sub.example.com..:443"])
+  end
+
+  test "dotted Docker Hub image names are not explicit registries" do
+    for image <- ["my.action", "my.action:1", "my.action:latest"] do
+      steps = "- uses: docker://#{image}\n  env:\n    K: ${{ secrets.TOKEN }}\n"
+      assert findings(steps) == []
+    end
   end
 
   test "job environment overrides remove the workflow's shadowed secret" do
