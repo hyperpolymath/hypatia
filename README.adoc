@@ -31,8 +31,8 @@ It combines:
   safety-triangle routing, dispatch thresholds, quarantine, rollback, the Bayesian update and rate
   limiting), one Agda model of the security-alert rule tables, and a TLA+
   model of the Kin gate that is model-checked on a bounded instance. The proofs are about models of
-  the code, not the Elixir runtime itself. Proof ledger: 42 proven of 74; 0 proven-with-postulates,
-  22 tested-only, 2 argued, 8 open (link:EXPLAINME.adoc#proof-ledger[details])
+  the code, not the Elixir runtime itself. Proof ledger: 43 proven of 76; 0 proven-with-postulates,
+  23 tested-only, 2 argued, 8 open (link:EXPLAINME.adoc#proof-ledger[details])
 
 === Neural advice, symbolic gate, then the world
 
