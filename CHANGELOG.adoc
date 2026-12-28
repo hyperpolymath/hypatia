@@ -28,6 +28,13 @@ other non-ASCII characters as bytes that are not UTF-8, and refused a scan path
 with a non-ASCII character. It now writes UTF-8 to stdout and stderr, and reads
 paths as UTF-8 (`+fnu`).
 
+==== File names that are not UTF-8 are scanned and reported (2026-12-28)
+
+One such name could crash the scan with no output, and rules that listed with
+`File.ls` or `Path.wildcard` skipped the file without a finding. Rules now list
+through `Hypatia.Walk`, output shows each non-ASCII byte of such a name as
+`%XX`, and a crash exits 2, not 1.
+
 ==== The RSR oracle names a crash (2026-12-26)
 
 If the oracle dies from a signal, `rsr-oracle.yml` fails and says so, even when a

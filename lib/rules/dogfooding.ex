@@ -69,7 +69,7 @@ defmodule Hypatia.Rules.Dogfooding do
 
     if File.dir?(workflow_dir) do
       workflow_dir
-      |> File.ls!()
+      |> Hypatia.Walk.ls!()
       |> Enum.filter(&String.ends_with?(&1, ".yml"))
       |> Enum.flat_map(fn file ->
         filepath = Path.join(workflow_dir, file)
@@ -293,7 +293,7 @@ defmodule Hypatia.Rules.Dogfooding do
 
     if File.dir?(workflow_dir) do
       workflow_dir
-      |> File.ls!()
+      |> Hypatia.Walk.ls!()
       |> Enum.filter(&String.ends_with?(&1, ".yml"))
       |> Enum.flat_map(fn file ->
         filepath = Path.join(workflow_dir, file)
@@ -464,7 +464,7 @@ defmodule Hypatia.Rules.Dogfooding do
   defp do_walk(_dir, _extensions, depth, max_depth) when depth > max_depth, do: []
 
   defp do_walk(dir, extensions, depth, max_depth) do
-    case File.ls(dir) do
+    case Hypatia.Walk.ls(dir) do
       {:ok, entries} ->
         Enum.flat_map(entries, fn entry ->
           path = Path.join(dir, entry)

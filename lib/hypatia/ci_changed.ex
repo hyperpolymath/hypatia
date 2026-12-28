@@ -119,7 +119,7 @@ defmodule Hypatia.CiChanged do
     inputs_changed = Enum.any?(files, &(not workflow_file?(&1)))
 
     workflows =
-      Path.wildcard(Path.join(repo, ".github/workflows/*"))
+      Hypatia.Walk.wildcard(Path.join(repo, ".github/workflows/*"))
       |> Enum.map(&Path.relative_to(&1, repo))
       |> Enum.filter(&workflow_file?/1)
       |> Map.new(fn file -> {file, File.read!(Path.join(repo, file))} end)

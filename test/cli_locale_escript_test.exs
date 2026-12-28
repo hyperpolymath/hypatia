@@ -14,6 +14,9 @@ defmodule Hypatia.CLILocaleEscriptTest do
 
   @moduletag timeout: 300_000
 
+  @all_rules "root_hygiene,honest_completion,workflow_audit,workflow_hardening,code_safety," <>
+               "cicd_rules,structural_drift,supply_chain,dogfooding,audit_prevention"
+
   @c_locale [{"LANG", "C"}, {"LC_ALL", "C"}]
   # One path segment with a character below U+0100 and one above it: latin1
   # writes the first as a lone byte and the second as an escape.
@@ -42,7 +45,76 @@ defmodule Hypatia.CLILocaleEscriptTest do
       )
 
     assert status == 0, log
-    %{escript: escript, repo: repo}
+    # Names that are not UTF-8 (a lone 0xE9 byte): a source file, a file at the
+    # root, a directory and a workflow. Workflows are listed by a different
+    # path from sources.
+    raw = Path.join(tmp, "raw")
+    bad = <<"bad", 0xE9>>
+
+    workflow =
+      "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: a/b@v1\n"
+
+    for {path, body} <- [
+          {["src", bad <> ".py"], "import os\n"},
+          {[bad <> ".sh"], "echo x\n"},
+          {[bad, "main.py"], "import os\n"},
+          {[".github", "workflows", bad <> ".yml"], workflow}
+        ] do
+      # Not Path.join/1: the names must reach the disk as these bytes.
+      full = Enum.join([raw | path], "/")
+      File.mkdir_p!(Path.dirname(full))
+      File.write!(full, body)
+    end
+
+    %{escript: escript, repo: repo, raw: raw, tmp: tmp}
+  end
+
+  defp run(%{escript: escript}, args, locale) do
+    System.cmd(escript, args, env: locale)
+  end
+
+  for {name, locale} <- [c: @c_locale, utf8: [{"LC_ALL", "C.UTF-8"}]] do
+    test "file names that are not UTF-8 are reported in every format (#{name})",
+         %{raw: raw} = context do
+      for format <- ~w(json sarif github) do
+        args = ["scan", raw, "--format", format, "--severity", "info", "--exit-zero"]
+        {stdout, status} = run(context, args ++ ["--rules", @all_rules], unquote(locale))
+
+        assert status == 0
+        assert String.valid?(stdout)
+
+        for file <- ["bad%E9.py", ".github/workflows/bad%E9.yml"] do
+          assert String.contains?(stdout, file), "#{format} does not report #{file}"
+        end
+
+        refute String.contains?(stdout, "Non-unicode filename")
+        if format != "github", do: Jason.decode!(stdout)
+      end
+
+      for command <- [["scan", raw, "--format", "text"], ["report", raw]] do
+        {output, 0} =
+          System.cmd(context.escript, command ++ ["--exit-zero"],
+            env: unquote(locale),
+            stderr_to_stdout: true
+          )
+
+        assert String.valid?(output)
+        assert String.contains?(output, "bad%E9.py")
+      end
+    end
+  end
+
+  test "a crash exits 2, not the 1 that means findings exist", %{tmp: tmp} = context do
+    repo = Path.join(tmp, "crash")
+    File.mkdir_p!(Path.join(repo, ".github/workflows"))
+    # A workflow that is listed but cannot be read. The scan does not handle
+    # this, which is what makes it a real crash; use another trigger if it does.
+    File.ln_s!("missing", Path.join(repo, ".github/workflows/ci.yml"))
+
+    {stdout, status} = run(context, ["scan", repo, "--exit-zero"], @c_locale)
+
+    assert status == 2
+    assert stdout == ""
   end
 
   defp scan(%{escript: escript, repo: repo}, format) do

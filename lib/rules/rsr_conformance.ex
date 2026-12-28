@@ -682,7 +682,8 @@ defmodule Hypatia.Rules.RsrConformance do
         Enum.any?(@descriptile_clauses, &deed_clause?(repo, &1)) ->
           :pass
 
-        Path.wildcard(Hypatia.Paths.machine_tree_join(repo, ["descriptiles", "*.deed"])) != [] ->
+        Hypatia.Walk.wildcard(Hypatia.Paths.machine_tree_join(repo, ["descriptiles", "*.deed"])) !=
+            [] ->
           :pass
 
         true ->
@@ -753,7 +754,7 @@ defmodule Hypatia.Rules.RsrConformance do
   # nothing to validate is not valid.
   defp descriptiles_parse(repo) do
     deed_files =
-      Path.wildcard(Hypatia.Paths.machine_tree_join(repo, ["descriptiles", "*.deed"]))
+      Hypatia.Walk.wildcard(Hypatia.Paths.machine_tree_join(repo, ["descriptiles", "*.deed"]))
 
     deed = deed_state(repo)
 
@@ -812,8 +813,8 @@ defmodule Hypatia.Rules.RsrConformance do
   end
 
   defp workflows_present(repo) do
-    yml = Path.wildcard(Path.join([repo, ".github", "workflows", "*.yml"]))
-    yaml = Path.wildcard(Path.join([repo, ".github", "workflows", "*.yaml"]))
+    yml = Hypatia.Walk.wildcard(Path.join([repo, ".github", "workflows", "*.yml"]))
+    yaml = Hypatia.Walk.wildcard(Path.join([repo, ".github", "workflows", "*.yaml"]))
     if yml ++ yaml == [], do: :fail, else: :pass
   end
 
@@ -855,7 +856,8 @@ defmodule Hypatia.Rules.RsrConformance do
   # root-level `foo.py` is caught as well as `src/foo.py`.
   defp tree_hits(repo, patterns) do
     Enum.flat_map(patterns, fn p ->
-      Path.wildcard(Path.join(repo, "**/" <> p)) ++ Path.wildcard(Path.join(repo, p))
+      Hypatia.Walk.wildcard(Path.join(repo, "**/" <> p)) ++
+        Hypatia.Walk.wildcard(Path.join(repo, p))
     end)
     |> Enum.reject(&excluded_path?/1)
   end

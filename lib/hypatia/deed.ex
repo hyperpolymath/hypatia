@@ -223,7 +223,7 @@ defmodule Hypatia.Deed do
   `estate_chora.deed` is the estate deed, never a repo deed.
   """
   def repo_deed_path(repo_path) do
-    case File.ls(repo_path) do
+    case Hypatia.Walk.ls(repo_path) do
       {:ok, names} ->
         names
         |> Enum.filter(&(String.ends_with?(&1, "_chora.deed") and &1 != "estate_chora.deed"))
