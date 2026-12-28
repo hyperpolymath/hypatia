@@ -3,9 +3,9 @@
 #
 # toolchain-check.sh: tell a new session what it lacks to run the hypatia checks.
 #
-# SessionStart hook. It prints nothing when the tools are present and the
-# locale is UTF-8, so it adds nothing to the context of a normal session. It
-# always exits 0: a missing tool must not stop a session, it must only be visible.
+# SessionStart hook. It prints nothing when the tools are present, so it adds
+# nothing to the context of a normal session. It always exits 0: a missing tool
+# must not stop a session, it must only be visible.
 
 missing=""
 for tool in mix erl zig cargo just; do
@@ -18,11 +18,4 @@ if [ -n "$missing" ]; then
   echo "Without mix, no test ran. Report that the tests did not run. Do not report a result."
 fi
 
-# Measured on 2026-11-14: with a locale that is not UTF-8, 1 test of the suite
-# fails (test/rules/rsr_conformance_test.exs). It passes with LANG=C.UTF-8.
-charmap=$(locale charmap 2>/dev/null) || charmap=""
-case "$charmap" in
-  UTF-8 | "") ;;
-  *) echo "hypatia: the locale is not UTF-8. 1 test of the suite fails then. Use a UTF-8 locale, for example LANG=C.UTF-8." ;;
-esac
 exit 0

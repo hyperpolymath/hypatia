@@ -112,6 +112,8 @@ defmodule Hypatia.CLI do
   stderr so CI logs are never silent on exit.
   """
   def main(argv) do
+    utf8_output()
+
     {opts, args, _invalid} =
       OptionParser.parse(argv,
         strict: [
@@ -191,6 +193,17 @@ defmodule Hypatia.CLI do
         IO.puts(:stderr, "Error: unknown command '#{unknown}'. Run 'hypatia help' for usage.")
         System.halt(2)
     end
+  end
+
+  # An escript takes the encoding of stdout and stderr from the caller's
+  # locale. Under LANG=C that is latin1: a character above U+00FF is written
+  # as `\x{2014}`, which breaks JSON, and one from U+0080 to U+00FF as a lone
+  # byte, which is not UTF-8. File names and argv are the other half, set by
+  # `emu_args` in mix.exs.
+  defp utf8_output do
+    Enum.each([:standard_io, :standard_error], fn device ->
+      :ok = :io.setopts(device, encoding: :unicode)
+    end)
   end
 
   # ─── Scan command ─────────────────────────────────────────────────────

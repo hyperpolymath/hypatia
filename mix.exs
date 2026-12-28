@@ -25,10 +25,14 @@ defmodule Hypatia.MixProject do
     [
       main_module: Hypatia.CLI,
       name: :hypatia,
+      # Tests build to a temporary path so they never replace ./hypatia.
+      path: System.get_env("HYPATIA_ESCRIPT_PATH", "hypatia"),
       # Do not start the OTP supervision tree for CLI scans.
       # The rule modules are pure functions that don't need GenServers.
       # This avoids the SelfDiagnostics/LearningScheduler timeout hang.
-      app: nil
+      app: nil,
+      # Read argv and file names as UTF-8 whatever the locale is (+fnu).
+      emu_args: "+fnu"
     ]
   end
 

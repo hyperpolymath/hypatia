@@ -21,6 +21,13 @@ results stay indeterminate.
 RE001 matches URLs and runner allowlists ending in a DNS root dot against
 DEED hostnames. The DEED grammar and port and subdomain checks stay intact.
 
+==== The CLI no longer depends on the caller's locale (2026-12-28)
+
+Under `LANG=C` the escript wrote JSON that did not parse (`\x{2014}`), wrote
+other non-ASCII characters as bytes that are not UTF-8, and refused a scan path
+with a non-ASCII character. It now writes UTF-8 to stdout and stderr, and reads
+paths as UTF-8 (`+fnu`).
+
 ==== The RSR oracle names a crash (2026-12-26)
 
 If the oracle dies from a signal, `rsr-oracle.yml` fails and says so, even when a
