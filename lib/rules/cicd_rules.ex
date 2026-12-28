@@ -938,7 +938,7 @@ defmodule Hypatia.Rules.CicdRules do
   defp repository_files(repo_path), do: walk_repository_files(repo_path, "")
 
   defp walk_repository_files(path, relative_path) do
-    case File.ls(path) do
+    case Hypatia.Walk.ls(path) do
       {:ok, entries} ->
         entries
         |> Enum.sort()
@@ -1269,7 +1269,7 @@ defmodule Hypatia.Rules.CicdRules do
   Returns `[%{rule:, severity:, file:, reason:, fix:, crons:}]`.
   """
   def scan_duplicate_cron_schedules(repo_path) do
-    Path.wildcard("#{repo_path}/**/*", match_dot: true)
+    Hypatia.Walk.wildcard("#{repo_path}/**/*", match_dot: true)
     |> Enum.reject(fn path ->
       case File.lstat(path) do
         {:ok, %{type: :directory}} -> true

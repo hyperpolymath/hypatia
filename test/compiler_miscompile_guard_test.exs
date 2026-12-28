@@ -30,7 +30,9 @@ defmodule Hypatia.CompilerMiscompileGuardTest do
 
     {output, status} =
       System.cmd(System.find_executable("elixir"), ["-pa", ebin, "-e", script],
-        env: [{"LANG", "C.UTF-8"}],
+        # LC_ALL outranks LANG and LC_CTYPE: with LANG alone a caller's locale
+        # wins and the VM's latin1 warning lands in the compared output.
+        env: [{"LC_ALL", "C.UTF-8"}],
         stderr_to_stdout: true
       )
 

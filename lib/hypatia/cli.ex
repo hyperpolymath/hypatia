@@ -112,6 +112,17 @@ defmodule Hypatia.CLI do
   stderr so CI logs are never silent on exit.
   """
   def main(argv) do
+    utf8_output()
+    dispatch(argv)
+  catch
+    # An uncaught error would end the escript with exit 1, which callers read
+    # as "findings exist". `System.halt/1` inside `dispatch/1` is not caught.
+    kind, reason ->
+      IO.puts(:stderr, Exception.format(kind, reason, __STACKTRACE__))
+      System.halt(2)
+  end
+
+  defp dispatch(argv) do
     {opts, args, _invalid} =
       OptionParser.parse(argv,
         strict: [
@@ -193,13 +204,24 @@ defmodule Hypatia.CLI do
     end
   end
 
+  # An escript takes the encoding of stdout and stderr from the caller's
+  # locale. Under LANG=C that is latin1: a character above U+00FF is written
+  # as `\x{2014}`, which breaks JSON, and one from U+0080 to U+00FF as a lone
+  # byte, which is not UTF-8. File names and argv are the other half, set by
+  # `emu_args` in mix.exs.
+  defp utf8_output do
+    Enum.each([:standard_io, :standard_error], fn device ->
+      :ok = :io.setopts(device, encoding: :unicode)
+    end)
+  end
+
   # ─── Scan command ─────────────────────────────────────────────────────
 
   defp run_scan(path, config) do
     abs_path = Path.expand(path)
 
     unless File.dir?(abs_path) do
-      IO.puts(:stderr, "Error: '#{abs_path}' is not a directory.")
+      IO.puts(:stderr, "Error: '#{Hypatia.Walk.printable(abs_path)}' is not a directory.")
       System.halt(2)
     end
 
@@ -214,7 +236,8 @@ defmodule Hypatia.CLI do
 
     {shown, blocking} = report_sets(findings, config)
 
-    output(shown, config.format)
+    # The one step between raw file names and every output format.
+    output(Hypatia.Walk.printable(shown), config.format)
     emit_finding_summary(blocking, config, length(shown) - length(blocking))
 
     cond do
@@ -264,7 +287,7 @@ defmodule Hypatia.CLI do
     abs_path = Path.expand(path)
 
     unless File.dir?(abs_path) do
-      IO.puts(:stderr, "Error: '#{abs_path}' is not a directory.")
+      IO.puts(:stderr, "Error: '#{Hypatia.Walk.printable(abs_path)}' is not a directory.")
       System.halt(2)
     end
 
@@ -272,7 +295,7 @@ defmodule Hypatia.CLI do
     {shown, blocking} = report_sets(findings, config)
 
     # Report always uses text format with extra detail
-    output_report(shown, abs_path)
+    output_report(Hypatia.Walk.printable(shown), Hypatia.Walk.printable(abs_path))
     emit_finding_summary(blocking, config, length(shown) - length(blocking))
 
     cond do
@@ -520,7 +543,7 @@ defmodule Hypatia.CLI do
         workflows_dir = Path.join(repo_path, ".github/workflows")
 
         if File.dir?(workflows_dir) do
-          {:ok, wf_files} = File.ls(workflows_dir)
+          {:ok, wf_files} = Hypatia.Walk.ls(workflows_dir)
 
           yml_files =
             Enum.filter(wf_files, fn f ->
@@ -925,7 +948,7 @@ defmodule Hypatia.CLI do
 
         wf_contents =
           if File.dir?(workflows_dir) do
-            case File.ls(workflows_dir) do
+            case Hypatia.Walk.ls(workflows_dir) do
               {:ok, wf_files} ->
                 wf_files
                 |> Enum.filter(fn f ->
@@ -1678,7 +1701,7 @@ defmodule Hypatia.CLI do
   end
 
   defp list_root_files(repo_path) do
-    case File.ls(repo_path) do
+    case Hypatia.Walk.ls(repo_path) do
       {:ok, entries} ->
         Enum.filter(entries, fn e ->
           not File.dir?(Path.join(repo_path, e))

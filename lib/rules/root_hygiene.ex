@@ -516,7 +516,7 @@ defmodule Hypatia.Rules.RootHygiene do
   def reuse_licenses?(repo_path) do
     dir = Path.join(repo_path, "LICENSES")
 
-    case File.ls(dir) do
+    case Hypatia.Walk.ls(dir) do
       {:ok, entries} -> Enum.any?(entries, &reuse_licence_text?(dir, &1))
       _ -> false
     end
