@@ -21,24 +21,25 @@ command -v jq >/dev/null || { echo "FATAL: jq required" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 tree="$work/tree"
+source='import os'
 mkdir -p "$tree/src" "$tree/.github/workflows" "$tree/$(printf 'd\xe9')"
-printf 'import os\n' > "$tree/src/$(printf 'bad\xe9.py')"
-printf 'import os\n' > "$tree/$(printf 'root\xe9.py')"
+printf '%s\n' "$source" > "$tree/src/$(printf 'bad\xe9.py')"
+printf '%s\n' "$source" > "$tree/$(printf 'root\xe9.py')"
 # Non-UTF-8 contents must not stop the Elixir parser rule either.
 printf '# \xff\nx = 1\n' > "$tree/src/latin1.ex"
-printf 'import os\n' > "$tree/$(printf 'd\xe9')/inner.py"
+printf '%s\n' "$source" > "$tree/$(printf 'd\xe9')/inner.py"
 # A valid name that spells the escape itself must not collide with bad<E9>.py.
-printf 'import os\n' > "$tree/src/"'bad\xE9.py'
-printf 'import os\n' > "$tree/src/$(printf 'caf\xc3\xa9.py')"
+printf '%s\n' "$source" > "$tree/src/"'bad\xE9.py'
+printf '%s\n' "$source" > "$tree/src/$(printf 'caf\xc3\xa9.py')"
 # Listed, not found by `find`: a dropped name would lose this finding.
 printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' \
   > "$tree/.github/workflows/$(printf 'w\xe9.yml')"
 
 failures=0
-ok() { echo "ok    $1"; }
-bad() { echo "FAIL  $1" >&2; failures=$((failures + 1)); }
+ok() { local name="$1"; echo "ok    $name"; }
+bad() { local name="$1"; echo "FAIL  $name" >&2; failures=$((failures + 1)); }
 check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
-has() { grep -qF -- "$2" "$1"; }
+has() { local file="$1" text="$2"; grep -qF -- "$text" "$file"; }
 
 run() { # run <format> [extra args...]; sets rc, fills $work/out and $work/err
   local format="$1"; shift
@@ -46,7 +47,7 @@ run() { # run <format> [extra args...]; sets rc, fills $work/out and $work/err
   rc=$?
 }
 
-valid_utf8() { iconv -f UTF-8 -t UTF-8 "$1" >/dev/null 2>&1; }
+valid_utf8() { local file="$1"; iconv -f UTF-8 -t UTF-8 "$file" >/dev/null 2>&1; }
 
 for locale in C C.UTF-8; do
   export LC_ALL="$locale"
