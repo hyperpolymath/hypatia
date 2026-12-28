@@ -22,6 +22,7 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 tree="$work/tree"
 source='import os'
+shown='src/bad\xE9.py' # how bad<E9>.py must be written
 mkdir -p "$tree/src" "$tree/.github/workflows" "$tree/$(printf 'd\xe9')"
 printf '%s\n' "$source" > "$tree/src/$(printf 'bad\xe9.py')"
 printf '%s\n' "$source" > "$tree/$(printf 'root\xe9.py')"
@@ -55,7 +56,7 @@ for locale in C C.UTF-8; do
   run json --exit-zero
   check "$locale json: exit 0 with --exit-zero (got $rc)" test "$rc" -eq 0
   files="$(jq -r '.[].file' "$work/out" 2>/dev/null)"
-  for want in 'src/bad\xE9.py' 'src/bad\\xE9.py' 'root\xE9.py' 'd\xE9/inner.py' '.github/workflows/w\xE9.yml'; do
+  for want in "$shown" 'src/bad\\xE9.py' 'root\xE9.py' 'd\xE9/inner.py' '.github/workflows/w\xE9.yml'; do
     check "$locale json: reports $want" grep -qF -- "$want" <<<"$files"
   done
   check "$locale json: escaped entries are marked" \
@@ -72,24 +73,24 @@ for locale in C C.UTF-8; do
   run sarif --exit-zero
   check "$locale sarif: exit 0 (got $rc)" test "$rc" -eq 0
   uris="$(jq -r '.runs[0].results[].locations[0].physicalLocation.artifactLocation.uri' "$work/out" 2>/dev/null)"
-  for want in 'src/bad%E9.py' 'src/bad\xE9.py' 'root%E9.py' 'd%E9/inner.py' '.github/workflows/w%E9.yml'; do
+  for want in 'src/bad%E9.py' "$shown" 'root%E9.py' 'd%E9/inner.py' '.github/workflows/w%E9.yml'; do
     # The literal-backslash name is a valid URI input; SARIF turns `\` into `/`.
-    [[ "$want" == 'src/bad\xE9.py' ]] && want='src/bad/xE9.py'
+    [[ "$want" == "$shown" ]] && want='src/bad/xE9.py'
     check "$locale sarif: reports $want" grep -qF -- "$want" <<<"$uris"
   done
 
   run github --exit-zero
   check "$locale github: exit 0 (got $rc)" test "$rc" -eq 0
   check "$locale github: output is UTF-8" valid_utf8 "$work/out"
-  check "$locale github: reports the bad name" has "$work/out" 'src/bad\xE9.py'
+  check "$locale github: reports the bad name" has "$work/out" "$shown"
 
   run text --exit-zero
   check "$locale text: exit 0 (got $rc)" test "$rc" -eq 0
-  check "$locale text: reports the bad name" has "$work/err" 'src/bad\xE9.py'
+  check "$locale text: reports the bad name" has "$work/err" "$shown"
 
   "$escript" report "$tree" --exit-zero >"$work/out" 2>"$work/err"; rc=$?
   check "$locale report: exit 0 (got $rc)" test "$rc" -eq 0
-  check "$locale report: reports the bad name" has "$work/out" 'src/bad\xE9.py'
+  check "$locale report: reports the bad name" has "$work/out" "$shown"
 
   # Every rule module, opt-in ones included, survives these names.
   run json --exit-zero --rules "supply_chain,dogfooding,audit_prevention,branch_protection"
