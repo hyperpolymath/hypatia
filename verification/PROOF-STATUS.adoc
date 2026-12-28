@@ -60,7 +60,7 @@ receipts (`+scripts/proof-ledger.sh derive+`) and fails on an overclaim or
 a stale underclaim.
 Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice/PROOF-POLICY.adoc b8f60511e76c9015d86990317162dce653c92fe1+`.
 
-*Census:* 42 proven of 74; 0 proven-with-postulates, 22 tested-only, 2 argued, 8 open. Theory rows: 4 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 2, ungraded 2).
+*Census:* 43 proven of 76; 0 proven-with-postulates, 23 tested-only, 2 argued, 8 open. Theory rows: 4 (PWG-1 0, PWG-2ii 0, PWG-2i 0, PWG-3 2, ungraded 2).
 
 [cols="3,1,2,2,2",options="header"]
 |===
@@ -509,6 +509,18 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |Idris2 0.7.0, scripts/check-verdicts.sh
 |`+tests/reject/FibreDroppingCorrection.idr+`: `+invalid+`
 |One negative example. Bounds: one expected-rejection check per CI run
+
+|File-name escaping is injective: two names never render the same, in the backslash form (json, text, github) and the percent form (SARIF)
+|proven
+|Idris2 0.7.0, idris2 --build src/abi/hypatia-abi.ipkg (--total)
+|`+src/Hypatia/ABI/PathEscape.idr+`: `+encodeInjective+`
+|Over the Idris2 model of names as characters and bad bytes; Hypatia.PathEscape is held to it by tests (row path-escape-mirror), not proved
+
+|Hypatia.PathEscape.path/1 and uri/1 give valid UTF-8 and never map two names to one output
+|tested-only
+|ExUnit (mix test)
+|`+test/path_escape_test.exs+`: `+injective on every short name+`
+|Exhaustive over the small alphabet and length only; the Elixir code is not proved. Bounds: Every name of 0 to 5 characters over 10 symbols (the escape characters, hex digits, one URI delimiter, one non-ASCII character, one bad byte)
 |===
 // END GENERATED: proof ledger
 

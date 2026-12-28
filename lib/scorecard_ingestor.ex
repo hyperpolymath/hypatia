@@ -471,7 +471,7 @@ defmodule Hypatia.ScorecardIngestor do
   defp check_token_permissions(repo_path, repo_name) do
     workflows_dir = Path.join([repo_path, ".github", "workflows"])
 
-    case File.ls(workflows_dir) do
+    case Hypatia.FileNames.ls(workflows_dir) do
       {:ok, files} ->
         yml_files =
           Enum.filter(files, fn f ->
@@ -539,7 +539,7 @@ defmodule Hypatia.ScorecardIngestor do
     workflows_dir = Path.join([repo_path, ".github", "workflows"])
 
     files =
-      case File.ls(workflows_dir) do
+      case Hypatia.FileNames.ls(workflows_dir) do
         {:ok, fs} -> fs
         _ -> []
       end
@@ -655,7 +655,7 @@ defmodule Hypatia.ScorecardIngestor do
   defp check_pinned_dependencies(repo_path, repo_name) do
     workflows_dir = Path.join([repo_path, ".github", "workflows"])
 
-    case File.ls(workflows_dir) do
+    case Hypatia.FileNames.ls(workflows_dir) do
       {:ok, files} ->
         yml_files =
           Enum.filter(files, fn f ->

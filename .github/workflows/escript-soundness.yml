@@ -163,6 +163,12 @@ jobs:
           fi
           echo "Consumer-shaped invocation produced $(jq 'length' consumer.json) findings."
 
+      # A file name is bytes, not text: the built escript must report a name
+      # that is not UTF-8, and exit 2 (not 1, "findings exist") if it crashes.
+      - name: Non-UTF-8 file names
+        working-directory: source
+        run: bash tests/escript-non-utf8-test.sh
+
       # The wrapper the consumers call must stay as transparent as the `exec`
       # it replaced (stdout, stdin, exit codes, forwarded SIGTERM, death by
       # the child's signal), and must name an Erlang VM crash on stderr instead

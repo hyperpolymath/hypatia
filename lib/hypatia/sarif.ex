@@ -118,7 +118,7 @@ defmodule Hypatia.SARIF do
       result = %{
         "ruleId" => rule_id,
         "level" => level,
-        "message" => %{"text" => to_string(reason)},
+        "message" => %{"text" => Hypatia.PathEscape.text(to_string(reason))},
         "locations" => [
           %{
             "physicalLocation" => %{
@@ -182,6 +182,7 @@ defmodule Hypatia.SARIF do
       end
 
     f
+    |> Hypatia.PathEscape.uri()
     |> String.replace("\\", "/")
     |> String.replace_prefix("./", "")
     |> case do

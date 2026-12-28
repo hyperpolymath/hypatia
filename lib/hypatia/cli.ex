@@ -112,6 +112,31 @@ defmodule Hypatia.CLI do
   stderr so CI logs are never silent on exit.
   """
   def main(argv) do
+    # The command runs in a monitored process, so that no crash, not even an
+    # exit signal from a linked process, leaves the VM with exit 1: that code
+    # means "findings exist".
+    {pid, ref} = spawn_monitor(fn -> run_guarded(argv) end)
+
+    receive do
+      {:DOWN, ^ref, :process, ^pid, :normal} -> :ok
+      {:DOWN, ^ref, :process, ^pid, reason} -> crash(Exception.format_exit(reason))
+    end
+  end
+
+  defp run_guarded(argv) do
+    # Without a UTF-8 locale the VM writes latin1, which is not valid JSON.
+    for device <- [:standard_io, :standard_error], do: :io.setopts(device, encoding: :unicode)
+    run(argv)
+  catch
+    kind, reason -> crash(Exception.format(kind, reason, __STACKTRACE__))
+  end
+
+  defp crash(message) do
+    IO.puts(:stderr, "[hypatia] error: " <> Hypatia.PathEscape.text(message))
+    System.halt(2)
+  end
+
+  defp run(argv) do
     {opts, args, _invalid} =
       OptionParser.parse(argv,
         strict: [
@@ -199,7 +224,7 @@ defmodule Hypatia.CLI do
     abs_path = Path.expand(path)
 
     unless File.dir?(abs_path) do
-      IO.puts(:stderr, "Error: '#{abs_path}' is not a directory.")
+      IO.puts(:stderr, "Error: '#{Hypatia.PathEscape.path(abs_path)}' is not a directory.")
       System.halt(2)
     end
 
@@ -264,7 +289,7 @@ defmodule Hypatia.CLI do
     abs_path = Path.expand(path)
 
     unless File.dir?(abs_path) do
-      IO.puts(:stderr, "Error: '#{abs_path}' is not a directory.")
+      IO.puts(:stderr, "Error: '#{Hypatia.PathEscape.path(abs_path)}' is not a directory.")
       System.halt(2)
     end
 
@@ -520,7 +545,7 @@ defmodule Hypatia.CLI do
         workflows_dir = Path.join(repo_path, ".github/workflows")
 
         if File.dir?(workflows_dir) do
-          {:ok, wf_files} = File.ls(workflows_dir)
+          {:ok, wf_files} = Hypatia.FileNames.ls(workflows_dir)
 
           yml_files =
             Enum.filter(wf_files, fn f ->
@@ -925,7 +950,7 @@ defmodule Hypatia.CLI do
 
         wf_contents =
           if File.dir?(workflows_dir) do
-            case File.ls(workflows_dir) do
+            case Hypatia.FileNames.ls(workflows_dir) do
               {:ok, wf_files} ->
                 wf_files
                 |> Enum.filter(fn f ->
@@ -1545,7 +1570,10 @@ defmodule Hypatia.CLI do
   # ─── Output formatting ───────────────────────────────────────────────
 
   defp output(findings, "json") do
-    IO.puts(Jason.encode!(Enum.map(findings, &json_compat_severity/1), pretty: true))
+    findings
+    |> Enum.map(&(&1 |> json_compat_severity() |> Hypatia.PathEscape.finding()))
+    |> Jason.encode!(pretty: true)
+    |> IO.puts()
   end
 
   defp output(findings, "sarif") do
@@ -1557,7 +1585,9 @@ defmodule Hypatia.CLI do
 
   defp output(findings, "github") do
     # GitHub Actions annotation format
-    Enum.each(findings, fn f ->
+    findings
+    |> Enum.map(&Hypatia.PathEscape.finding/1)
+    |> Enum.each(fn f ->
       annotation =
         case f.severity do
           "critical" -> "error"
@@ -1574,6 +1604,8 @@ defmodule Hypatia.CLI do
   end
 
   defp output(findings, _text) do
+    findings = Enum.map(findings, &Hypatia.PathEscape.finding/1)
+
     if findings == [] do
       IO.puts(:stderr, "No findings.")
     else
@@ -1604,6 +1636,9 @@ defmodule Hypatia.CLI do
   defp json_compat_severity(f), do: f
 
   defp output_report(findings, repo_path) do
+    findings = Enum.map(findings, &Hypatia.PathEscape.finding/1)
+    repo_path = Hypatia.PathEscape.path(repo_path)
+
     IO.puts("=" |> String.duplicate(72))
     IO.puts("  Hypatia Security & Policy Report")
     IO.puts("  Repository: #{repo_path}")
@@ -1678,7 +1713,7 @@ defmodule Hypatia.CLI do
   end
 
   defp list_root_files(repo_path) do
-    case File.ls(repo_path) do
+    case Hypatia.FileNames.ls(repo_path) do
       {:ok, entries} ->
         Enum.filter(entries, fn e ->
           not File.dir?(Path.join(repo_path, e))
@@ -1878,7 +1913,13 @@ defmodule Hypatia.CLI do
             OR --exit-zero / HYPATIA_EXIT_ZERO was set and the scan ran cleanly.
         1   Non-advisory findings exist at/above the threshold (default
             behaviour). Advisory findings never cause exit 1.
-        2   Error (bad arguments, scan failed, etc.).
+        2   Error (bad arguments, scan failed, any crash).
+
+    FILE NAMES:
+        A name that is not UTF-8 is written with each bad byte as \\xHH and
+        each backslash doubled (%HH in SARIF); so is a name that already reads
+        that way, so two names never look the same. JSON marks such a finding
+        "file_escaped": true.
 
     ENVIRONMENT:
         HYPATIA_FORMAT          Override --format
