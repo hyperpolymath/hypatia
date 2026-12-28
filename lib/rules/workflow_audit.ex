@@ -3681,7 +3681,9 @@ defmodule Hypatia.Rules.WorkflowAudit do
       "codeql.yml" -> :high
       "scorecard.yml" -> :high
       "quality.yml" -> :high
-      "mirror.yml" -> :high
+      # Reported, not gating: no file declares whether a repo should be
+      # mirrored, and forge selection lives in Actions variables.
+      "mirror.yml" -> :medium
       "secret-scanner.yml" -> :high
       "security-policy.yml" -> :medium
       _ -> :low

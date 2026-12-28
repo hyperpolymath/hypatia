@@ -27,6 +27,15 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
     end
   end
 
+  describe "mirror.yml severity" do
+    test "a missing mirror.yml is reported but does not gate" do
+      present = WorkflowAudit.standard_workflows() -- ["mirror.yml"]
+
+      assert [%{file: "mirror.yml", severity: :medium}] =
+               WorkflowAudit.check_missing_workflows(present)
+    end
+  end
+
   describe "check_d_burn_double_trigger/1" do
     test "flags flow-form on: [push, pull_request]" do
       content = """
