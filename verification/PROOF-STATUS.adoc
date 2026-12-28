@@ -520,7 +520,7 @@ Checked against PROOF-POLICY as pinned by `+metadatastician/standards 3-practice
 |tested-only
 |ExUnit (mix test)
 |`+test/path_escape_test.exs+`: `+injective on every short name+`
-|Exhaustive over the small alphabet and length only; the Elixir code is not proved. Bounds: Every name of 0 to 5 characters over 9 symbols (the escape characters, hex digits, one non-ASCII character, one bad byte)
+|Exhaustive over the small alphabet and length only; the Elixir code is not proved. Bounds: Every name of 0 to 5 characters over 10 symbols (the escape characters, hex digits, one URI delimiter, one non-ASCII character, one bad byte)
 |===
 // END GENERATED: proof ledger
 

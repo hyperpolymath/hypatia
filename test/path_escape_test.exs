@@ -7,7 +7,7 @@ defmodule Hypatia.PathEscapeTest do
   alias Hypatia.{FileNames, PathEscape, SARIF}
 
   # Every character that matters to either escape, and one bad byte.
-  @alphabet ["\\", "x", "E", "9", "%", "2", "5", "é", <<0xE9>>]
+  @alphabet ["\\", "x", "E", "9", "%", "2", "5", "#", "é", <<0xE9>>]
 
   defp names(0), do: [""]
   defp names(n), do: for(c <- @alphabet, rest <- names(n - 1), do: c <> rest)
@@ -37,6 +37,15 @@ defmodule Hypatia.PathEscapeTest do
     assert PathEscape.uri(<<"bad", 0xE9, ".py">>) == "bad%E9.py"
     assert PathEscape.uri("bad%E9.py") == "bad%25E9.py"
     assert PathEscape.uri(<<"a\\", 0xE9>>) == "a%5C%E9"
+  end
+
+  test "an encoded URI keeps the whole name in its path" do
+    for name <- [<<"src/a#", 0xE9, ".py">>, <<"a?b", 0xE9>>, <<"c:d ", 0xE9>>, "x#%41.py"] do
+      assert %URI{scheme: nil, query: nil, fragment: nil, path: path} =
+               URI.parse(PathEscape.uri(name))
+
+      assert URI.decode(path) == name
+    end
   end
 
   test "a finding is marked only when its file was escaped" do

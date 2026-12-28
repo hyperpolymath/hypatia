@@ -16,3 +16,8 @@ spelled = Refl
 ordinary : encode Percent [Lit (Chr 97), Lit Mark, Lit (Chr 98)]
              = [Chr 97, Mark, Chr 98]
 ordinary = Refl
+
+-- `a#<E9>`: the `#` is encoded, so it stays in the URI path.
+delimiter : encode Percent [Lit (Chr 97), Lit (Res 35), Bad HE (Hi H9)]
+              = [Chr 97, Mark, Code 35, Mark, Dig (Hi HE), Dig (Hi H9)]
+delimiter = Refl

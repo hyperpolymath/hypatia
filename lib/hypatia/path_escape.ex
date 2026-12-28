@@ -10,8 +10,10 @@ defmodule Hypatia.PathEscape do
     * `path/1` (json, text, github): a name is unchanged unless it is not
       valid UTF-8 or already contains `\\xHH`. Otherwise each byte that is
       not UTF-8 becomes `\\xHH` and each backslash is doubled.
-    * `uri/1` (SARIF): the same with percent-encoding, as URIs require:
-      `%HH` for a bad byte and `%25` for a literal `%`.
+    * `uri/1` (SARIF): the same names, percent-encoded as URIs require:
+      `%HH` for a bad byte and for every ASCII character other than `/`
+      and the RFC 3986 unreserved ones, so `#`, `?` and `%` stay part of
+      the path. Other characters that are valid UTF-8 are kept.
 
   Encoding the names that merely look encoded is what makes both functions
   injective: two different names never render the same. The proof is
@@ -80,9 +82,10 @@ defmodule Hypatia.PathEscape do
 
   # A backslash is encoded too, or SARIF's `\` to `/` normalisation would merge
   # an encoded name with one that has a directory separator there.
-  defp percent_char(?%), do: "%25"
-  defp percent_char(?\\), do: "%5C"
-  defp percent_char(char), do: <<char::utf8>>
+  defp percent_char(char) when char > 0x7F or char == ?/, do: <<char::utf8>>
+
+  defp percent_char(char),
+    do: if(URI.char_unreserved?(char), do: <<char>>, else: "%" <> hex(char))
 
   defp encode(<<>>, _char, _byte, acc), do: acc |> Enum.reverse() |> IO.iodata_to_binary()
 

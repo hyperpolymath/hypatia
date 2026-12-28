@@ -29,7 +29,10 @@ data Sym
   | Tag        -- the `x` of `\xHH`
   | Sep        -- a literal backslash, in the `%HH` form
   | Dig Digit  -- an upper-case hex digit
-  | Chr Nat    -- any other character
+  | Chr Nat    -- any other character both forms keep
+  | Res Nat    -- an ASCII character, not `%` or `\`, that the `%HH` form encodes
+  | Code Nat   -- the two hex digits of `Res n`; being ASCII and neither `%`
+               -- nor `\`, they differ from `25`, `5C` and any bad byte's
 
 ||| A name is a list of characters and of bytes that are not UTF-8.
 public export
@@ -45,12 +48,16 @@ escAtom Backslash (Lit Tag)     = [Tag]
 escAtom Backslash (Lit Sep)     = [Sep]
 escAtom Backslash (Lit (Dig d)) = [Dig d]
 escAtom Backslash (Lit (Chr n)) = [Chr n]
+escAtom Backslash (Lit (Res n)) = [Res n]
+escAtom Backslash (Lit (Code n)) = [Code n]
 escAtom Backslash (Bad h l)     = [Mark, Tag, Dig (Hi h), Dig l]
 escAtom Percent (Lit Mark)      = [Mark, Dig (Lo L2), Dig (Lo L5)]
 escAtom Percent (Lit Tag)       = [Tag]
 escAtom Percent (Lit Sep)       = [Mark, Dig (Lo L5), Dig (Hi HC)]
 escAtom Percent (Lit (Dig d))   = [Dig d]
 escAtom Percent (Lit (Chr n))   = [Chr n]
+escAtom Percent (Lit (Res n))   = [Mark, Code n]
+escAtom Percent (Lit (Code n))  = [Code n]
 escAtom Percent (Bad h l)       = [Mark, Dig (Hi h), Dig l]
 
 public export
@@ -71,6 +78,7 @@ dec Percent (Mark :: Dig (Lo L2) :: Dig (Lo L5) :: r) =
 dec Percent (Mark :: Dig (Lo L5) :: Dig (Hi HC) :: r) =
   map (Lit Sep ::) (dec Percent r)
 dec Percent (Mark :: Dig (Hi h) :: Dig l :: r) = map (Bad h l ::) (dec Percent r)
+dec Percent (Mark :: Code n :: r) = map (Lit (Res n) ::) (dec Percent r)
 dec Percent (Mark :: _) = Nothing
 dec Percent (x :: r) = map (Lit x ::) (dec Percent r)
 
@@ -82,12 +90,16 @@ decEsc Backslash (Lit Tag :: as)     = rewrite decEsc Backslash as in Refl
 decEsc Backslash (Lit Sep :: as)     = rewrite decEsc Backslash as in Refl
 decEsc Backslash (Lit (Dig d) :: as) = rewrite decEsc Backslash as in Refl
 decEsc Backslash (Lit (Chr n) :: as) = rewrite decEsc Backslash as in Refl
+decEsc Backslash (Lit (Res n) :: as)    = rewrite decEsc Backslash as in Refl
+decEsc Backslash (Lit (Code n) :: as)   = rewrite decEsc Backslash as in Refl
 decEsc Backslash (Bad h l :: as)     = rewrite decEsc Backslash as in Refl
 decEsc Percent (Lit Mark :: as)      = rewrite decEsc Percent as in Refl
 decEsc Percent (Lit Tag :: as)       = rewrite decEsc Percent as in Refl
 decEsc Percent (Lit Sep :: as)       = rewrite decEsc Percent as in Refl
 decEsc Percent (Lit (Dig d) :: as)   = rewrite decEsc Percent as in Refl
 decEsc Percent (Lit (Chr n) :: as)   = rewrite decEsc Percent as in Refl
+decEsc Percent (Lit (Res n) :: as)     = rewrite decEsc Percent as in Refl
+decEsc Percent (Lit (Code n) :: as)    = rewrite decEsc Percent as in Refl
 decEsc Percent (Bad h l :: as)       = rewrite decEsc Percent as in Refl
 
 unjust : Just x = Just y -> x = y
@@ -159,12 +171,16 @@ skip Backslash (Lit Tag) h     = There h
 skip Backslash (Lit Sep) h     = There h
 skip Backslash (Lit (Dig _)) h = There h
 skip Backslash (Lit (Chr _)) h = There h
+skip Backslash (Lit (Res _)) h = There h
+skip Backslash (Lit (Code _)) h = There h
 skip Backslash (Bad _ _) h     = There (There (There (There h)))
 skip Percent (Lit Mark) h      = There (There (There h))
 skip Percent (Lit Tag) h       = There h
 skip Percent (Lit Sep) h       = There (There (There h))
 skip Percent (Lit (Dig _)) h   = There h
 skip Percent (Lit (Chr _)) h   = There h
+skip Percent (Lit (Res _)) h   = There (There h)
+skip Percent (Lit (Code _)) h  = There h
 skip Percent (Bad _ _) h       = There (There (There h))
 
 mapNothing : (m : Maybe t) -> map f m = Nothing -> m = Nothing
