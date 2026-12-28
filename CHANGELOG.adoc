@@ -18,6 +18,12 @@ results stay indeterminate.
 
 === Fixed
 
+`hypatia scan` no longer crashes on a file name that is not UTF-8, and no
+longer drops such a name when it lists a directory. Output writes each bad byte
+as `\xHH` (`%HH` in SARIF); JSON adds `file_escaped: true`. Any crash now exits
+2, not 1. Output is UTF-8 under every locale, and a `.ex` file with non-UTF-8
+contents no longer stops the scan.
+
 RE001 matches URLs and runner allowlists ending in a DNS root dot against
 DEED hostnames. The DEED grammar and port and subdomain checks stay intact.
 

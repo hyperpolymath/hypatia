@@ -83,8 +83,8 @@ defmodule Hypatia.Rules.HonestCompletion do
   defp proof_suite_checked_in_ci?(repo_path) do
     count_files(repo_path, ~w(.agda .lagda.md .lean .idr .v)) > 0 and
       repo_path
-      |> Path.join(".github/workflows/*.{yml,yaml}")
-      |> Path.wildcard()
+      |> Path.join(".github/workflows")
+      |> Hypatia.FileNames.with_suffix([".yml", ".yaml"])
       |> Enum.any?(fn wf ->
         case File.read(wf) do
           {:ok, text} -> Regex.match?(@proof_checker_invocation, text)
@@ -124,7 +124,7 @@ defmodule Hypatia.Rules.HonestCompletion do
       # Look for STATE.deed in any direct subdirectory of
       # .machine_readable/. Bounded search (one level deep) so a
       # malicious repo can't tarpit us via deep nesting.
-      case File.ls(mr) do
+      case Hypatia.FileNames.ls(mr) do
         {:ok, entries} ->
           Enum.any?(entries, fn entry ->
             sub = Path.join(mr, entry)

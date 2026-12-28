@@ -213,6 +213,8 @@ Training pipeline reads outcomes/*.jsonl for ESN (confidence time series) and pa
 | `SecretAlerts.idr` | The `hypatia secret-alerts` line contract read by the bash/jq secret-scanning sweep: exit 0 iff ok, 3 iff error; an error line is never "clean"; `total` = number of findings; no finding is "sound". Gate: `scripts/check-verdicts.sh` (`tests/accept/SecretAlertsLines.idr`, `tests/reject/SecretAlerts*.idr`) |
 | `RsrProfile.idr` | RSR capability-profile resolution (engineering model of `lib/rules/rsr_conformance.ex`): deed precedence, fail-closed duplicate/list-less clauses, a2ml fallback, and that criterion 3.2.2 agrees with the scorecard's `profile_present` for every source (3.2.2 is the verdict of the same capability reader). Gate: `scripts/check-verdicts.sh` (+ `tests/reject/`, `tests/accept/`) |
 
+| `PathEscape.idr` | File names that are not UTF-8: the `\xHH` (json, text, github) and `%HH` (SARIF) escapes are injective (engineering model of `lib/hypatia/path_escape.ex`; mirror: `test/path_escape_test.exs`). List a scanned repo with `Hypatia.FileNames`, never `File.ls` or `Path.wildcard`, which drop such names |
+
 **Build system:** `src/abi/hypatia-abi.ipkg` (compile), `verify/hypatia-verify.ipkg` (proofs), `pack.toml` (Pack package manager).
 The ipkg sets `sourcedir = ".."`, so **`src/Hypatia/ABI/` is what compiles** — that is the
 normative ABI. `src/abi/` holds only the two `.ipkg` files and a README; the byte-identical

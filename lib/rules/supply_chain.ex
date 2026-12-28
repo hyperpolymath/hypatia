@@ -804,7 +804,7 @@ defmodule Hypatia.Rules.SupplyChain do
 
       true ->
         root
-        |> File.ls!()
+        |> Hypatia.FileNames.ls!()
         |> Enum.filter(&(String.ends_with?(&1, ".yml") or String.ends_with?(&1, ".yaml")))
         |> Enum.map(&Path.join(root, &1))
         |> Enum.filter(&File.regular?/1)

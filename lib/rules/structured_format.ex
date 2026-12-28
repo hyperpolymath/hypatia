@@ -7,7 +7,8 @@ defmodule Hypatia.Rules.StructuredFormat do
   This heuristic is evidence of parser debt, not proof of a vulnerability.
   """
   def scan_content(content) do
-    case Code.string_to_quoted(content) do
+    # The parser raises on bytes that are not UTF-8; line numbers are unchanged.
+    case Code.string_to_quoted(String.replace_invalid(content)) do
       {:ok, ast} ->
         {_ast, lines} =
           Macro.prewalk(ast, [], fn

@@ -842,9 +842,9 @@ defmodule Hypatia.Rules.StructuralDrift do
   """
   def sd024_retired_descriptile_policy(repo_path) do
     files =
-      Path.wildcard(Path.join(repo_path, ".github/workflows/*.{yml,yaml}")) ++
-        Path.wildcard(Path.join(repo_path, "scripts/*.sh")) ++
-        Path.wildcard(Path.join(repo_path, ".githooks/*.sh")) ++
+      Hypatia.FileNames.with_suffix(Path.join(repo_path, ".github/workflows"), [".yml", ".yaml"]) ++
+        Hypatia.FileNames.with_suffix(Path.join(repo_path, "scripts"), [".sh"]) ++
+        Hypatia.FileNames.with_suffix(Path.join(repo_path, ".githooks"), [".sh"]) ++
         Enum.map(["Justfile", "justfile"], &Path.join(repo_path, &1))
 
     Enum.flat_map(files, fn file ->
