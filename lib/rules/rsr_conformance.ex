@@ -551,6 +551,19 @@ defmodule Hypatia.Rules.RsrConformance do
       "10.1.3" => any_of(["AFFIRMATION.adoc", "docs/AFFIRMATION.adoc"]),
       "11.1.1" => any_of(["AUDIT.adoc", "docs/AUDIT.adoc"])
     }
+    |> Map.merge(Map.new(Hypatia.Rules.RsrDetectors.ids(), &{&1, tree_detector(&1)}))
+  end
+
+  # Whole-tree detectors (Hypatia.Rules.RsrDetectors). One that cannot finish
+  # has established nothing, so it reports :unverified, never a pass.
+  defp tree_detector(id) do
+    fn repo ->
+      try do
+        Hypatia.Rules.RsrDetectors.verdict(id, repo)
+      rescue
+        _ -> :unverified
+      end
+    end
   end
 
   defp present(rel), do: fn repo -> if exists?(repo, rel), do: :pass, else: :fail end

@@ -1,0 +1,557 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
+
+defmodule Hypatia.Rules.RsrDetectors do
+  @moduledoc """
+  Whole-tree detectors for RSR v2.0 criteria that the file-presence tranche of
+  `Hypatia.Rules.RsrConformance` cannot decide.
+
+  | id    | criterion         | fails on |
+  |-------|-------------------|----------|
+  | 4.1.1 | spdx-headers      | a source file with no `SPDX-License-Identifier:` in its first 10 lines |
+  | 4.1.4 | https-only        | an `http://` URL that is not an identifier (XML namespace, DTD, schema id) or a name that cannot leave the host (loopback, RFC 2606/6761) |
+  | 4.1.5 | no-weak-hash      | a call to MD5 or SHA-1 in source or a workflow |
+  | 6.1.4 | workflow-hardened | a `Hypatia.Rules.WorkflowHardening` least-privilege or injection finding (WH001-WH003, WH008, WH009, WH012) |
+  | 6.1.5 | no-silent-skip    | a build or test recipe line that turns a failure into success: `\\|\\| echo` or `\\|\\| printf` saying skipped, not installed, not found or unavailable, or `\\|\\| exit 0` |
+  | 7.1.3 | spdx-audit        | an SPDX header whose expression is malformed, or names a licence with no text in `LICENSES/` (the REUSE rule) |
+  | 8.1.2 | pinned-deps       | a manifest that declares dependencies with no lockfile beside it or in an ancestor directory |
+
+  `findings/2` returns the evidence, `[{path, line, detail}]`. `verdict/2` is
+  `:pass` when there is none and `:fail` otherwise. Licence findings (4.1.1 and
+  7.1.3) are reports only: nothing here edits a file.
+
+  ## Scope
+
+  A detector reads the repository's tracked files (`git ls-files`), or every
+  regular file when it is not a git checkout. It leaves out:
+
+  * vendored and build trees (`deps/`, `_build/`, `node_modules/`, `target/`,
+    `.deno/`, `.lake/`, `vendor/`) and compiler output (`*.res.js`, `*.bs.js`,
+    `lib/js/`, `lib/es6/`, `lib/bs/`);
+  * frozen history (`Hypatia.ScannerSuppression.frozen_history?/4`, `9-archive/`
+    unless `HYPATIA_SCOPE_EXCLUDES` says otherwise), as the verdict grid does;
+  * fixtures (`fixtures/`, `test-fixtures/`, `testdata/`), which carry a defect
+    on purpose;
+  * for 4.1.4 and 4.1.5 only, test trees, whose job is to hold the bad URL or
+    hash they check is refused, and for 4.1.4 verbatim licence texts (`LICENSE*`,
+    `COPYING*`, `LICENSES/`), which may not be edited;
+  * anything the repository's `.hypatia-ignore` suppresses for `rsr/<id>`.
+
+  A line is also left out when it, or the line just above it, carries
+  `hypatia: allow <key> -- <reason>` with a non-empty reason. The key is
+  `rsr/<id>` or the criterion's `detect` key in the catalogue
+  (`security_errors/http_url`, `security_errors/weak_hash`,
+  `honest_completion/silent_skip`); for 4.1.4 it may also be the older
+  `content_patterns/http_in_docs`.
+  """
+
+  alias Hypatia.ScannerSuppression
+
+  @ids ~w(4.1.1 4.1.4 4.1.5 6.1.4 6.1.5 7.1.3 8.1.2)
+
+  @allow_keys %{
+    "4.1.1" => ~w(rsr/4.1.1 cicd_rules/missing_spdx),
+    "4.1.4" => ~w(rsr/4.1.4 security_errors/http_url content_patterns/http_in_docs),
+    "4.1.5" => ~w(rsr/4.1.5 security_errors/weak_hash),
+    "6.1.5" => ~w(rsr/6.1.5 honest_completion/silent_skip),
+    "7.1.3" => ~w(rsr/7.1.3 cicd_rules/spdx_valid),
+    "8.1.2" => ~w(rsr/8.1.2 supply_chain/unpinned_dep)
+  }
+
+  @doc "The criterion ids these detectors decide."
+  def ids, do: @ids
+
+  @doc "Evidence for criterion `id` in `repo`: `[{relative_path, line, detail}]`."
+  def findings("4.1.1", repo), do: find_4_1_1(repo)
+  def findings("4.1.4", repo), do: find_4_1_4(repo)
+  def findings("4.1.5", repo), do: find_4_1_5(repo)
+  def findings("6.1.4", repo), do: find_6_1_4(repo)
+  def findings("6.1.5", repo), do: find_6_1_5(repo)
+  def findings("7.1.3", repo), do: find_7_1_3(repo)
+  def findings("8.1.2", repo), do: find_8_1_2(repo)
+
+  @doc "`:pass` when `findings/2` is empty, else `:fail`."
+  def verdict(id, repo) when id in @ids do
+    if findings(id, repo) == [], do: :pass, else: :fail
+  end
+
+  # ── file inventory and scope ────────────────────────────────────────
+
+  @vendored ~w(deps _build node_modules target .deno .lake vendor .git)
+  @generated_dirs [["lib", "js"], ["lib", "es6"], ["lib", "bs"]]
+  @generated_suffixes ~w(.res.js .res.mjs .res.cjs .bs.js)
+  @fixture_dirs ~w(fixtures test-fixtures testdata)
+  @test_dirs ~w(test tests __tests__ spec)
+
+  @source_exts ~w(.sh .bash .ex .exs .erl .hrl .rs .zig .idr .agda .lean .ncl .scm .jl .ml .mli
+                  .hs .gleam .affine .js .mjs .cjs .res .resi .c .h .cc .cpp .hpp .adb .ads
+                  .dats .sats .hats .nim .lua .k9)
+  @source_names ~w(Justfile justfile Mustfile Containerfile)
+
+  @doc false
+  def files(repo) do
+    listed =
+      case System.cmd("git", ["-C", repo, "ls-files", "-z"], stderr_to_stdout: true) do
+        {out, 0} -> String.split(out, "\0", trim: true)
+        _ -> walk(repo, "")
+      end
+
+    Enum.filter(listed, &(File.regular?(Path.join(repo, &1)) and not out_of_tree?(&1, repo)))
+  rescue
+    ErlangError -> Enum.reject(walk(repo, ""), &out_of_tree?(&1, repo))
+  end
+
+  defp walk(repo, rel) do
+    case Hypatia.Walk.ls(Path.join(repo, rel)) do
+      {:ok, names} ->
+        Enum.flat_map(names, fn n ->
+          r = if rel == "", do: n, else: Path.join(rel, n)
+
+          case File.lstat(Path.join(repo, r)) do
+            {:ok, %File.Stat{type: :directory}} -> if n in @vendored, do: [], else: walk(repo, r)
+            {:ok, %File.Stat{type: :regular}} -> [r]
+            _ -> []
+          end
+        end)
+
+      _ ->
+        []
+    end
+  end
+
+  # Out of every detector's scope: vendored, generated, fixtures, frozen history.
+  defp out_of_tree?(rel, repo) do
+    segs = Path.split(rel)
+
+    Enum.any?(segs, &(&1 in @vendored or &1 in @fixture_dirs)) or
+      Enum.any?(@generated_dirs, &contains_run?(segs, &1)) or
+      String.ends_with?(rel, @generated_suffixes) or
+      ScannerSuppression.frozen_history?(rel, "rsr", "*", repo_path: repo)
+  end
+
+  defp contains_run?(segs, run) when length(segs) < length(run), do: false
+
+  defp contains_run?([_ | rest] = segs, run),
+    do: List.starts_with?(segs, run) or contains_run?(rest, run)
+
+  defp test_tree?(rel) do
+    base = Path.basename(rel)
+
+    Enum.any?(Path.split(rel), &(&1 in @test_dirs)) or
+      Regex.match?(~r/(_test|\.test|-test|_spec|\.spec)\.[A-Za-z0-9]+\z/, base)
+  end
+
+  defp licence_text?(rel) do
+    base = Path.basename(rel)
+
+    String.starts_with?(rel, "LICENSES/") or String.starts_with?(base, "LICENSE") or
+      String.starts_with?(base, "LICENCE") or String.starts_with?(base, "COPYING")
+  end
+
+  defp source?(rel),
+    do: Path.extname(rel) in @source_exts or Path.basename(rel) in @source_names
+
+  defp workflow?(rel),
+    do:
+      String.starts_with?(rel, ".github/workflows/") and
+        Path.extname(rel) in [".yml", ".yaml"]
+
+  defp just_recipe?(rel),
+    do: Path.basename(rel) in ~w(Justfile justfile) or Path.extname(rel) == ".just"
+
+  defp must_recipe?(rel), do: Path.basename(rel) == "Mustfile"
+
+  defp suppressed?(repo, rel, id),
+    do: ScannerSuppression.suppressed?(Path.join(repo, rel), "rsr", id, repo_path: repo)
+
+  defp read(repo, rel) do
+    case File.read(Path.join(repo, rel)) do
+      {:ok, bin} -> if String.valid?(bin), do: bin, else: nil
+      _ -> nil
+    end
+  end
+
+  defp numbered(text), do: text |> String.split("\n") |> Enum.with_index(1)
+
+  @allow_re ~r/hypatia:\s*allow\s+(\S+)\s+--\s*\S/
+
+  defp allows?(line, id) do
+    case Regex.run(@allow_re, line) do
+      [_, key] -> key in Map.get(@allow_keys, id, [])
+      _ -> false
+    end
+  end
+
+  # Pair each line with the one above it, for the allow directive.
+  defp with_previous(text) do
+    rows = numbered(text)
+    Enum.zip(rows, [{"", 0} | rows])
+  end
+
+  # Scan each in-scope text file line by line with `match`, which returns a
+  # detail string for a finding or nil.
+  defp line_scan(repo, id, pick, match) do
+    for rel <- files(repo),
+        pick.(rel),
+        not suppressed?(repo, rel, id),
+        text = read(repo, rel),
+        text != nil,
+        {{line, n}, {above, _}} <- with_previous(text),
+        not allows?(line, id),
+        not allows?(above, id),
+        detail = match.(line),
+        detail != nil,
+        do: {rel, n, detail}
+  end
+
+  defp head(text, k), do: text |> String.split("\n") |> Enum.take(k)
+
+  # ── 4.1.1 spdx-headers ──────────────────────────────────────────────
+
+  defp find_4_1_1(repo) do
+    for rel <- files(repo),
+        source?(rel),
+        not suppressed?(repo, rel, "4.1.1"),
+        # The tag is ASCII, so a file that is not UTF-8 is still judged on its bytes.
+        {:ok, bytes} <- [File.read(Path.join(repo, rel))],
+        lines = head(bytes, 10),
+        not Enum.any?(lines, &(&1 =~ "SPDX-License-Identifier:")),
+        not Enum.any?(lines, &allows?(&1, "4.1.1")),
+        do: {rel, 1, "no SPDX-License-Identifier in the first 10 lines"}
+  end
+
+  # ── 4.1.4 https-only ────────────────────────────────────────────────
+
+  # Written as http:// URLs but never fetched, or unable to leave the host.
+  @http_identifiers [
+    ~r{\Ahttp://www\.w3\.org(?=[/#:]|\z)},
+    ~r{\Ahttp://purl\.org(?=[/#:]|\z)},
+    ~r{\Ahttp://json-schema\.org(?=[/#:]|\z)},
+    ~r{\Ahttp://schemas\.(xmlsoap|microsoft|openxmlformats|android)\.},
+    ~r{\Ahttp://www\.apple\.com/DTDs/},
+    ~r{\Ahttp://www\.freedesktop\.org/standards/},
+    ~r{\Ahttp://xmlns\.},
+    ~r{\Ahttp://ns\.adobe\.com/},
+    ~r{\Ahttp://(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])([:/?#]|\z)},
+    ~r{\Ahttp://[A-Za-z0-9.-]*\.(localhost|local|test|example|invalid|internal|home\.arpa)\.?([:/?#,]|\z)},
+    ~r{\Ahttp://([A-Za-z0-9-]+\.)*example\.(com|org|net)([:/?#]|\z)},
+    # A name with no dot is not a public internet host: a container service
+    # (`http://api:8080`) or a placeholder (`http://host:9090`).
+    ~r{\Ahttp://[A-Za-z0-9_-]+([:/?#]|\z)}
+  ]
+
+  # A host starts with a letter or digit, or is a bracketed IPv6 address, so a
+  # regular expression that names `http://` (`http://[^l`) is not a URL.
+  @http_url ~r/(?<![A-Za-z0-9\/])http:\/\/(?:[A-Za-z0-9]|\[[0-9A-Fa-f:.]+\])[^\s"'<>)\]}`|\\]*/
+
+  defp find_4_1_4(repo) do
+    pick = &(not test_tree?(&1) and not licence_text?(&1))
+
+    line_scan(repo, "4.1.4", pick, fn line ->
+      if Regex.match?(~r/xmlns(:\w+)?\s*=/, line) or line =~ "web.archive.org/web/" do
+        nil
+      else
+        @http_url
+        |> Regex.scan(line)
+        |> List.flatten()
+        |> Enum.reject(fn url -> Enum.any?(@http_identifiers, &Regex.match?(&1, url)) end)
+        |> case do
+          [] -> nil
+          [url | _] -> "plaintext URL #{url}"
+        end
+      end
+    end)
+  end
+
+  # ── 4.1.5 no-weak-hash ──────────────────────────────────────────────
+
+  @weak_hash [
+    ~r/\b(md5sum|sha1sum)\b/,
+    ~r/\bshasum\s+(-a\s*1|--algorithm\s*1)\b/,
+    ~r/\bopenssl\s+(dgst\s+)?-?(md5|sha1)\b/i,
+    ~r/:crypto\.hash\(\s*:(md5|sha)\s*,/,
+    ~r/:crypto\.(hash_init|mac)\(\s*:(hmac,\s*)?:?(md5|sha)\b/,
+    ~r/createHash\(\s*["'](md5|sha1)["']/i,
+    ~r/\b(Md5|Sha1)::(new|digest)\b/,
+    ~r/\bstd\.crypto\.hash\.(Md5|Sha1)\b/,
+    ~r/crypto\.subtle\.digest\(\s*["']SHA-1["']/i
+  ]
+
+  defp find_4_1_5(repo) do
+    pick = &((source?(&1) or workflow?(&1)) and not test_tree?(&1))
+
+    line_scan(repo, "4.1.5", pick, fn line ->
+      case not mention?(line) and Enum.find(@weak_hash, &Regex.match?(&1, line)) do
+        re when is_struct(re, Regex) -> "weak hash call (#{Regex.source(re)})"
+        _ -> nil
+      end
+    end)
+  end
+
+  # A comment, or a line that only prints text, names a hash; it computes none.
+  defp mention?(line),
+    do: Regex.match?(~r/\A\s*(#|\/\/|--|;|%|\*|\/\*|\(\*|\{-|echo\b|printf\b)/, line)
+
+  # ── 6.1.4 workflow-hardened ─────────────────────────────────────────
+
+  @hardening ~w(WH001 WH002 WH003 WH008 WH009 WH012)
+
+  defp find_6_1_4(repo) do
+    %{findings: fs} = Hypatia.Rules.WorkflowHardening.scan(repo)
+
+    for f <- fs,
+        f.rule in @hardening,
+        not Map.get(f, :advisory, false),
+        file = to_string(Map.get(f, :file, "")),
+        rel = Path.relative_to(file, repo),
+        not out_of_tree?(rel, repo),
+        not ScannerSuppression.suppressed?(file, "workflow_hardening", f.rule, repo_path: repo),
+        do: {rel, get_in(f, [:detail, :line]) || Map.get(f, :line) || 1, "#{f.rule}: #{f.reason}"}
+  end
+
+  # ── 6.1.5 no-silent-skip ────────────────────────────────────────────
+
+  @silent [
+    ~r/\|\|\s*(echo|printf)\b[^\n|&;]*\b(skip|skipping|skipped|not installed|not available|unavailable|not found)\b/i,
+    ~r/\|\|\s*exit\s+0\b/
+  ]
+
+  # Recipes that report the environment rather than build or test it. A
+  # failure they print is their output, not a masked step.
+  @diagnostic ~w(doctor diagnose diagnostics status info help about version env)
+
+  defp find_6_1_5(repo) do
+    for rel <- files(repo),
+        just_recipe?(rel) or must_recipe?(rel),
+        not suppressed?(repo, rel, "6.1.5"),
+        text = read(repo, rel),
+        text != nil,
+        {{line, n}, {above, _}, recipe} <- with_recipe(rel, text),
+        recipe not in @diagnostic,
+        not allows?(line, "6.1.5"),
+        not allows?(above, "6.1.5"),
+        Enum.any?(@silent, &Regex.match?(&1, line)),
+        do:
+          {rel, n,
+           "failure turned into success: #{line |> String.trim() |> String.slice(0, 120)}"}
+  end
+
+  defp with_recipe(rel, text) do
+    header =
+      if must_recipe?(rel),
+        do: ~r/^\s*-\s*name:\s*["']?([A-Za-z0-9_.-]+)/,
+        else: ~r/^@?([A-Za-z0-9_-]+)(?:\s[^:\n]*)?:(?!=)/
+
+    text
+    |> with_previous()
+    |> Enum.map_reduce(nil, fn {{line, _}, _} = pair, current ->
+      current =
+        case Regex.run(header, line) do
+          [_, name] -> name
+          _ -> current
+        end
+
+      {{elem(pair, 0), elem(pair, 1), current}, current}
+    end)
+    |> elem(0)
+  end
+
+  # ── 7.1.3 spdx-audit ────────────────────────────────────────────────
+
+  # A header tag: after nothing but a comment leader, emphasis, or a key whose
+  # string value starts with it (JSON `"_spdx": "…"`, TOML `spdx = "…"`). A
+  # tag quoted mid-line, in a grep pattern or in prose, is not a header.
+  @spdx_tag ~r/\A\s*(?:#+|\/\/+|--|;+|%+|\/\*+|\(\*|\{-|<!--|\.\.|'|(?:rem|REM)\s|::|"[^"]*"\s*:\s*"|[A-Za-z_][A-Za-z0-9_-]*\s*=\s*")?\s*\**\s*SPDX-License-Identifier:\s*(.*)\z/
+  # Comment closers, emphasis and string ends after the expression.
+  @closers ~r/(\s*(\*\)|\*\/|-->|-\}|\|\#|\#\}|\*+|"\s*,?|'\s*,?|,))+\s*\z/
+  # Prose after the expression on the same line.
+  @separator ~r/(\s+(—|–|--|\/\/|\|)(\s.*)?|(?<=[A-Za-z0-9+)])[.;,](\s.*)?)\z/
+  @templates ~w(.tmpl .template .mustache .hbs .j2 .jinja .eex)
+  @spdx_id ~r/\A[A-Za-z0-9][A-Za-z0-9.\-]*\+?\z/
+  @operators ~w(AND OR WITH)
+
+  defp find_7_1_3(repo) do
+    texts =
+      case Hypatia.Walk.ls(Path.join(repo, "LICENSES")) do
+        {:ok, names} -> names |> Enum.map(&Path.rootname/1) |> MapSet.new()
+        _ -> MapSet.new()
+      end
+
+    for rel <- files(repo),
+        Path.extname(rel) not in @templates,
+        not suppressed?(repo, rel, "7.1.3"),
+        text = read(repo, rel),
+        text != nil,
+        lines = head(text, 10),
+        not Enum.any?(lines, &allows?(&1, "7.1.3")),
+        {line, n} <- Enum.with_index(lines, 1),
+        [_, raw] <- [Regex.run(@spdx_tag, line)],
+        detail = raw |> spdx_expression() |> spdx_problem(texts),
+        detail != nil,
+        do: {rel, n, detail}
+  end
+
+  @doc false
+  def spdx_expression(raw),
+    do:
+      raw
+      |> String.replace(@closers, "")
+      |> String.replace(@separator, "")
+      |> String.replace(@closers, "")
+      |> String.trim()
+
+  @doc false
+  # nil when `expr` is a well-formed SPDX expression whose licences and
+  # exceptions all have a text in LICENSES/; else what is wrong with it.
+  def spdx_problem(expr, texts) do
+    case spdx_ids(expr) do
+      {:error, why} ->
+        "malformed SPDX expression #{inspect(expr)}: #{why}"
+
+      {:ok, ids} ->
+        case Enum.reject(ids, &MapSet.member?(texts, &1)) do
+          [] -> nil
+          missing -> "no LICENSES/ text for #{Enum.join(missing, ", ")}"
+        end
+    end
+  end
+
+  @doc false
+  def spdx_ids(expr) do
+    tokens = expr |> String.replace(~r/([()])/, " \\1 ") |> String.split(~r/\s+/, trim: true)
+
+    case tokens do
+      [] ->
+        {:error, "empty"}
+
+      _ ->
+        case parse_or(tokens) do
+          {:ok, ids, []} -> {:ok, Enum.map(ids, &String.trim_trailing(&1, "+"))}
+          {:ok, _, [t | _]} -> {:error, "unexpected #{inspect(t)}"}
+          {:error, _} = e -> e
+        end
+    end
+  end
+
+  # SPDX license expression grammar (SPDX 2.3 Annex D), precedence WITH > AND > OR:
+  #   or-expr   = and-expr *("OR" and-expr)
+  #   and-expr  = with-expr *("AND" with-expr)
+  #   with-expr = atom ["WITH" exception-id]
+  #   atom      = license-id | "(" or-expr ")"
+  defp parse_or(ts), do: parse_chain(ts, "OR", &parse_and/1)
+  defp parse_and(ts), do: parse_chain(ts, "AND", &parse_with/1)
+
+  defp parse_chain(ts, op, sub) do
+    with {:ok, ids, rest} <- sub.(ts) do
+      case rest do
+        [^op | more] ->
+          with {:ok, more_ids, rest2} <- parse_chain(more, op, sub),
+               do: {:ok, ids ++ more_ids, rest2}
+
+        _ ->
+          {:ok, ids, rest}
+      end
+    end
+  end
+
+  defp parse_with(ts) do
+    with {:ok, ids, rest} <- parse_atom(ts) do
+      case rest do
+        ["WITH", exc | rest2] ->
+          if id?(exc),
+            do: {:ok, ids ++ [exc], rest2},
+            else: {:error, "#{inspect(exc)} is not an exception id"}
+
+        ["WITH"] ->
+          {:error, "WITH needs an exception id"}
+
+        _ ->
+          {:ok, ids, rest}
+      end
+    end
+  end
+
+  defp parse_atom(["(" | rest]) do
+    with {:ok, ids, rest2} <- parse_or(rest) do
+      case rest2 do
+        [")" | rest3] -> {:ok, ids, rest3}
+        _ -> {:error, "unbalanced parentheses"}
+      end
+    end
+  end
+
+  defp parse_atom([t | rest]) do
+    if id?(t), do: {:ok, [t], rest}, else: {:error, "#{inspect(t)} is not a licence id"}
+  end
+
+  defp parse_atom([]), do: {:error, "an operator needs a licence after it"}
+
+  defp id?(t), do: t not in ["(", ")" | @operators] and t =~ @spdx_id
+
+  # ── 8.1.2 pinned-deps ───────────────────────────────────────────────
+
+  # manifest basename => {lockfiles, how to tell it declares dependencies}
+  @manifests %{
+    "Cargo.toml" => {~w(Cargo.lock), :cargo},
+    "package.json" => {~w(bun.lock bun.lockb deno.lock pnpm-lock.yaml), :npm},
+    "mix.exs" => {~w(mix.lock), :mix},
+    "deno.json" => {~w(deno.lock), :deno},
+    "deno.jsonc" => {~w(deno.lock), :deno},
+    "gleam.toml" => {~w(manifest.toml), :gleam},
+    "Project.toml" => {~w(Manifest.toml), :julia}
+  }
+
+  defp find_8_1_2(repo) do
+    files = files(repo)
+    present = MapSet.new(files)
+
+    for rel <- files,
+        {:ok, {locks, kind}} <- [Map.fetch(@manifests, Path.basename(rel))],
+        not suppressed?(repo, rel, "8.1.2"),
+        text = read(repo, rel),
+        text != nil,
+        declares_deps?(kind, text),
+        not locked?(rel, locks, present),
+        do: {rel, 1, "dependencies declared, no #{Enum.join(locks, " / ")} here or above"}
+  end
+
+  defp locked?(rel, locks, present) do
+    rel
+    |> Path.dirname()
+    |> ancestors()
+    |> Enum.any?(fn dir ->
+      Enum.any?(locks, &MapSet.member?(present, if(dir == ".", do: &1, else: Path.join(dir, &1))))
+    end)
+  end
+
+  defp ancestors("."), do: ["."]
+  defp ancestors(dir), do: [dir | ancestors(Path.dirname(dir))]
+
+  defp declares_deps?(:cargo, text),
+    do:
+      Regex.match?(
+        ~r/^\[(workspace\.)?(dev-|build-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
+        text
+      ) or Regex.match?(~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]/m, text)
+
+  defp declares_deps?(:npm, text) do
+    case Jason.decode(text) do
+      {:ok, %{} = map} ->
+        Enum.any?(~w(dependencies devDependencies optionalDependencies peerDependencies), fn k ->
+          match?(%{} = m when map_size(m) > 0, Map.get(map, k))
+        end)
+
+      _ ->
+        true
+    end
+  end
+
+  defp declares_deps?(:mix, text), do: Regex.match?(~r/defp\s+deps\s+do\s*\[\s*\{/, text)
+
+  defp declares_deps?(:deno, text), do: Regex.match?(~r/"imports"\s*:\s*\{\s*"/, text)
+
+  defp declares_deps?(:gleam, text),
+    do: Regex.match?(~r/^\[(dev-)?dependencies\]\s*\n\s*[a-z_]+\s*=/m, text)
+
+  defp declares_deps?(:julia, text), do: Regex.match?(~r/^\[deps\]\s*\n\s*\w+\s*=/m, text)
+end

@@ -1,0 +1,262 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
+
+defmodule Hypatia.Rules.RsrDetectorsTest do
+  # The frozen-history scope reads HYPATIA_SCOPE_EXCLUDES.
+  use ExUnit.Case, async: false
+
+  alias Hypatia.Rules.RsrDetectors, as: D
+
+  @spdx "# SPDX-License-Identifier: MPL-2.0\n"
+
+  setup do
+    dir = Path.join(System.tmp_dir!(), "rsr-detectors-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+    {:ok, dir: dir}
+  end
+
+  defp put(dir, rel, body) do
+    path = Path.join(dir, rel)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, body)
+  end
+
+  defp paths(id, dir), do: D.findings(id, dir) |> Enum.map(&elem(&1, 0)) |> Enum.sort()
+
+  describe "4.1.1 spdx-headers" do
+    test "a source file with no header fails; one with it passes", %{dir: dir} do
+      put(dir, "ok.sh", "#!/bin/sh\n" <> @spdx <> "echo hi\n")
+      put(dir, "bad.sh", "#!/bin/sh\necho hi\n")
+      put(dir, "notes.adoc", "= Not source\n")
+      assert paths("4.1.1", dir) == ["bad.sh"]
+      assert D.verdict("4.1.1", dir) == :fail
+    end
+
+    test "fixtures, generated output, vendored trees and frozen history are out of scope",
+         %{dir: dir} do
+      put(dir, "test/fixtures/no-spdx.sh", "echo\n")
+      put(dir, "src/App.res.js", "x\n")
+      put(dir, "lib/js/out.js", "x\n")
+      put(dir, "deps/thing/a.ex", "x\n")
+      put(dir, "9-archive/old.sh", "echo\n")
+      assert D.findings("4.1.1", dir) == []
+    end
+
+    test "a source file that is not UTF-8 is judged on its bytes", %{dir: dir} do
+      put(dir, "latin1.sh", "# caf\xE9\n" <> @spdx)
+      put(dir, "latin1-bad.sh", "# caf\xE9\necho\n")
+      assert paths("4.1.1", dir) == ["latin1-bad.sh"]
+    end
+
+    test "a header past line 10 does not count", %{dir: dir} do
+      put(dir, "late.sh", String.duplicate("#\n", 10) <> @spdx)
+      assert paths("4.1.1", dir) == ["late.sh"]
+    end
+  end
+
+  describe "4.1.4 https-only" do
+    test "a plaintext URL to a public host fails", %{dir: dir} do
+      put(dir, "README.adoc", "See http://downloads.example-mirror.org/file.tar\n")
+
+      assert [{"README.adoc", 1, "plaintext URL http://downloads.example-mirror.org/file.tar"}] =
+               D.findings("4.1.4", dir)
+    end
+
+    test "identifiers, loopback, reserved and single-label names pass", %{dir: dir} do
+      put(dir, "a.xml", ~s(<svg xmlns="http://www.w3.org/2000/svg">\n))
+      put(dir, "b.sh", ~s(curl http://localhost:8080/x\ncurl http://127.0.0.1/\n))
+      put(dir, "c.adoc", "http://data.example.net/+ and http://api.internal:9000\n")
+      put(dir, "compose.yaml", "url: http://rust-api:8080/api/v1\n")
+      put(dir, "d.json", ~s({"$schema": "http://json-schema.org/draft-07/schema#"}\n))
+      put(dir, "e.sh", ~s(grep -E 'http://[^l]' f\nsed 's|http://www.w3.org|x|'\n))
+      put(dir, "f.sh", "curl http://[::1]:4000/\n")
+      assert D.findings("4.1.4", dir) == []
+    end
+
+    test "licence texts and test trees are out of scope", %{dir: dir} do
+      put(dir, "LICENSE", "http://mozilla.org/MPL/2.0/\n")
+      put(dir, "LICENSES/MPL-2.0.txt", "http://mozilla.org/MPL/2.0/\n")
+      put(dir, "tests/refuse.sh", "check http://evil.example-host.com refused\n")
+      assert D.findings("4.1.4", dir) == []
+    end
+
+    test "an allow directive with a reason, on the line or above, leaves the line out",
+         %{dir: dir} do
+      put(dir, "doc.adoc", """
+      # hypatia: allow content_patterns/http_in_docs -- this tests the redirect to HTTPS
+      curl -I http://axel-protocol.org
+      curl -I http://other-site.org # hypatia: allow rsr/4.1.4 -- redirect check
+      """)
+
+      assert D.findings("4.1.4", dir) == []
+    end
+
+    test "an allow directive without a reason, or for another rule, does not", %{dir: dir} do
+      put(dir, "doc.adoc", """
+      # hypatia: allow rsr/4.1.4
+      curl http://one-site.org
+      # hypatia: allow rsr/4.1.5 -- wrong criterion
+      curl http://two-site.org
+      """)
+
+      assert D.findings("4.1.4", dir) |> Enum.map(&elem(&1, 1)) == [2, 4]
+    end
+  end
+
+  describe "4.1.5 no-weak-hash" do
+    test "calls fail; comments and messages that name the tool do not", %{dir: dir} do
+      put(dir, "a.sh", @spdx <> "h=$(printf x | sha1sum)\n")
+      put(dir, "b.ex", @spdx <> ":crypto.hash(:md5, data)\n")
+      put(dir, "c.sh", @spdx <> "# needs sha1sum or openssl\necho 'install md5sum' >&2\n")
+      put(dir, "d.ex", @spdx <> ":crypto.hash(:sha256, data)\n")
+      assert paths("4.1.5", dir) == ["a.sh", "b.ex"]
+    end
+
+    test "a justified non-security use can be allowed", %{dir: dir} do
+      put(dir, "uuid5.sh", """
+      #{@spdx}# hypatia: allow rsr/4.1.5 -- UUIDv5 is defined over SHA-1 (RFC 9562); not a security use
+      printf '%s' "$ns$name" | sha1sum
+      """)
+
+      assert D.findings("4.1.5", dir) == []
+    end
+  end
+
+  describe "6.1.5 no-silent-skip" do
+    test "a build recipe that turns a missing tool into success fails", %{dir: dir} do
+      put(dir, "Justfile", """
+      #{@spdx}
+      sbom:
+          @command -v syft >/dev/null && syft . || echo "syft not found"
+
+      test:
+          cargo test || echo "tests skipped"
+      """)
+
+      assert D.findings("6.1.5", dir) |> Enum.map(&elem(&1, 1)) == [4, 7]
+    end
+
+    test "diagnostic recipes may print a failure; a loud failure is not silent", %{dir: dir} do
+      put(dir, "Justfile", """
+      #{@spdx}
+      doctor:
+          @command -v just >/dev/null && echo ok || echo "[FAIL] just not found"
+
+      help recipe="":
+          just --show "{{recipe}}" 2>/dev/null || echo "Recipe not found"
+
+      build:
+          cargo build || { echo "build failed"; exit 1; }
+      """)
+
+      assert D.findings("6.1.5", dir) == []
+    end
+
+    test "a Mustfile check that passes when its tool is absent fails", %{dir: dir} do
+      put(dir, "Mustfile", """
+      checks:
+        - name: version-floor
+          run: "bash -c 'command -v just >/dev/null || exit 0; just --version'"
+      """)
+
+      assert [{"Mustfile", 3, _}] = D.findings("6.1.5", dir)
+    end
+  end
+
+  describe "7.1.3 spdx-audit" do
+    setup %{dir: dir} do
+      put(dir, "LICENSES/MPL-2.0.txt", "text\n")
+      put(dir, "LICENSES/CC-BY-SA-4.0.txt", "text\n")
+      :ok
+    end
+
+    test "ids with a LICENSES/ text pass, whatever comment syntax carries them", %{dir: dir} do
+      put(dir, "a.sh", "# SPDX-License-Identifier: MPL-2.0\n")
+      put(dir, "b.v", "(* SPDX-License-Identifier: MPL-2.0 *)\n")
+      put(dir, "c.adoc", "// SPDX-License-Identifier: CC-BY-SA-4.0\n")
+      put(dir, "d.adoc", "*SPDX-License-Identifier: CC-BY-SA-4.0*\n")
+      put(dir, "e.html", "<!-- SPDX-License-Identifier: MPL-2.0 -->\n")
+      put(dir, "f.json", ~s({\n  "_spdx": "SPDX-License-Identifier: MPL-2.0 — the schema",\n}\n))
+      put(dir, "g.agda", "{- SPDX-License-Identifier: MPL-2.0 -}\n")
+      put(dir, "h.ex", "# SPDX-License-Identifier: (MPL-2.0 OR CC-BY-SA-4.0)\n")
+      assert D.findings("7.1.3", dir) == []
+    end
+
+    test "a scrambled id or prose in the expression fails", %{dir: dir} do
+      put(dir, "a.sh", "# SPDX-License-Identifier: CC-SA-BY-4.0\n")
+      put(dir, "b.sh", "# SPDX-License-Identifier: MPL-2.0-or-later\n")
+      put(dir, "c.sh", "# SPDX-License-Identifier: MPL-2.0 (code)\n")
+      put(dir, "d.sh", "# SPDX-License-Identifier: MPL-2.0 AND\n")
+
+      assert %{
+               "a.sh" => "no LICENSES/ text for CC-SA-BY-4.0",
+               "b.sh" => "no LICENSES/ text for MPL-2.0-or-later",
+               "c.sh" => "malformed SPDX expression \"MPL-2.0 (code)\": unexpected \"(\"",
+               "d.sh" =>
+                 "malformed SPDX expression \"MPL-2.0 AND\": an operator needs a licence after it"
+             } = Map.new(D.findings("7.1.3", dir), fn {p, _, d} -> {p, d} end)
+
+      assert paths("7.1.3", dir) == ["a.sh", "b.sh", "c.sh", "d.sh"]
+    end
+
+    test "a tag quoted mid-line, and template placeholders, are not headers", %{dir: dir} do
+      put(dir, "check.sh", ~s(grep -q "SPDX-License-Identifier:" "$f"\n))
+      put(dir, "rows.jsonl", ~s({"note": "the header says SPDX-License-Identifier: CC-SA-"}\n))
+      put(dir, "x.sh.tmpl", "# SPDX-License-Identifier: __LICENSE__\n")
+      assert D.findings("7.1.3", dir) == []
+    end
+  end
+
+  describe "8.1.2 pinned-deps" do
+    test "a manifest with dependencies needs a lockfile here or above", %{dir: dir} do
+      put(dir, "package.json", ~s({"dependencies": {"a": "1"}}))
+      put(dir, "bun.lock", "{}")
+      put(dir, "pkg/sub/package.json", ~s({"devDependencies": {"b": "2"}}))
+      put(dir, "tool/Cargo.toml", "[package]\nname = \"t\"\n\n[dependencies]\nserde = \"1\"\n")
+      put(dir, "empty/package.json", ~s({"name": "x"}))
+      assert paths("8.1.2", dir) == ["tool/Cargo.toml"]
+    end
+  end
+
+  describe "6.1.4 workflow-hardened" do
+    test "a workflow with no permissions block fails; a hardened one passes", %{dir: dir} do
+      put(dir, ".github/workflows/ok.yml", """
+      #{@spdx}name: ok
+      on: [push]
+      permissions:
+        contents: read
+      jobs:
+        a:
+          runs-on: ubuntu-latest
+          timeout-minutes: 5
+          steps:
+            - run: echo hi
+      """)
+
+      assert D.findings("6.1.4", dir) == []
+
+      put(dir, ".github/workflows/bad.yml", """
+      #{@spdx}name: bad
+      on: [push]
+      jobs:
+        a:
+          runs-on: ubuntu-latest
+          steps:
+            - run: echo hi
+      """)
+
+      assert [{".github/workflows/bad.yml", _, "WH002" <> _} | _] = D.findings("6.1.4", dir)
+    end
+  end
+
+  test "frozen history follows HYPATIA_SCOPE_EXCLUDES", %{dir: dir} do
+    put(dir, "attic/old.sh", "echo\n")
+    put(dir, "9-archive/old.sh", "echo\n")
+    assert paths("4.1.1", dir) == ["attic/old.sh"]
+
+    System.put_env("HYPATIA_SCOPE_EXCLUDES", "attic/")
+    on_exit(fn -> System.delete_env("HYPATIA_SCOPE_EXCLUDES") end)
+    assert paths("4.1.1", dir) == ["9-archive/old.sh"]
+  end
+end

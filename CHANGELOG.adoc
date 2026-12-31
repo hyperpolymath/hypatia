@@ -16,6 +16,19 @@ The pull request security scan now reports reviewer coverage alongside the
 scan result. A separate publisher handles fork summaries. Missing DEED and K9
 results stay indeterminate.
 
+==== RSR: seven criteria are now detected, not left unverified (2026-12-31)
+
+`Hypatia.Rules.RsrDetectors` decides `4.1.1` (SPDX headers), `4.1.4` (HTTPS only),
+`4.1.5` (no MD5 or SHA-1), `6.1.4` (workflows hardened, from WH001-WH003,
+WH008, WH009 and WH012), `6.1.5` (no silent skip in build and test recipes),
+`7.1.3` (SPDX expressions parse and every licence has a text in `LICENSES/`)
+and `8.1.2` (a lockfile for every manifest that declares dependencies). These
+were `unverified` on every repository. They now pass or fail, so a scorecard can
+gain failures it did not show before. Scope: tracked files, without vendored,
+generated, fixture or frozen-history trees. A line can be allowed with
+`hypatia: allow rsr/<id> -- <reason>`. A detector that crashes reports
+`unverified`. The licence findings are reports only.
+
 === Fixed
 
 RE001 matches URLs and runner allowlists ending in a DNS root dot against
