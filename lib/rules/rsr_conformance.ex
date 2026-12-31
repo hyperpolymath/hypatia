@@ -28,12 +28,18 @@ defmodule Hypatia.Rules.RsrConformance do
        live scanner run once per score (`delegated_index/1` →
        `Hypatia.CLI.collect_findings/2`): the language bans (carve-out-aware,
        via `cicd_rules/banned_language_file`) and SHA-pinning (via
-       `workflow_audit/{unpinned_action,invalid_actions_lock,actions_lock_stale}`). Mapping is keyed on
+       `workflow_audit/{unpinned_action,invalid_actions_lock,actions_lock_stale}`), and
+       workflow hardening (`6.1.4`: `workflow_hardening/*` at `warn` or above,
+       and `workflow_audit/missing_permissions`). Mapping is keyed on
        *observed* `(module,type)` finding keys, which deliberately do NOT match
        the SSOT's aspirational `detect` strings.
     2. **File-presence/parse tranche** — a built-in table for community-health
        files, the descriptile substrate, workflows, REUSE dir, guix stub.
-    3. Everything else — `detect = "manual"`, intrinsically external criteria
+    3. **Content** — `Hypatia.RsrContent` reads the tracked files for SPDX headers
+       (`4.1.1`, `7.1.3`), plaintext HTTP (`4.1.4`), weak hashes (`4.1.5`), silent
+       skips (`6.1.5`) and unlocked dependencies (`8.1.2`). It answers
+       `:unverified` where a scan cannot decide.
+    4. Everything else — `detect = "manual"`, intrinsically external criteria
        (OpenSSF Scorecard `4.2.x`), and flag-only licence (`7.1.1`) — is
        returned `:unverified`, counted in `automatable_coverage`, and **never**
        silently passed.
@@ -83,6 +89,7 @@ defmodule Hypatia.Rules.RsrConformance do
     caps = declared_capabilities(repo_path)
     weights = criterion_weights(catalogue)
     delegated = delegated_index(repo_path)
+    content = Hypatia.RsrContent.assess(repo_path, http_docs(delegated))
 
     openssf =
       case Keyword.fetch(options, :openssf_repository) do
@@ -103,6 +110,9 @@ defmodule Hypatia.Rules.RsrConformance do
             c.id == "9.1.4" and applicable?(c, caps) and options[:standards_pages] == true ->
               Hypatia.StandardsPages.verify(repo_path, options[:source_commit])
 
+            is_map_key(content, c.id) and applicable?(c, caps) ->
+              content |> Map.fetch!(c.id) |> elem(0)
+
             true ->
               evaluate(c, repo_path, caps, delegated, openssf)
           end
@@ -114,7 +124,8 @@ defmodule Hypatia.Rules.RsrConformance do
           gate: c.gate,
           detect: c.detect,
           weight: Map.get(weights, c.id, 0.0),
-          verdict: verdict
+          verdict: verdict,
+          evidence: evidence(c.id, verdict, content, delegated)
         }
       end)
 
@@ -433,12 +444,21 @@ defmodule Hypatia.Rules.RsrConformance do
   # aspirational `detect` strings — drive the mapping (the two disagree):
   #   * language bans  -> cicd_rules/banned_language_file, keyed by file ext,
   #     already carve-out-filtered by the scanner;
-  #   * SHA pinning    -> workflow_audit/{unpinned_action,invalid_actions_lock,actions_lock_stale}.
+  #   * SHA pinning    -> workflow_audit/{unpinned_action,invalid_actions_lock,actions_lock_stale};
+  #   * hardening      -> workflow_hardening/* at warn or above, plus
+  #     workflow_audit/missing_permissions, which `collect_findings/2` keeps in
+  #     place of WH002's "absent" form when both families run;
+  #   * HTTP in prose  -> content_patterns/http_in_docs, read by RsrContent.
   # An unavailable scan cannot establish a clean result.
   defp delegated_index(repo) do
     if File.dir?(repo) do
       repo
-      |> Hypatia.CLI.collect_findings([:cicd_rules, :workflow_audit])
+      |> Hypatia.CLI.collect_findings([
+        :cicd_rules,
+        :workflow_audit,
+        :workflow_hardening,
+        :content_patterns
+      ])
       |> index_findings()
     else
       :unavailable
@@ -467,14 +487,45 @@ defmodule Hypatia.Rules.RsrConformance do
           ]
       end)
 
-    %{banned_exts: banned_exts, unpinned: unpinned?}
+    unhardened =
+      for f <- findings,
+          (f.rule_module == "workflow_hardening" and f.severity in ~w(critical high warn)) or
+            (f.rule_module == "workflow_audit" and f.type == "missing_permissions"),
+          do: "#{f.file}: #{f.type}"
+
+    http_docs =
+      for f <- findings,
+          f.rule_module == "content_patterns" and f.type == "http_in_docs",
+          do: "#{f.file}:#{f.line}"
+
+    %{
+      banned_exts: banned_exts,
+      unpinned: unpinned?,
+      unhardened: Enum.sort(unhardened),
+      http_docs: http_docs
+    }
+  end
+
+  defp http_docs(%{http_docs: hits}), do: hits
+  defp http_docs(:unavailable), do: :unavailable
+
+  # What decided a verdict, for the detectors that can say. A pass, or a
+  # criterion that is not applicable, has none.
+  defp evidence(_id, verdict, _content, _delegated) when verdict in [:pass, :na], do: []
+  defp evidence("6.1.4", _verdict, _content, %{unhardened: hits}), do: hits
+
+  defp evidence(id, _verdict, content, _delegated) do
+    case content do
+      %{^id => {_, evidence}} -> evidence
+      _ -> []
+    end
   end
 
   # Verdict for a delegated criterion, or `:skip` if this criterion is not
   # delegated. A language ban PASSES iff the scanner emitted no
   # banned_language_file finding for that extension (no such file, or every
   # such file is inside an approved carve-out — both are compliant).
-  defp delegated_verdict(id, :unavailable) when id in ~w(4.1.3 5.1.1 5.1.2 5.1.3 5.1.5),
+  defp delegated_verdict(id, :unavailable) when id in ~w(4.1.3 5.1.1 5.1.2 5.1.3 5.1.5 6.1.4),
     do: :unverified
 
   defp delegated_verdict("5.1.1", d), do: ban_verdict(d, [".py"])
@@ -483,6 +534,7 @@ defmodule Hypatia.Rules.RsrConformance do
   defp delegated_verdict("5.1.5", d), do: ban_verdict(d, [".go"])
   defp delegated_verdict("4.1.3", %{unpinned: true}), do: :fail
   defp delegated_verdict("4.1.3", %{unpinned: false}), do: :pass
+  defp delegated_verdict("6.1.4", %{unhardened: [_ | _]}), do: :fail
   defp delegated_verdict(_, _), do: :skip
 
   defp ban_verdict(%{banned_exts: exts}, wanted) do
@@ -536,6 +588,9 @@ defmodule Hypatia.Rules.RsrConformance do
       "6.1.1" => &workflows_present/1,
       "6.1.2" => present(".github/workflows/hypatia-scan.yml"),
       "6.1.3" => present(".github/workflows/governance.yml"),
+      # Reached only when the scanner found nothing against the workflows. With no
+      # workflow there was nothing to find.
+      "6.1.4" => fn repo -> if workflows_present(repo) == :pass, do: :pass, else: :unverified end,
       "6.1.6" => &dependabot_valid/1,
       "6.2.1" => present(".github/workflows/dogfood-gate.yml"),
       # Language bans 5.1.1/5.1.2/5.1.3/5.1.5 and SHA-pinning 4.1.3 are handled

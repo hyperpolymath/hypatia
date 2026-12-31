@@ -158,6 +158,20 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
     unless unverified == [] do
       shell.info("  unverified (applicable): " <> Enum.map_join(unverified, ", ", & &1.id))
     end
+
+    for %{evidence: [_ | _] = evidence} = r <- fails ++ unverified do
+      shell.info("  #{r.id} #{r.name} (#{r.verdict}): " <> sample(evidence))
+    end
+  end
+
+  @evidence_shown 5
+  defp sample(evidence) do
+    more = length(evidence) - @evidence_shown
+
+    shown =
+      evidence |> Enum.take(@evidence_shown) |> Enum.map_join("; ", &Hypatia.Walk.printable/1)
+
+    if more > 0, do: "#{shown}; and #{more} more", else: shown
   end
 
   @scorecard_file "rsr-scorecard_praxis.deed"
