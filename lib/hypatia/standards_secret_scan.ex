@@ -4,10 +4,16 @@ defmodule Hypatia.StandardsSecretScan do
   @repo "metadatastician/standards"
   @api "https://api.github.com/repos/" <> @repo <> "/actions"
   @workflow ".github/workflows/secret-scanner.yml"
+  # The reviewed revisions of the two workflow files. An unreviewed one supplies no
+  # evidence, so a change to either file in standards needs its digest added here
+  # after someone has read the change and found the same scans still gate.
   @policy %{
-    @workflow => "2e0567aa3b09032c5b7053fb8c9b26a74a8d78efe8a025858720bedc60fb394b",
-    ".github/workflows/secret-scanner-reusable.yml" =>
-      "78313b53ff2958390264b356aef62368fbb4c737c8c96fe1b9c598423dcc093f"
+    @workflow => ["2e0567aa3b09032c5b7053fb8c9b26a74a8d78efe8a025858720bedc60fb394b"],
+    ".github/workflows/secret-scanner-reusable.yml" => [
+      "78313b53ff2958390264b356aef62368fbb4c737c8c96fe1b9c598423dcc093f",
+      # standards 0d8cfdb9 (#1887): adds one step that checks the staged baseline.
+      "eac4b7aa97c081306d8e10d58f63b95469109ae4287cd564d030894e9478939e"
+    ]
   }
   @jobs %{
     "scan / rust-secrets" => ["Check for hardcoded secrets in Rust"],
@@ -23,12 +29,12 @@ defmodule Hypatia.StandardsSecretScan do
   def verify(repo, revision) do
     with true <- Hypatia.ScorecardIngestor.assessed_revision?(repo, @repo, revision),
          true <-
-           Enum.all?(@policy, fn {path, digest} ->
+           Enum.all?(@policy, fn {path, digests} ->
              case System.cmd("git", ["show", revision <> ":" <> path],
                     cd: repo,
                     stderr_to_stdout: true
                   ) do
-               {bytes, 0} -> Base.encode16(:crypto.hash(:sha256, bytes), case: :lower) == digest
+               {bytes, 0} -> Base.encode16(:crypto.hash(:sha256, bytes), case: :lower) in digests
                _ -> false
              end
            end),
