@@ -124,9 +124,33 @@ Omitting `fail-under` publishes the scorecard and exits `0` even when the tier
 is low or the scorecard is provisional. When you do set it, the tier/score/
 provisional outputs are published *before* the job fails, so a red run still
 tells you what it scored. That is deliberate: the scorecard is the
-product; the tier gate is a policy each repository adopts when it is ready. A
-*provisional* scorecard (automatable coverage < 100%) never satisfies
-`--fail-under`, whatever tier it reports.
+product; the tier gate is a policy each repository adopts when it is ready.
+
+`--fail-under T` passes only when the tier is at least `T` *and* coverage is
+firm through `T`: every applicable criterion whose own tier is `T` or below has
+a verdict. The report prints this as `firm-through=`. An unverified criterion of
+a higher tier does not block a lower claim, so an unverified rhodium-tier
+criterion does not block Gold, but any unverified criterion at or below `T`
+does. A scorecard can therefore be `provisional` (overall coverage below 100%)
+and still hold a firm Gold.
+
+== Rule 4 — attestations decide judgements, never detections
+
+Some criteria are judgements: `detect = "manual"`, and the flag-only licence
+classification `7.1.1`. An owner may decide them in an `rsr-attestations`
+praxis deed passed with `--attestations PATH` (format and every acceptance rule:
+`Hypatia.RsrAttestation`). Each attestation is bound to its criterion's
+catalogue record and to the content of that criterion's evidence files. It
+lapses when either changes, or after at most 366 days.
+
+The oracle cannot know who wrote the deed. An attestation counts only when the
+caller supplies the authority, `--attestation-repository OWNER/REPO` and
+`--attestation-reviewer LOGIN`, and the attestation names both. Establish that
+authority outside the oracle, for example in a gate that checks the commit that
+last changed the deed is verified and authored by a code owner. With no
+authority supplied, attestations are reported as ignored and change nothing.
+A detector always wins: once a criterion has one, its attestation is ignored.
+An accepted verdict is published as `:basis attested`, never as a detection.
 
 == Local use
 
@@ -146,4 +170,5 @@ mix hypatia.rsr_score /path/to/repo \
 ----
 
 Options: `--ssot PATH`, `--standards PATH` (root of a standards checkout),
-`--write`, `--fail-under bronze|silver|gold|rhodium`.
+`--write`, `--fail-under bronze|silver|gold|rhodium`, `--attestations PATH`,
+`--attestation-repository OWNER/REPO`, `--attestation-reviewer LOGIN`.

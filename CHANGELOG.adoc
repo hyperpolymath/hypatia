@@ -16,6 +16,23 @@ The pull request security scan now reports reviewer coverage alongside the
 scan result. A separate publisher handles fork summaries. Missing DEED and K9
 results stay indeterminate.
 
+==== RSR: a firm tier needs firm coverage only up to that tier; owner attestations (2026-12-31)
+
+`mix hypatia.rsr_score --fail-under T` used to refuse any provisional
+scorecard, so no repository could ever pass `--fail-under gold`: four criteria
+are judgements by design (`5.2.1`, `7.1.1`, `7.2.1`, `10.1.2`), and two of them
+are rhodium-tier. It now requires the tier and firm coverage through `T`. Every
+applicable criterion of tier `T` or below must have a verdict, and the report
+prints `firm-through=`. Higher-tier gaps no longer block a lower claim.
+
+A judgement criterion (`manual`, or flag-only `7.1.1`) can take its verdict from
+an owner attestation in an `rsr-attestations` praxis deed (`--attestations`,
+`Hypatia.RsrAttestation`). Each attestation is bound to the criterion's record
+and the content of its evidence files, and lasts at most 366 days. It counts
+only for an authority the caller supplies (`--attestation-repository`,
+`--attestation-reviewer`) and never over a detector. It is published as
+`:basis attested`.
+
 === Fixed
 
 RE001 matches URLs and runner allowlists ending in a DNS root dot against
