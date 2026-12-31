@@ -372,6 +372,11 @@ defmodule Hypatia.Rules.RsrConformance do
   # Thresholds come from the catalogue's [tiers] block. Rhodium additionally
   # requires every applicable rhodium-tier criterion to pass — and, like any
   # firm claim, full coverage; a provisional run therefore caps at gold.
+  #
+  # Gold is 100% of every applicable criterion, rhodium-tier ones included (owner
+  # ruling 2026-12-31). RSR-SPEC-v2 5.1 calls Rhodium "Gold plus" those criteria,
+  # which can be read as leaving them out of Gold; that reading was put to the
+  # owner and declined. An unverified one keeps the scorecard provisional.
   defp tier_for(score, provisional, results, tiers) do
     bronze = threshold(tiers, "bronze", 75)
     silver = threshold(tiers, "silver", 90)

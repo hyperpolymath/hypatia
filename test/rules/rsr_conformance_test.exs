@@ -99,6 +99,44 @@ defmodule Hypatia.Rules.RsrConformanceTest do
       assert sc.provisional == false
     end
 
+    # Owner ruling 2026-12-31: Gold counts the rhodium-tier criteria.
+    test "a failing or unverified rhodium criterion keeps a repo from a firm gold", %{
+      tmp_dir: tmp
+    } do
+      mk!(tmp, "README.adoc")
+
+      card = fn id ->
+        text =
+          String.replace(
+            @synthetic,
+            ~s(id = "2.1.3", name = "security-md"),
+            ~s(id = "#{id}", name = "r")
+          )
+
+        text =
+          String.replace(
+            text,
+            ~s(desc = "SECURITY.md", tier = "bronze"),
+            ~s(desc = "r", tier = "rhodium")
+          )
+
+        text = text |> String.split("[[category]]") |> Enum.take(2) |> Enum.join("[[category]]")
+        {:ok, catalogue} = RsrCriteria.load_text(text)
+        assert [_, %{id: ^id, tier: "rhodium"}] = catalogue.criteria
+        {:ok, sc} = RsrConformance.score(catalogue, tmp)
+        sc
+      end
+
+      # 2.1.3 (SECURITY.md) is absent, so it fails; 99.9.9 has no detector.
+      failing = card.("2.1.3")
+      assert failing.score == 50.0
+      refute failing.tier in ["gold", "rhodium"]
+
+      unverified = card.("99.9.9")
+      assert unverified.automatable_coverage == 0.5
+      assert unverified.provisional == true
+    end
+
     test "declared capabilities activate gated criteria", %{tmp_dir: tmp} do
       mk!(tmp, "x_chora.deed", """
       ;; SPDX-License-Identifier: MPL-2.0
