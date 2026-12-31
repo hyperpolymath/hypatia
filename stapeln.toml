@@ -78,7 +78,7 @@ entrypoint = ["/app/hypatia/bin/hypatia"]
 cmd = ["start"]
 user = "nonroot"
 expose = [9090]
-env = { MIX_ENV = "prod", RELEASE_NODE = "hypatia@127.0.0.1", RELEASE_COOKIE = "hypatia_cookie" }
+env = { MIX_ENV = "prod", RELEASE_DISTRIBUTION = "none" }
 healthcheck = { cmd = "curl -f http://localhost:9090/health || exit 1", interval = "30s", timeout = "5s", retries = 3 }
 
 # ══════════════════════════════════════════════════════════════
