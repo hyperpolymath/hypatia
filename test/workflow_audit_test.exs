@@ -846,10 +846,15 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
             - *send
       """
 
-      report = WorkflowAudit.audit(["instant-sync.yml"], %{"instant-sync.yml" => wf}, partial: true)
+      report =
+        WorkflowAudit.audit(["instant-sync.yml"], %{"instant-sync.yml" => wf}, partial: true)
+
       findings = Enum.filter(report.findings, &(Map.get(&1, :rule) == "WF017"))
 
-      assert [%{line: 4, secret: "FARM_DISPATCH_TOKEN"}, %{line: 5, secret: "FARM_DISPATCH_TOKEN"}] =
+      assert [
+               %{line: 4, secret: "FARM_DISPATCH_TOKEN"},
+               %{line: 5, secret: "FARM_DISPATCH_TOKEN"}
+             ] =
                findings
     end
 

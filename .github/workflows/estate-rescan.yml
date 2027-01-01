@@ -295,10 +295,8 @@ jobs:
           set -euo pipefail
           git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/hyperpolymath/verisimdb-data.git" "$RUNNER_TEMP/verisimdb-data"
 
-      - name: Commit refreshed scans
-        id: commit_scans
-        env:
-          SCANNED: ${{ needs.scan.outputs.scanned }}
+      - name: Stage refreshed scans and check for changes
+        id: stage_scans
         run: |
           set -euo pipefail
           DATA="$RUNNER_TEMP/verisimdb-data"
@@ -313,11 +311,11 @@ jobs:
             exit 0
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
-          git commit -m "scan: estate rescan ($SCANNED repos, panic-attack refresh)"
 
       - name: Publish to verisimdb-data (two signed, squash-merged PRs)
-        if: steps.commit_scans.outputs.changed == 'true'
+        if: steps.stage_scans.outputs.changed == 'true'
         env:
+          SCANNED: ${{ needs.scan.outputs.scanned }}
           GH_TOKEN: ${{ secrets.VERISIMDB_DATA_PUBLISH_PAT }}
           RUN_ID: ${{ github.run_id }}
         run: |
@@ -325,6 +323,8 @@ jobs:
           DATA="$RUNNER_TEMP/verisimdb-data"
           REPO="hyperpolymath/verisimdb-data"
           cd "$DATA"
+          # Keep the commit with its publication. Local Git needs no API token.
+          env -u GH_TOKEN git commit -m "scan: estate rescan ($SCANNED repos, panic-attack refresh)"
 
           # WHY TWO PRs, AND WHY SQUASH.
           #
