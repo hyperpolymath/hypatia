@@ -29,9 +29,19 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
       clean checkout and published revision must match. The default is offline.
     * `--standards-secret-scan`  verify the completed full-history GitHub Actions scan for the assessed standards revision.
     * `--standards-pages` fetch and compare the published standards records for criterion 9.1.4. Requires `--source-commit`.
-    * `--fail-under T` exit non-zero unless tier >= T (`bronze|silver|gold|rhodium`);
-      the dogfood gate uses `--fail-under gold`. A *provisional* scorecard never
-      satisfies `--fail-under` (no firm tier claim from partial coverage).
+    * `--attestations PATH` an `rsr-attestations` praxis deed of owner verdicts for
+      criteria no detector can decide (`Hypatia.RsrAttestation`). Read and
+      reported; an attestation COUNTS only with both of the next two options, which
+      the caller must establish independently (for example, a gate that checked who
+      committed the deed). Detectors always win over an attestation.
+    * `--attestation-repository OWNER/REPO` and `--attestation-reviewer LOGIN` the
+      authority an attestation must name.
+    * `--fail-under T` exit non-zero unless tier >= T (`bronze|silver|gold|rhodium`)
+      AND coverage is firm through T: every applicable criterion whose own tier is
+      at or below T has a verdict, detected or attested. An unverified criterion
+      of a higher tier does not block a lower claim (an unverified rhodium-tier
+      criterion does not block Gold); any unverified criterion at or below T does.
+      The dogfood gate uses `--fail-under gold`.
 
   This is the CLI the template dogfood gate and estate corpus run both call.
   """
@@ -54,6 +64,9 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
           openssf_repository: :string,
           standards_pages: :boolean,
           standards_secret_scan: :boolean,
+          attestations: :string,
+          attestation_repository: :string,
+          attestation_reviewer: :string,
           fail_under: :string
         ]
       )
@@ -70,7 +83,10 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
     if opts[:standards_secret_scan] && !opts[:source_commit],
       do: Mix.raise("--standards-secret-scan requires --source-commit")
 
+    authority = attestation_authority(opts)
+
     with {:ok, catalogue} <- RsrCriteria.load(ssot),
+         {:ok, attestations} <- load_attestations(opts[:attestations]),
          {:ok, sc} <-
            RsrConformance.score(
              catalogue,
@@ -80,7 +96,7 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
                :source_commit,
                :standards_pages,
                :standards_secret_scan
-             ])
+             ]) ++ [attestations: attestations, attestation_authority: authority]
            ) do
       report(sc)
       if opts[:write], do: write_scorecard(repo, sc, opts[:source_commit])
@@ -89,6 +105,31 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
       {:error, reason} ->
         Mix.shell().error("rsr_score: #{inspect(reason)} (ssot=#{ssot})")
         exit({:shutdown, 1})
+    end
+  end
+
+  defp attestation_authority(opts) do
+    case {opts[:attestation_repository], opts[:attestation_reviewer]} do
+      {nil, nil} ->
+        nil
+
+      {repo, reviewer} when is_binary(repo) and is_binary(reviewer) ->
+        if opts[:attestations] == nil,
+          do: Mix.raise("--attestation-repository/--attestation-reviewer need --attestations")
+
+        %{repository: repo, reviewer: reviewer}
+
+      _ ->
+        Mix.raise("--attestation-repository and --attestation-reviewer go together")
+    end
+  end
+
+  defp load_attestations(nil), do: {:ok, []}
+
+  defp load_attestations(path) do
+    case Hypatia.RsrAttestation.load(path) do
+      {:ok, list} -> {:ok, list}
+      {:error, reason} -> {:error, "attestations #{path}: #{reason}"}
     end
   end
 
@@ -135,7 +176,7 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
 
     shell.info(
       "  tier=#{sc.tier}  score=#{sc.score}%  coverage=#{round(sc.automatable_coverage * 100)}%" <>
-        "  provisional=#{sc.provisional}  profile=#{sc.profile_present}"
+        "  provisional=#{sc.provisional}  firm-through=#{sc.firm_through}  profile=#{sc.profile_present}"
     )
 
     tally = Enum.frequencies_by(sc.results, & &1.verdict)
@@ -157,6 +198,19 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
 
     unless unverified == [] do
       shell.info("  unverified (applicable): " <> Enum.map_join(unverified, ", ", & &1.id))
+    end
+
+    attested = Enum.filter(sc.results, &(&1.basis == :attested))
+
+    unless attested == [] do
+      shell.info(
+        "  attested (by owner, not detected): " <>
+          Enum.map_join(attested, ", ", &"#{&1.id}=#{&1.verdict}")
+      )
+    end
+
+    for {id, why} <- sc.attestations_ignored do
+      shell.info("  attestation ignored: #{id}: #{why}")
     end
   end
 
@@ -193,10 +247,10 @@ defmodule Mix.Tasks.Hypatia.RsrScore do
     got = Map.get(@tier_rank, sc.tier, 0)
 
     cond do
-      sc.provisional ->
+      Map.get(@tier_rank, sc.firm_through, 0) < want ->
         Mix.shell().error(
-          "FAIL: scorecard is provisional (coverage " <>
-            "#{round(sc.automatable_coverage * 100)}% < 100%) — no firm tier claim; " <>
+          "FAIL: coverage is firm only through #{sc.firm_through} — an applicable criterion " <>
+            "at or below #{tier} is unverified, so no firm #{tier} claim; " <>
             "cannot satisfy --fail-under #{tier}"
         )
 
