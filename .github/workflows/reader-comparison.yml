@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hyperpolymath/hypatia
-          ref: 48848b8846bf60a977e063245c02118a69996a0b
+          ref: 26e21eb8c80b28e105fe623cfc9dd68366d7ef30
           path: after
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,6 +89,7 @@ jobs:
             end |> List.flatten()
           inventory = for p <- Path.wildcard("lib/rules/*.ex"),
             hit <- StructuredFormat.scan_content(File.read!(p)), do: {p, hit.line}
+          IO.puts("LOCATIONS #{label} #{inspect(inventory)}")
           IO.puts("SF001 #{label} #{length(inventory)} #{inspect(Enum.frequencies_by(inventory,&elem(&1,0)))}")
           if label == "before" do
             File.write!(out, Jason.encode!(Enum.map(rows, &Tuple.to_list/1)))
