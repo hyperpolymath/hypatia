@@ -13,16 +13,21 @@ defmodule Hypatia.RsrContent do
     * 4.1.1 every tracked source file carries an SPDX header. A `REUSE.toml` can
       supply one from outside the file and is not read, so it turns a miss into
       `:unverified`.
-    * 4.1.4 no `http://` URL in code or configuration. Prose is the scanner's
-      `content_patterns/http_in_docs`, which the caller passes in.
+    * 4.1.4 no `http://` URL in code or configuration, IP-literal hosts
+      included. Prose is the scanner's `content_patterns/http_in_docs`, which
+      the caller passes in; only findings in tracked, in-scope files count.
     * 4.1.5 no MD5 or SHA-1 use. Whether a use is "for security purposes" is a
       judgement, so a hit is `:unverified`, never `:fail`, until its line says
       why it is not one.
-    * 6.1.5 no `|| echo … skip` in a just recipe or a workflow.
+    * 6.1.5 no `|| echo … skip` in a just recipe or a workflow. A handler that
+      goes on to fail (`exit 1`, `false`) is not a skip, on whichever line of
+      the handler the failure sits; an unclosed handler is `:unverified`.
     * 7.1.3 every SPDX header names licences on the SPDX list, or ones whose text
-      the repository ships in `LICENSES/`.
+      the repository ships in `LICENSES/`. A `.license` sidecar's header is
+      judged too, since 4.1.1 accepts the sidecar in place of a header.
     * 8.1.2 every manifest that declares dependencies has a tracked lockfile
-      beside or above it. A manifest of a kind not handled here is `:unverified`.
+      beside or above it. An empty dependency table declares none. A manifest
+      of a kind not handled here is `:unverified`.
 
   A line is exempted by the scanner's own inline directive, under the module name
   `rsr_content`: `# hypatia: allow rsr_content/weak_hash -- <reason>`. The types
@@ -38,9 +43,19 @@ defmodule Hypatia.RsrContent do
   @type verdict :: :pass | :fail | :unverified
   @ids ~w(4.1.1 4.1.4 4.1.5 6.1.5 7.1.3 8.1.2)
 
-  @source_exts ~w(.sh .bash .rs .js .mjs .cjs .ex .exs .erl .zig .idr .agda .adb .ads
-                  .ats .sats .dats .ml .mli .hs .jl .gleam .lean .affine .ncl .v .res .resi .ts)
-  @config_exts ~w(.yml .yaml .toml .json .scm .deed .just .dhall .cfg .ini .conf)
+  # Source in the languages a tracked tree may hold, not only the estate's own:
+  # a file this list misses is a file no detector reads, and a clean scan over
+  # the rest must not pass for it.
+  @source_exts ~w(.sh .bash .zsh .fish .ps1 .bat .cmd .awk .tcl .rs .js .mjs .cjs .jsx
+                  .ts .mts .cts .tsx .vue .svelte .ex .exs .erl .hrl .zig .idr .lidr
+                  .agda .lagda .adb .ads .ats .sats .dats .ml .mli .re .rei .hs .lhs
+                  .purs .elm .jl .gleam .lean .affine .ncl .v .sv .svh .vhd .vhdl .thy
+                  .res .resi .c .h .cc .cpp .cxx .c++ .hh .hpp .hxx .cs .fs .fsx .vb
+                  .java .kt .kts .scala .sc .groovy .clj .cljs .cljc .rkt .scm .ss
+                  .py .pyi .rb .rake .php .pl .pm .lua .r .swift .m .mm .go .dart
+                  .nim .cr .d .pas .f90 .f95 .for .asm .s .sql .hx .sol .move .proto
+                  .graphql .odin .bqn .apl .smt2 .kdb .q)
+  @config_exts ~w(.yml .yaml .toml .json .deed .just .dhall .cfg .ini .conf)
   @config_names ~w(Justfile justfile Mustfile Containerfile Dockerfile)
   # Compiler output, which carries no header of its own.
   @generated ~w(.res.js .bs.js .min.js)
@@ -55,12 +70,17 @@ defmodule Hypatia.RsrContent do
   @spdx_header ~r/^[^A-Za-z0-9]{0,12}SPDX-License-Identifier:[ \t]*([^\r\n]*)/
 
   # Names that are identifiers rather than addresses (XML namespaces, DOCTYPEs),
-  # loopback, and the hosts RFC 2606 and 6761 reserve.
-  @http_url ~r/\bhttp:\/\/(?!localhost(?![\w.-])|127\.0\.0\.1|0\.0\.0\.0|www\.w3\.org\/|www\.apple\.com\/DTDs\/|www\.freedesktop\.org\/standards\/|json-schema\.org\/|(?:[\w-]+\.)*example(?:\.(?:com|org|net))?(?![\w.-])|[\w.-]+\.(?:test|invalid|localhost|local|internal)(?![\w.-]))[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z]/
+  # loopback and private addresses, and the hosts RFC 2606 and 6761 reserve.
+  # The host may be a name, an IPv4 literal or a bracketed IPv6 literal; the
+  # exemptions need a host boundary, so `127.0.0.1.evil.example` is a name.
+  @http_url ~r/\bhttp:\/\/(?!(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})(?![\w.-])|www\.w3\.org\/|www\.apple\.com\/DTDs\/|www\.freedesktop\.org\/standards\/|json-schema\.org\/|(?:[\w-]+\.)*example(?:\.(?:com|org|net))?(?![\w.-])|[\w.-]+\.(?:test|invalid|localhost|local|internal)(?![\w.-]))(?:[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z]|\d{1,3}(?:\.\d{1,3}){3}(?![\w.-])|\[(?!::1\]|fe[89ab][0-9a-f]*:|f[cd][0-9a-f]{2}:)[0-9a-f]*:[0-9a-f:]+\])/i
 
   @weak_hash ~r/(?<!command -v )\b(?:md5|sha1)sum\b|(?<!command -v )\bshasum(?:\s+(?!-a\s*(?:224|256|384|512)|or\b)["$.\/\w-]|\s*(?:[|)`]|$))|\bopenssl\s+(?:dgst\s+(?:-\S+\s+)*-)?(?:md5|sha1)\b|:erlang\.md5\b|:crypto\.hash(?:_init)?\(\s*:(?:md5|sha)\b|createHash\(\s*["'](?:md5|sha-?1)["']|digest\(\s*["']SHA-1["']|\b(?:Md5|Sha1)::|\bhash\.crypto\.(?:legacy\.)?(?:Md5|Sha1)\b|\bcrypto\.hash\.(?:Md5|Sha1)\b/i
 
   @silent_skip ~r/\|\|\s*(?:\{\s*)?(?:echo|printf)\b[^\n]*\bskip(?:s|ped|ping)?\b/i
+  @echo_skip ~r/\b(?:echo|printf)\b[^\n]*\bskip(?:s|ped|ping)?\b/i
+  @handler_open ~r/\|\|\s*\{\s*(?:#.*)?$/
+  @handler_close ~r/(?:^|[;\s])\}(?:\s|;|$)/
   @still_fails ~r/\bexit\s+[1-9]|\bfalse\b/
 
   @lockfiles %{
@@ -92,7 +112,7 @@ defmodule Hypatia.RsrContent do
 
         %{
           "4.1.1" => spdx_present(files, texts),
-          "4.1.4" => https_only(texts, http_docs),
+          "4.1.4" => https_only(files, texts, http_docs),
           "4.1.5" => no_weak_hash(texts),
           "6.1.5" => no_silent_skip(texts),
           "7.1.3" => spdx_resolves(files, texts),
@@ -128,10 +148,15 @@ defmodule Hypatia.RsrContent do
       String.starts_with?(path, ScannerSuppression.frozen_history_prefixes())
   end
 
-  defp text_wanted?(path), do: source?(path) or config?(path) or prose?(path)
+  # A `.license` sidecar is read so 7.1.3 can judge the identifier 4.1.1
+  # accepts it for; it is neither source nor configuration for the rest.
+  defp text_wanted?(path),
+    do: source?(path) or config?(path) or prose?(path) or String.ends_with?(path, ".license")
 
   defp source?(path),
-    do: Path.extname(path) in @source_exts and not String.ends_with?(path, @generated)
+    do:
+      String.downcase(Path.extname(path)) in @source_exts and
+        not String.ends_with?(path, @generated)
 
   defp config?(path),
     do: Path.extname(path) in @config_exts or Path.basename(path) in @config_names
@@ -266,11 +291,24 @@ defmodule Hypatia.RsrContent do
 
   # --- 4.1.4, 4.1.5 and 6.1.5 --------------------------------------------------
 
-  defp https_only(_texts, :unavailable), do: {:unverified, ["the prose scan did not complete"]}
+  defp https_only(_files, _texts, :unavailable),
+    do: {:unverified, ["the prose scan did not complete"]}
 
-  defp https_only(texts, http_docs) do
+  defp https_only(files, texts, http_docs) do
     scanned = only(texts, &((source?(&1) or config?(&1)) and not test_file?(&1)))
-    conclude(:fail, http_docs ++ line_hits(scanned, "http_url", &(&1 =~ @http_url)), scanned)
+
+    # The prose scanner walks the checkout, not git, so its findings are held
+    # to the same tracked, in-scope files as every other detector: an untracked
+    # scratch file is not the repository's. Findings arrive as "path:line".
+    tracked = MapSet.new(files)
+
+    prose =
+      Enum.filter(http_docs, fn finding ->
+        path = String.replace(finding, ~r/:\d+$/, "")
+        MapSet.member?(tracked, path) and not test_file?(path)
+      end)
+
+    conclude(:fail, prose ++ line_hits(scanned, "http_url", &(&1 =~ @http_url)), scanned)
   end
 
   defp no_weak_hash(texts) do
@@ -280,8 +318,100 @@ defmodule Hypatia.RsrContent do
 
   defp no_silent_skip(texts) do
     scanned = only(texts, &recipe?/1)
-    skips? = &(&1 =~ @silent_skip and not (&1 =~ @still_fails))
-    conclude(:fail, line_hits(scanned, "silent_skip", skips?, true), scanned)
+    {fails, unresolved} = silent_skip_hits(scanned)
+
+    cond do
+      fails != [] -> {:fail, Enum.sort(fails)}
+      unresolved != [] -> {:unverified, Enum.sort(unresolved)}
+      true -> conclude(:fail, [], scanned)
+    end
+  end
+
+  # A skip is judged with its whole handler: `|| { echo "cannot skip"` followed
+  # by `exit 1` before the closing brace propagates the failure, so it passes.
+  # A handler that never closes cannot be judged and is `:unverified`, as is a
+  # handler opened on one line whose echo sits on a later one.
+  defp silent_skip_hits(texts) do
+    Enum.reduce(texts, {[], []}, fn
+      {_path, :unreadable}, acc ->
+        acc
+
+      {path, text}, acc ->
+        lines = String.split(text, "\n")
+        numbered = Enum.zip([lines, 1..length(lines), [nil | lines]])
+
+        Enum.reduce(numbered, acc, fn {line, number, previous}, {fails, unresolved} ->
+          cond do
+            exempt?(line, number, previous) ->
+              {fails, unresolved}
+
+            line =~ @silent_skip and not (line =~ @still_fails) ->
+              case handler(lines, number) do
+                :still_fails -> {fails, unresolved}
+                :closed -> {["#{path}:#{number}" | fails], unresolved}
+                :unclosed -> {fails, ["#{path}:#{number}" | unresolved]}
+                :single -> {["#{path}:#{number}" | fails], unresolved}
+              end
+
+            line =~ @handler_open ->
+              case handler_echo(lines, number) do
+                {:skip, echo_number} -> {["#{path}:#{echo_number}" | fails], unresolved}
+                {:unclosed, echo_number} -> {fails, ["#{path}:#{echo_number}" | unresolved]}
+                :none -> {fails, unresolved}
+              end
+
+            true ->
+              {fails, unresolved}
+          end
+        end)
+    end)
+  end
+
+  defp exempt?(line, number, previous) do
+    ScannerSuppression.whole_line_comment?(line, number) or
+      ScannerSuppression.inline_allowed?(line, previous, "rsr_content", "silent_skip")
+  end
+
+  # What follows a `|| echo … skip` line: `:single` when no brace group opens
+  # on it, else whether the group still fails, closes clean, or never closes.
+  defp handler(lines, number) do
+    opening = Enum.at(lines, number - 1)
+
+    if opening =~ ~r/\|\|\s*\{/ and not (opening =~ @handler_close) do
+      rest = Enum.drop(lines, number)
+      closing = Enum.find_index(rest, &(&1 =~ @handler_close))
+      body = if closing, do: Enum.take(rest, closing + 1), else: rest
+
+      cond do
+        is_nil(closing) -> :unclosed
+        Enum.any?(body, &(&1 =~ @still_fails)) -> :still_fails
+        true -> :closed
+      end
+    else
+      :single
+    end
+  end
+
+  # The echo inside a handler opened as `|| {` on its own line, unless the
+  # handler still fails. The echo's own line carries any exemption directive.
+  defp handler_echo(lines, number) do
+    rest = Enum.drop(lines, number)
+    closing = Enum.find_index(rest, &(&1 =~ @handler_close))
+    body = if closing, do: Enum.take(rest, closing + 1), else: rest
+
+    echo =
+      body
+      |> Enum.with_index(number + 1)
+      |> Enum.find(fn {line, echo_number} ->
+        line =~ @echo_skip and not exempt?(line, echo_number, Enum.at(lines, echo_number - 2))
+      end)
+
+    cond do
+      is_nil(echo) -> :none
+      is_nil(closing) -> {:unclosed, elem(echo, 1)}
+      Enum.any?(body, &(&1 =~ @still_fails)) -> :none
+      true -> {:skip, elem(echo, 1)}
+    end
   end
 
   defp line_hits(texts, type, hit?, code_only? \\ false) do
@@ -345,10 +475,57 @@ defmodule Hypatia.RsrContent do
   end
 
   defp declares_deps?("Cargo.toml", text) when is_binary(text),
-    do: text =~ ~r/^\s*\[(?:.+\.)?(?:dev-|build-)?dependencies(?:\..+)?\]/m
+    do: toml_deps?(text, ~w(dependencies dev-dependencies build-dependencies))
 
   defp declares_deps?("gleam.toml", text) when is_binary(text),
-    do: text =~ ~r/^\s*\[(?:dev-)?dependencies\]/m
+    do: toml_deps?(text, ~w(dependencies dev-dependencies))
+
+  # A dependency table declares dependencies only when it holds an entry: an
+  # empty `[dependencies]` has no versions to pin. A sub-table such as
+  # `[dependencies.serde]` is itself an entry, as is one under a target or the
+  # workspace. Comments and blank lines are not entries.
+  defp toml_deps?(text, tables) do
+    {_in_table, found} =
+      text
+      |> String.split("\n")
+      |> Enum.reduce({false, false}, fn line, {in_table, found} ->
+        trimmed = String.trim(line)
+        header = toml_header(trimmed)
+
+        cond do
+          found ->
+            {in_table, true}
+
+          not is_nil(header) ->
+            {header in tables or List.last(String.split(header, ".")) in tables,
+             dep_subtable?(header, tables)}
+
+          in_table and trimmed != "" and not String.starts_with?(trimmed, "#") ->
+            {in_table, true}
+
+          true ->
+            {in_table, false}
+        end
+      end)
+
+    found
+  end
+
+  defp toml_header("[" <> rest) do
+    case String.split(rest, "]", parts: 2) do
+      [name, _] -> name |> String.trim() |> String.trim_leading("[") |> String.trim()
+      _ -> nil
+    end
+  end
+
+  defp toml_header(_line), do: nil
+
+  defp dep_subtable?(header, tables) do
+    segments = String.split(header, ".")
+
+    hd(segments) in ["workspace", "target" | tables] and
+      segments |> Enum.drop(-1) |> Enum.any?(&(&1 in tables))
+  end
 
   defp declares_deps?("mix.exs", text) when is_binary(text), do: text =~ ~r/\{\s*:\w+\s*,/
   defp declares_deps?(_, _), do: false

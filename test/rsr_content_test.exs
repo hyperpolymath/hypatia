@@ -67,6 +67,16 @@ defmodule Hypatia.RsrContentTest do
              }) == {:fail, ["b.rs", "test/c.exs"]}
     end
 
+    test "source in other languages is read, not passed over", %{tmp_dir: tmp} do
+      assert check(tmp, "4.1.1", %{
+               "main.c" => "int main(void) { return 0; }\n",
+               "Main.java" => "class Main {}\n",
+               "app.py" => "print('hi')\n",
+               "ok.cpp" => "// #{@spdx}MPL-2.0\nint x;\n",
+               "ok.go" => "// #{@spdx}MPL-2.0\npackage main\n"
+             }) == {:fail, ["Main.java", "app.py", "main.c"]}
+    end
+
     test "a header past line 20 is not a header", %{tmp_dir: tmp} do
       late = String.duplicate("#\n", 20) <> "# #{@spdx}MPL-2.0\n"
       assert {:fail, ["a.sh"]} = check(tmp, "4.1.1", %{"a.sh" => late})
@@ -104,6 +114,21 @@ defmodule Hypatia.RsrContentTest do
                {:fail, ["a.sh: MPL-2.0-or-later", "b.sh: (empty)", "d.adoc: PMPL-1.0-or-later"]}
     end
 
+    test "a sidecar's identifier is judged, valid or not", %{tmp_dir: tmp} do
+      assert check(tmp, "7.1.3", %{
+               "main.rs" => "fn main() {}\n",
+               "main.rs.license" => "#{@spdx}Not-A-License\n",
+               "README.md" => "<!-- #{@spdx}MIT -->\n"
+             }) == {:fail, ["main.rs.license: Not-A-License"]}
+    end
+
+    test "a valid sidecar alone is a header to check", %{tmp_dir: tmp} do
+      assert check(tmp, "7.1.3", %{
+               "main.c" => "int main(void) { return 0; }\n",
+               "main.c.license" => "SPDX-FileCopyrightText: 2026\n#{@spdx}MPL-2.0\n"
+             }) == {:pass, []}
+    end
+
     test "text about SPDX is not a header, and no header is no evidence", %{tmp_dir: tmp} do
       assert {:unverified, ["no SPDX header to check"]} =
                check(tmp, "7.1.3", %{"a.adoc" => "Write `#{@spdx}anything` first.\n"})
@@ -114,7 +139,10 @@ defmodule Hypatia.RsrContentTest do
     test "passes over namespaces, loopback, reserved hosts and tests", %{tmp_dir: tmp} do
       assert check(tmp, "4.1.4", %{
                "a.js" => "const ns = 'http://www.w3.org/2000/svg', d = 'http://localhost:80';\n",
-               "b.yml" => "u: http://db.internal/x\nv: http://api.example.com\n",
+               "b.yml" =>
+                 "u: http://db.internal/x\nv: http://api.example.com\n" <>
+                   "w: http://127.0.0.1:8080/x\nx: http://192.168.1.1/x\n" <>
+                   "y: http://[::1]/x\nz: http://[fd00::1]/x\n",
                "c.sh" => "grep -E 'http://[^l]' .\n",
                "tests/d.sh" => "curl http://plain.net/\n"
              }) == {:pass, []}
@@ -127,6 +155,14 @@ defmodule Hypatia.RsrContentTest do
              }) == {:fail, ["a.sh:2", "b.yml:1"]}
     end
 
+    test "fails on a plaintext URL with a public IP host", %{tmp_dir: tmp} do
+      assert check(tmp, "4.1.4", %{
+               "fetch.sh" => "curl http://93.184.216.34/artifact\n",
+               "v6.sh" => "curl http://[2001:db8::1]/artifact\n",
+               "named.sh" => "curl http://127.0.0.1.evil.example/\n"
+             }) == {:fail, ["fetch.sh:1", "named.sh:1", "v6.sh:1"]}
+    end
+
     test "a directive exempts the line, and only for its own type", %{tmp_dir: tmp} do
       ok = "# hypatia: allow rsr_content/http_url -- checks the redirect\n"
       other = "# hypatia: allow rsr_content/weak_hash -- wrong type\n"
@@ -137,9 +173,18 @@ defmodule Hypatia.RsrContentTest do
     end
 
     test "takes the scanner's prose findings, and is unverified without them", %{tmp_dir: tmp} do
-      files = %{"a.sh" => "true\n"}
+      files = %{"a.sh" => "true\n", "README.adoc" => "See the site.\n"}
       assert check(tmp, "4.1.4", files, ["README.adoc:3"]) == {:fail, ["README.adoc:3"]}
       assert {:unverified, _} = check(tmp, "4.1.4", files, :unavailable)
+    end
+
+    test "prose findings outside the tracked tree do not count", %{tmp_dir: tmp} do
+      files = %{
+        "main.sh" => "# #{@spdx}MPL-2.0\ntrue\n",
+        "vendor/README.md" => "See http://plain.net/\n"
+      }
+
+      assert check(tmp, "4.1.4", files, ["scratch.md:1", "vendor/README.md:1"]) == {:pass, []}
     end
   end
 
@@ -187,6 +232,48 @@ defmodule Hypatia.RsrContentTest do
              }) == {:fail, [".github/workflows/ci.yml:2", "Justfile:2", "build/just/a.just:2"]}
     end
 
+    test "judges the whole handler, not only the echo line", %{tmp_dir: tmp} do
+      assert check(tmp, "6.1.5", %{
+               ".github/workflows/ci.yml" => """
+               jobs:
+                 a:
+                   steps:
+                     - run: |
+                         cargo test || { echo "cannot skip tests"
+                           exit 1
+                         }
+                         lint || {
+                           echo "cannot skip lint"
+                           false
+                         }
+               """
+             }) == {:pass, []}
+    end
+
+    test "fails when a multiline handler closes without failing", %{tmp_dir: tmp} do
+      assert check(tmp, "6.1.5", %{
+               ".github/workflows/ci.yml" => """
+               jobs:
+                 a:
+                   steps:
+                     - run: |
+                         cargo test || { echo "skipping tests"
+                         }
+                         lint || {
+                           echo "skipping lint"
+                         }
+               """
+             }) == {:fail, [".github/workflows/ci.yml:5", ".github/workflows/ci.yml:8"]}
+    end
+
+    test "an unclosed handler is unverified, not a failure", %{tmp_dir: tmp} do
+      assert {:unverified, [".github/workflows/ci.yml:2"]} =
+               check(tmp, "6.1.5", %{
+                 ".github/workflows/ci.yml" =>
+                   "      run: |\n        cargo test || { echo \"skipping tests\"\n"
+               })
+    end
+
     test "passes when the branch still fails, or only reports", %{tmp_dir: tmp} do
       assert check(tmp, "6.1.5", %{
                "Justfile" => """
@@ -221,6 +308,24 @@ defmodule Hypatia.RsrContentTest do
                "a/mix.exs" => "defp deps, do: [{:jason, \"~> 1.4\"}]\n",
                "b/mix.lock" => ""
              }) == {:fail, ["Cargo.toml", "a/mix.exs"]}
+    end
+
+    test "an empty dependency table declares no dependencies", %{tmp_dir: tmp} do
+      assert check(tmp, "8.1.2", %{
+               "Cargo.toml" =>
+                 "[package]\nname = \"a\"\n\n[dependencies]\n# none yet\n\n[dev-dependencies]\n",
+               "gleam.toml" => "name = \"a\"\n\n[dependencies]\n\n[dev-dependencies]\n",
+               "crates/b/Cargo.toml" =>
+                 "[package]\nname = \"b\"\n[target.'cfg(unix)'.dependencies]\n"
+             }) == {:pass, []}
+    end
+
+    test "a dependency sub-table is an entry, empty table or not", %{tmp_dir: tmp} do
+      assert check(tmp, "8.1.2", %{
+               "Cargo.toml" => "[package]\nname = \"a\"\n[dependencies.serde]\nversion = \"1\"\n",
+               "crates/b/Cargo.toml" =>
+                 "[package]\nname = \"b\"\n[target.'cfg(unix)'.dependencies]\nserde = \"1\"\n"
+             }) == {:fail, ["Cargo.toml", "crates/b/Cargo.toml"]}
     end
 
     test "a manifest it cannot judge is unverified, unless another one fails", %{tmp_dir: tmp} do
