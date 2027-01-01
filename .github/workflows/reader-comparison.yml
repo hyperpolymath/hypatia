@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hyperpolymath/hypatia
-          ref: b8f6b6d874b6be23eb67179b992232bf7f84fbca
+          ref: b205c18db91483cfba39f6ef06ed60a8125ded8d
           path: after
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,7 +81,9 @@ jobs:
               inputs = Path.wildcard(Path.join(root, ".github/workflows/*.{yml,yaml}"))
               if inputs == [], do: raise("no workflows in #{repo}")
               docs = Map.new(inputs, &{Path.relative_to(&1, root), File.read!(&1)})
-              results = ResearchExtensions.scan(root).findings ++
+              permission_audit = for issue <- WorkflowAudit.check_permissions(docs), issue.type != :missing_spdx, do: Map.merge(issue, %{rule: "permission-audit", detail: %{}})
+              results = permission_audit ++ ResearchExtensions.scan(root).findings ++
+                WorkflowHardening.wh002_excessive_permissions(root) ++
                 WorkflowHardening.wh001_template_injection(root) ++
                 WorkflowHardening.wh006_missing_job_timeout(root) ++
                 WorkflowHardening.wh013_permission_starved_write(root) ++
