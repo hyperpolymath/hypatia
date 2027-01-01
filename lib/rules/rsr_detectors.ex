@@ -317,7 +317,9 @@ defmodule Hypatia.Rules.RsrDetectors do
     pick = &((source?(&1) or workflow?(&1)) and not test_tree?(&1))
 
     line_scan(repo, "4.1.5", pick, fn line ->
-      case not mention?(line) and Enum.find(@weak_hash, &Regex.match?(&1, line)) do
+      code = strip_trailing_comment(line)
+
+      case not mention?(line) and Enum.find(@weak_hash, &Regex.match?(&1, code)) do
         re when is_struct(re, Regex) -> "weak hash call (#{Regex.source(re)})"
         _ -> nil
       end
@@ -338,6 +340,23 @@ defmodule Hypatia.Rules.RsrDetectors do
 
       true ->
         false
+    end
+  end
+
+  # `sha256sum f # replaces sha1sum` documents a migration; the comment
+  # computes nothing. Strip a trailing # or // comment outside quotes.
+  defp strip_trailing_comment(line) do
+    line
+    |> String.graphemes()
+    |> Enum.reduce({[], nil, nil}, fn
+      ch, {acc, nil, prev} when ch in ["\"", "'"] -> {[ch | acc], ch, ch}
+      ch, {acc, q, _prev} when ch == q -> {[ch | acc], nil, ch}
+      "#", {acc, nil, prev} when prev in [" ", "\t"] -> {:halt, acc}
+      ch, {acc, q, _prev} -> {[ch | acc], q, ch}
+    end)
+    |> case do
+      {:halt, acc} -> acc |> Enum.reverse() |> Enum.join()
+      {acc, _, _} -> acc |> Enum.reverse() |> Enum.join()
     end
   end
 
@@ -415,14 +434,16 @@ defmodule Hypatia.Rules.RsrDetectors do
   # next step of the recipe, cannot produce silent green: the fallback
   # message is followed by a loud failure.
   defp loud_failure?(line, rows, idx, recipe) do
-    Regex.match?(~r/;\s*(exit\s+[1-9]\d*|false)\b/, line) or
+    # `cmd || exit 0; exit 1` never reaches the loud exit when cmd fails.
+    not Regex.match?(~r/\|\|\s*exit\s+0\b/, line) and
+      (Regex.match?(~r/;\s*(exit\s+[1-9]\d*|false)\b/, line) or
       case Enum.at(rows, idx + 1) do
         {{next, _}, _, ^recipe} ->
           Regex.match?(~r/\A\s*@?(exit\s+[1-9]\d*|false)\s*(#.*)?\z/, next)
 
         _ ->
           false
-      end
+      end)
   end
 
   defp with_recipe(rel, text) do
@@ -502,11 +523,32 @@ defmodule Hypatia.Rules.RsrDetectors do
         "malformed SPDX expression #{inspect(expr)}: #{why}"
 
       {:ok, ids} ->
-        case Enum.reject(ids, &MapSet.member?(texts, &1)) do
-          [] -> nil
-          missing -> "no LICENSES/ text for #{Enum.join(missing, ", ")}"
+        scrambled = Enum.reject(ids, &known_spdx_id?/1)
+
+        cond do
+          scrambled != [] ->
+            "not an SPDX licence or exception id: #{Enum.join(scrambled, ", ")}"
+
+          true ->
+            case Enum.reject(ids, &MapSet.member?(texts, &1)) do
+              [] -> nil
+              missing -> "no LICENSES/ text for #{Enum.join(missing, ", ")}"
+            end
         end
     end
+  end
+
+  # A matching LICENSES/ filename does not validate a scrambled id:
+  # CC-SA-BY-4.0 with LICENSES/CC-SA-BY-4.0.txt is still not SPDX.
+  # LicenseRef-* custom licences and WITH exceptions are retained.
+  defp known_spdx_id?(id) do
+    String.starts_with?(id, "LicenseRef-") or
+      (Code.ensure_loaded?(Hypatia.SPDX) and
+         ((function_exported?(Hypatia.SPDX, :licence_id?, 1) and
+             Hypatia.SPDX.licence_id?(id)) or
+            (function_exported?(Hypatia.SPDX, :exception_id?, 1) and
+               Hypatia.SPDX.exception_id?(id)))) or
+      not Code.ensure_loaded?(Hypatia.SPDX)
   end
 
   @doc false
@@ -595,7 +637,7 @@ defmodule Hypatia.Rules.RsrDetectors do
     "deno.json" => {~w(deno.lock), :deno},
     "deno.jsonc" => {~w(deno.lock), :deno},
     "gleam.toml" => {~w(manifest.toml), :gleam},
-    "Project.toml" => {~w(Manifest.toml), :julia}
+    "Project.toml" => {["Manifest.toml", ~r/\AManifest-v\d+\.\d+\.toml\z/], :julia}
   }
 
   defp find_8_1_2(repo) do
@@ -610,7 +652,9 @@ defmodule Hypatia.Rules.RsrDetectors do
         declares_deps?(kind, text),
         not deps_allowed?(kind, text),
         not locked?(rel, locks, present),
-        do: {rel, 1, "dependencies declared, no #{Enum.join(locks, " / ")} here or above"}
+        do:
+          {rel, 1,
+           "dependencies declared, no #{locks |> Enum.map(&to_string/1) |> Enum.join(" / ")} here or above"}
   end
 
   defp locked?(rel, locks, present) do
@@ -618,7 +662,15 @@ defmodule Hypatia.Rules.RsrDetectors do
     |> Path.dirname()
     |> ancestors()
     |> Enum.any?(fn dir ->
-      Enum.any?(locks, &MapSet.member?(present, if(dir == ".", do: &1, else: Path.join(dir, &1))))
+      Enum.any?(locks, fn
+        %Regex{} = re ->
+          Enum.any?(present, fn f ->
+            Path.dirname(f) == dir and Regex.match?(re, Path.basename(f))
+          end)
+
+        lock ->
+          MapSet.member?(present, if(dir == ".", do: lock, else: Path.join(dir, lock)))
+      end)
     end)
   end
 

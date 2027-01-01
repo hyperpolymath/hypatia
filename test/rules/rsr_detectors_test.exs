@@ -147,6 +147,11 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.5", dir) == ["a.sh"]
     end
 
+    test "a trailing comment naming a weak hash computes none", %{dir: dir} do
+      put(dir, "a.sh", @spdx <> "sha256sum artifact.tar # replaces sha1sum\n")
+      assert paths("4.1.5", dir) == []
+    end
+
     test "a justified non-security use can be allowed", %{dir: dir} do
       put(dir, "uuid5.sh", """
       #{@spdx}# hypatia: allow rsr/4.1.5 -- UUIDv5 is defined over SHA-1 (RFC 9562); not a security use
@@ -202,6 +207,16 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert D.findings("6.1.5", dir) == []
     end
 
+    test "exit 0 before a later exit 1 is still silent", %{dir: dir} do
+      put(dir, "Justfile", """
+      #{@spdx}
+      build:
+          command -v tool || exit 0; exit 1
+      """)
+
+      assert [{"Justfile", _, _}] = D.findings("6.1.5", dir)
+    end
+
     test "a Mustfile check that passes when its tool is absent fails", %{dir: dir} do
       put(dir, "Mustfile", """
       checks:
@@ -239,7 +254,7 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       put(dir, "d.sh", "# SPDX-License-Identifier: MPL-2.0 AND\n")
 
       assert %{
-               "a.sh" => "no LICENSES/ text for CC-SA-BY-4.0",
+               "a.sh" => "not an SPDX licence or exception id: CC-SA-BY-4.0",
                "b.sh" => "no LICENSES/ text for MPL-2.0-or-later",
                "c.sh" => "malformed SPDX expression \"MPL-2.0 (code)\": unexpected \"(\"",
                "d.sh" =>
@@ -318,6 +333,12 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       )
 
       assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/deno.jsonc"]
+    end
+
+    test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
+      put(dir, "Project.toml", "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n")
+      put(dir, "Manifest-v1.11.toml", "# machine-generated\n")
+      assert paths("8.1.2", dir) == []
     end
 
     test "a justified allow directive on the declaration exempts the manifest", %{dir: dir} do
