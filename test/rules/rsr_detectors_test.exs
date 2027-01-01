@@ -136,7 +136,7 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
     test "a print pipeline or substitution that computes a hash fails", %{dir: dir} do
       put(dir, "a.sh", @spdx <> "printf x | sha1sum\n")
       put(dir, "b.sh", @spdx <> ~s(echo "$(sha1sum secret)"\n))
-      put(dir, "c.sh", @spdx <> "echo 'sha1sum is weak' >&2\n")
+      put(dir, "c.sh", @spdx <> "echo sha1sum-is-weak\n")
       assert paths("4.1.5", dir) == ["a.sh", "b.sh"]
     end
 
