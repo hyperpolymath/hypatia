@@ -83,7 +83,7 @@ jobs:
               for item <- results do
                 # Compare the multiset of diagnoses, separately from locations.
                 line = Map.get(item, :line) || get_in(item, [:detail, :line])
-                key = {repo, item.rule, Map.get(item, :file), Map.get(item, :severity), Map.get(item, :fix_recipe), Map.get(item, :type), Map.get(item, :secret), get_in(item, [:detail, :job])}
+                key = inspect({repo, item.rule, Map.get(item, :file), Map.get(item, :severity), Map.get(item, :fix_recipe), Map.get(item, :type), Map.get(item, :secret), get_in(item, [:detail, :job])}, limit: :infinity, printable_limit: :infinity)
                 {key, line}
               end
             end |> List.flatten()
