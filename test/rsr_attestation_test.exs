@@ -40,7 +40,7 @@ defmodule Hypatia.RsrAttestationTest do
   weight = 10
   criteria = [
     { id = "7.1.1", name = "licence-classified", desc = "Licence classified", tier = "bronze", gate = "universal", detect = "cicd_rules/license_finding", template_ref = "LICENSE" },
-    { id = "7.2.1", name = "dco", desc = "DCO or CLA", tier = "gold", gate = "universal", detect = "manual", template_ref = ".github/CONTRIBUTING.md" },
+    { id = "7.2.1", name = "dco", desc = "DCO or CLA", tier = "gold", gate = "universal", detect = "manual", template_ref = "CONTRIBUTING.md" },
     { id = "10.1.2", name = "succession", desc = "Succession plan", tier = "rhodium", gate = "universal", detect = "manual", template_ref = "GOVERNANCE.adoc" },
     { id = "9.9.9", name = "no-evidence", desc = "Nothing to bind", tier = "rhodium", gate = "universal", detect = "manual", template_ref = "-" },
   ]
@@ -157,6 +157,31 @@ defmodule Hypatia.RsrAttestationTest do
     end
   end
 
+  describe "evidence_paths/1" do
+    test "includes supported alternative locations and splits template lists" do
+      paths = fn id, ref ->
+        RsrAttestation.evidence_paths(%RsrCriteria.Criterion{id: id, template_ref: ref})
+      end
+
+      assert paths.("7.2.1", "CONTRIBUTING.md") ==
+               ["CONTRIBUTING.md", ".github/CONTRIBUTING.md"]
+
+      assert paths.("10.1.1", "GOVERNANCE.adoc") == [
+               "GOVERNANCE.adoc",
+               "docs/GOVERNANCE.adoc",
+               ".github/GOVERNANCE.md",
+               "0-canon/GOVERNANCE.adoc"
+             ]
+
+      assert paths.("10.1.2", "MAINTAINERS.adoc") ==
+               ["MAINTAINERS.adoc", "docs/MAINTAINERS.adoc", "3-practice/MAINTAINERS.adoc"]
+
+      assert paths.("2.1.9", "FUNDING.yml") == ["FUNDING.yml", ".github/FUNDING.yml"]
+      assert paths.("2.1.10", ".gitignore, .gitattributes") == [".gitignore", ".gitattributes"]
+      assert paths.("9.9.9", "-") == []
+    end
+  end
+
   describe "decide/6" do
     test "accepts a current, bound attestation from the supplied authority", %{tmp_dir: tmp} do
       tree(tmp)
@@ -223,6 +248,23 @@ defmodule Hypatia.RsrAttestationTest do
       assert {%{"7.1.1" => :pass}, []} = decide([a], tmp)
     end
 
+    test "evidence at a supported alternative location is bound", %{tmp_dir: tmp} do
+      # The catalogue names CONTRIBUTING.md; the tree's policy is the
+      # .github/ alternative the detectors accept. Editing it must lapse
+      # the attestation, not leave a stale pass bound to an absent file.
+      tree(tmp)
+      a = attestation("7.2.1", tmp)
+      File.write!(Path.join(tmp, ".github/CONTRIBUTING.md"), "No sign-off needed.
+")
+      assert {%{}, [{"7.2.1", "the evidence has changed"}]} = decide([a], tmp)
+
+      # Adding the root file afterwards is a change too: absent is bound.
+      b = attestation("7.2.1", tmp)
+      File.write!(Path.join(tmp, "CONTRIBUTING.md"), "Sign off with -s.
+")
+      assert {%{}, [{"7.2.1", "the evidence has changed"}]} = decide([b], tmp)
+    end
+
     test "an absent evidence file is part of the digest", %{tmp_dir: tmp} do
       tree(tmp)
       a = attestation("7.2.1", tmp)
@@ -246,6 +288,23 @@ defmodule Hypatia.RsrAttestationTest do
 
       offset = attestation("7.1.1", tmp, %{"issued-at" => "2027-01-01T00:00:00+00:00"})
       assert {%{}, [{_, _}]} = decide([offset], tmp)
+    end
+
+    test "an interval over 366 days by less than a day is invalid", %{tmp_dir: tmp} do
+      tree(tmp)
+
+      exact = attestation("7.1.1", tmp, %{"expires-at" => "2028-01-02T00:00:00Z"})
+      assert {%{"7.1.1" => :pass}, []} = decide([exact], tmp)
+
+      for expires <- [
+            "2028-01-02T00:00:01Z",
+            "2028-01-02T00:00:00.000001Z",
+            "2028-01-02T23:59:59Z"
+          ] do
+        over = attestation("7.1.1", tmp, %{"expires-at" => expires})
+        assert {%{}, [{_, why}]} = decide([over], tmp)
+        assert why =~ "invalid interval"
+      end
     end
 
     test "a criterion attested twice counts neither", %{tmp_dir: tmp} do
