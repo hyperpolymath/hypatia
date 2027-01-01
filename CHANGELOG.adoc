@@ -16,18 +16,22 @@ The pull request security scan now reports reviewer coverage alongside the
 scan result. A separate publisher handles fork summaries. Missing DEED and K9
 results stay indeterminate.
 
-==== RSR: seven criteria are now detected, not left unverified (2026-12-31)
+==== RSR: a firm tier needs firm coverage only up to that tier; owner attestations (2026-12-31)
 
-`Hypatia.Rules.RsrDetectors` decides `4.1.1` (SPDX headers), `4.1.4` (HTTPS only),
-`4.1.5` (no MD5 or SHA-1), `6.1.4` (workflows hardened, from WH001-WH003,
-WH008, WH009 and WH012), `6.1.5` (no silent skip in build and test recipes),
-`7.1.3` (SPDX expressions parse and every licence has a text in `LICENSES/`)
-and `8.1.2` (a lockfile for every manifest that declares dependencies). These
-were `unverified` on every repository. They now pass or fail, so a scorecard can
-gain failures it did not show before. Scope: tracked files, without vendored,
-generated, fixture or frozen-history trees. A line can be allowed with
-`hypatia: allow rsr/<id> -- <reason>`. A detector that crashes reports
-`unverified`. The licence findings are reports only.
+`mix hypatia.rsr_score --fail-under T` used to refuse any provisional
+scorecard, so no repository could ever pass `--fail-under gold`: four criteria
+are judgements by design (`5.2.1`, `7.1.1`, `7.2.1`, `10.1.2`), and two of them
+are rhodium-tier. It now requires the tier and firm coverage through `T`. Every
+applicable criterion of tier `T` or below must have a verdict, and the report
+prints `firm-through=`. Higher-tier gaps no longer block a lower claim.
+
+A judgement criterion (`manual`, or flag-only `7.1.1`) can take its verdict from
+an owner attestation in an `rsr-attestations` praxis deed (`--attestations`,
+`Hypatia.RsrAttestation`). Each attestation is bound to the criterion's record
+and the content of its evidence files, and lasts at most 366 days. It counts
+only for an authority the caller supplies (`--attestation-repository`,
+`--attestation-reviewer`) and never over a detector. It is published as
+`:basis attested`.
 
 === Fixed
 

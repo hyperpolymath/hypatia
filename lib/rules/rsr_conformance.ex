@@ -39,9 +39,13 @@ defmodule Hypatia.Rules.RsrConformance do
        silently passed.
 
   Because some criteria are intrinsically external or flag-only, coverage < 100%
-  is expected, so every scorecard carries `provisional = true`: per the
-  no-overclaim doctrine a firm tier claim requires either full offline coverage
-  or an accepted external attestation, a spec decision for RSR v2.0.x (§10).
+  is expected, so a scorecard usually carries `provisional = true` (overall
+  coverage below 1). A firm tier claim is narrower: `firm_through` is the highest
+  tier T for which every applicable criterion of tier T or below has a verdict,
+  and `mix hypatia.rsr_score --fail-under T` requires it. A judgement criterion
+  (`manual`, or flag-only `7.1.1`) can get its verdict from an owner attestation
+  (`Hypatia.RsrAttestation`), recorded as `basis: :attested`, never as a
+  detected pass; a detector, once one exists, always wins.
 
   ## Weight interpretation
 
@@ -66,7 +70,9 @@ defmodule Hypatia.Rules.RsrConformance do
               score: 0.0,
               automatable_coverage: 0.0,
               tier: "none",
-              provisional: true
+              provisional: true,
+              firm_through: "none",
+              attestations_ignored: []
 
     @type t :: %__MODULE__{}
   end
@@ -114,9 +120,12 @@ defmodule Hypatia.Rules.RsrConformance do
           gate: c.gate,
           detect: c.detect,
           weight: Map.get(weights, c.id, 0.0),
-          verdict: verdict
+          verdict: verdict,
+          basis: :detected
         }
       end)
+
+    {results, ignored} = apply_attestations(results, criteria, repo_path, options)
 
     applicable = Enum.reject(results, &(&1.verdict == :na))
     verified = Enum.filter(applicable, &(&1.verdict in [:pass, :partial, :fail]))
@@ -150,9 +159,65 @@ defmodule Hypatia.Rules.RsrConformance do
        score: Float.round(score, 2),
        automatable_coverage: Float.round(coverage, 4),
        tier: tier_for(score, provisional, results, Map.get(catalogue, :tiers, %{})),
-       provisional: provisional
+       provisional: provisional,
+       firm_through: firm_through(results),
+       attestations_ignored: ignored
      }}
   end
+
+  # Attestations (Hypatia.RsrAttestation) decide only criteria the detectors
+  # left :unverified; an accepted one keeps its verdict but is marked
+  # `basis: :attested`. Ignored ones are returned for the report.
+  defp apply_attestations(results, criteria, repo_path, options) do
+    case Keyword.get(options, :attestations, []) do
+      [] ->
+        {results, []}
+
+      attestations ->
+        detected = Map.new(results, &{&1.id, &1.verdict})
+        authority = Keyword.get(options, :attestation_authority)
+
+        {accepted, ignored} =
+          Hypatia.RsrAttestation.decide(
+            attestations,
+            criteria,
+            detected,
+            repo_path,
+            authority,
+            Keyword.get_lazy(options, :now, &DateTime.utc_now/0)
+          )
+
+        results =
+          Enum.map(results, fn r ->
+            case Map.fetch(accepted, r.id) do
+              {:ok, verdict} -> %{r | verdict: verdict, basis: :attested}
+              :error -> r
+            end
+          end)
+
+        {results, ignored}
+    end
+  end
+
+  @tier_order ~w(bronze silver gold rhodium)
+
+  # The highest tier T such that every applicable criterion whose own tier is
+  # at or below T has a verdict (detected or attested). A Gold claim needs
+  # firm coverage through gold; an unverified rhodium-tier criterion does not
+  # make a Gold claim provisional, because Gold does not depend on it
+  # (RSR-SPEC-v2 section 5.1). "none" when even a bronze criterion is unverified.
+  defp firm_through(results) do
+    @tier_order
+    |> Enum.take_while(fn tier ->
+      results
+      |> Enum.filter(&(&1.tier in Enum.take(@tier_order, tier_index(tier) + 1)))
+      |> Enum.all?(&(&1.verdict != :unverified))
+    end)
+    |> List.last()
+    |> Kernel.||("none")
+  end
+
+  defp tier_index(tier), do: Enum.find_index(@tier_order, &(&1 == tier))
 
   # The assessor written into every scorecard: this tool and hypatia's version
   # from mix.exs, fixed at compile time (as Hypatia.Verdict does).
@@ -227,7 +292,8 @@ defmodule Hypatia.Rules.RsrConformance do
       Enum.map(sc.results, fn r ->
         "\n    (criterion :id #{deed_string(r.id)} :name #{deed_string(r.name)}" <>
           " :tier #{r.tier} :gate #{deed_string(r.gate)}" <>
-          " :weight #{deed_decimal(r.weight, 4)} :verdict #{r.verdict})"
+          " :weight #{deed_decimal(r.weight, 4)} :verdict #{r.verdict}" <>
+          if(Map.get(r, :basis) == :attested, do: " :basis attested)", else: ")")
       end)
 
     IO.iodata_to_binary([header, criteria, "))\n"])
