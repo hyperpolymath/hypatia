@@ -302,7 +302,8 @@ defmodule Hypatia.Rules.RsrDetectors do
 
   @weak_hash [
     ~r/\b(md5sum|sha1sum)\b/,
-    ~r/\bshasum\s+(-a\s*1|--algorithm\s*1)\b/,
+    # shasum defaults to SHA-1; only an explicitly strong algorithm is exempt.
+    ~r/\bshasum\b(?!\s+(?:-a\s*|--algorithm[=\s]\s*)(?:224|256|384|512)\b)/,
     ~r/\bopenssl\s+(dgst\s+)?-?(md5|sha1)\b/i,
     ~r/:crypto\.hash\(\s*:(md5|sha)\s*,/,
     ~r/:crypto\.(hash_init|mac)\(\s*:(hmac,\s*)?:?(md5|sha)\b/,
@@ -656,16 +657,16 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp declares_deps?(:cargo, text),
     do:
       Regex.match?(
-        ~r/^\[(workspace\.)?(dev-|build-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
+        ~r/^\[(workspace\.)?(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
         text
       ) or
-        Regex.match?(~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]/m, text) or
+        Regex.match?(~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]\s*(?:#[^\n]*)?$/m, text) or
         Regex.match?(
-          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
+          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
           text
         ) or
         Regex.match?(
-          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\.[^\]]+\]/m,
+          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\.[^\]]+\]\s*(?:#[^\n]*)?$/m,
           text
         )
 
@@ -691,7 +692,12 @@ defmodule Hypatia.Rules.RsrDetectors do
         text
       )
 
-  defp declares_deps?(:deno, text), do: Regex.match?(~r/"imports"\s*:\s*\{\s*"/, text)
+  defp declares_deps?(:deno, text),
+    do:
+      Regex.match?(
+        ~r/"imports"\s*:\s*\{\s*(?:\/\/[^\n]*\n\s*|\/\*.*?\*\/\s*)*"/s,
+        text
+      )
 
   defp declares_deps?(:gleam, text),
     do:

@@ -141,6 +141,12 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.5", dir) == ["a.sh", "b.sh"]
     end
 
+    test "bare shasum is SHA-1 by default; a strong algorithm is not", %{dir: dir} do
+      put(dir, "a.sh", @spdx <> "shasum artifact.tar\n")
+      put(dir, "b.sh", @spdx <> "shasum -a 256 artifact.tar\n")
+      assert paths("4.1.5", dir) == ["a.sh"]
+    end
+
     test "a justified non-security use can be allowed", %{dir: dir} do
       put(dir, "uuid5.sh", """
       #{@spdx}# hypatia: allow rsr/4.1.5 -- UUIDv5 is defined over SHA-1 (RFC 9562); not a security use
@@ -300,6 +306,18 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
       put(dir, "e/mix.exs", "defmodule E.MixProject do\n  defp deps, do: []\nend\n")
       assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/Cargo.toml", "c/mix.exs", "d/mix.exs"]
+    end
+
+    test "trailing TOML comments and JSONC comments do not hide dependencies", %{dir: dir} do
+      put(dir, "a/Cargo.toml", "[dependencies] # Runtime dependencies\nserde = \"1\"\n")
+
+      put(
+        dir,
+        "b/deno.jsonc",
+        "{\"imports\": {\n  // dependencies\n  \"std/\": \"https://deno.land/std@0.200.0/\"\n}}\n"
+      )
+
+      assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/deno.jsonc"]
     end
 
     test "a justified allow directive on the declaration exempts the manifest", %{dir: dir} do
