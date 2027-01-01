@@ -466,6 +466,19 @@ jobs:
           mix hypatia.rsr_score . \
             --ssot test/fixtures/a2ml/rsr-criteria-v2.a2ml
 
+      - name: Checkout the shared mutation runner (1009)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hyperpolymath/proven-tests-and-benches
+          ref: be73b52b8c79d03c04dbd53cc232883ed10838a0
+          path: .mutation-kit
+          sparse-checkout: kit/lib/mutate.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Require the independent KYAML oracle to reject all four mutants
+        run: bash scripts/check-kyaml-mutations.sh .mutation-kit/kit/lib/mutate.sh
+
   # Elixir formatting, on the same toolchain as elixir-compile. The formatter's
   # output differs between Elixir minors (1.19 keeps the parentheses in
   # `(a and b) && c`, 1.17 removes them), so the check is only meaningful on
