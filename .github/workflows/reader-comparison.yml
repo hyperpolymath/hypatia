@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hyperpolymath/hypatia
-          ref: aeaacb05bad48aa511cc03bb4cbd238bb0312992
+          ref: a33f716f3cf4e6710c78f226308a4e3154c540f4
           path: after
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,3 +110,13 @@ jobs:
               mix run --no-start --no-compile "$RUNNER_TEMP/compare.exs" "$side" "$GITHUB_WORKSPACE/data" "$RUNNER_TEMP/previous.term"
             )
           done
+
+      - name: Gate pin and workflow regression tests
+        if: always() && !cancelled()
+        working-directory: after
+        run: |
+          mix test --no-start test/rules/pin_integrity_test.exs test/rules/pr_automerge_test.exs test/rules/workflow_audit_pins_test.exs test/workflow_hardening_test.exs test/wh013_workflow_model_test.exs test/workflow_structure_model_test.exs test/workflow_audit_test.exs test/research_extensions_review_regression_test.exs
+      - name: Check formatting
+        if: always() && !cancelled()
+        working-directory: after
+        run: mix format --check-formatted
