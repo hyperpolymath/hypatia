@@ -171,6 +171,27 @@ defmodule Hypatia.Workflow do
   """
   def input(%Step{with: with}, name), do: with |> Kyaml.get(name) |> text()
 
+  @doc "The step's decoded run scalar and its source line lookup, including alias uses."
+  def run_strings(%Step{run: run, node: node}) when is_binary(run) do
+    node |> child("run") |> strings()
+  end
+
+  def run_strings(%Step{}), do: []
+
+  @doc """
+  The effective environment of a step: workflow, then job, then step entries.
+  Later entries replace earlier entries of the same name, including an empty
+  value. Values stay positioned KYAML nodes; aliases retain their use location.
+  This merges declared values only, without evaluating Actions expressions.
+  """
+  def effective_env(%__MODULE__{} = workflow, %Job{} = job, %Step{} = step) do
+    Enum.reduce([workflow.env, job.env, step.env], %{}, fn env, acc ->
+      Enum.reduce(entries(env), acc, fn entry, values ->
+        Map.put(values, entry.key.value, entry.value)
+      end)
+    end)
+  end
+
   @doc """
   The entries of a mapping node; [] for anything else. Through an alias,
   each value stays under the alias, so it is reported at the alias.

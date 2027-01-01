@@ -174,37 +174,30 @@ defmodule Hypatia.Rules.WorkflowHardening do
       run: echo "$TITLE"
   """
   def wh001_template_injection(repo_path) do
-    repo_path
-    |> workflow_files()
-    |> Enum.flat_map(fn path ->
-      content = File.read!(path)
-      rel = Path.relative_to(path, repo_path)
-
-      scan_run_blocks(content)
-      |> Enum.flat_map(fn {line_no, run_text} ->
-        if Regex.match?(@untrusted_pattern, run_text) do
-          [
-            %{
-              rule: "WH001",
-              file: rel,
-              severity: :critical,
-              reason:
-                "workflow #{rel}:#{line_no} interpolates an attacker-controlled " <>
-                  "${{ github.event.* }} context directly into a `run:` shell " <>
-                  "block — script-injection vector",
-              action: :report,
-              detail: %{
-                line: line_no,
-                fix:
-                  "Bind to an `env:` variable then reference as `\"$VAR\"` " <>
-                    "inside the shell. See github.com/en/actions/security-guides."
-              }
-            }
-          ]
-        else
-          []
-        end
-      end)
+    workflow_findings(repo_path, "WH001", fn rel, workflow ->
+      for job <- workflow.jobs,
+          step <- job.steps,
+          {run, line_of} <- Workflow.run_strings(step),
+          [{offset, _} | _] <- [Regex.run(@untrusted_pattern, run, return: :index)],
+          line = line_of.(offset) do
+        %{
+          rule: "WH001",
+          file: rel,
+          severity: :critical,
+          line: line,
+          reason:
+            "workflow #{rel}:#{line} interpolates an attacker-controlled " <>
+              "${{ github.event.* }} context directly into a `run:` shell " <>
+              "block — script-injection vector",
+          action: :report,
+          detail: %{
+            line: line,
+            fix:
+              "Bind to an `env:` variable then reference as `\"$VAR\"` " <>
+                "inside the shell. See github.com/en/actions/security-guides."
+          }
+        }
+      end
     end)
   end
 
@@ -779,35 +772,25 @@ defmodule Hypatia.Rules.WorkflowHardening do
   (standards#943).
   """
   def wh006_missing_job_timeout(repo_path) do
-    repo_path
-    |> workflow_files()
-    |> Enum.flat_map(fn path ->
-      rel = Path.relative_to(path, repo_path)
-
-      case Workflow.parse(File.read!(path), rel) do
-        {:ok, %Workflow{jobs: jobs}} ->
-          jobs
-          |> Enum.reject(&(&1.timeout_minutes != nil or &1.uses != nil))
-          |> Enum.map(fn job ->
-            %{
-              rule: "WH006",
-              file: rel,
-              severity: :warn,
-              reason:
-                "workflow #{rel}:#{job.line} job `#{job.id}` has no " <>
-                  "`timeout-minutes:` — defaults to 360 min on hang",
-              action: :report,
-              detail: %{
-                line: job.line,
-                job: job.id,
-                fix: "Add `timeout-minutes: <N>` (typical: 5-30) under the job."
-              }
-            }
-          end)
-
-        _ ->
-          []
-      end
+    workflow_findings(repo_path, "WH006", fn rel, workflow ->
+      workflow.jobs
+      |> Enum.reject(&(&1.timeout_minutes != nil or &1.uses != nil))
+      |> Enum.map(fn job ->
+        %{
+          rule: "WH006",
+          file: rel,
+          severity: :warn,
+          reason:
+            "workflow #{rel}:#{job.line} job `#{job.id}` has no " <>
+              "`timeout-minutes:` — defaults to 360 min on hang",
+          action: :report,
+          detail: %{
+            line: job.line,
+            job: job.id,
+            fix: "Add `timeout-minutes: <N>` (typical: 5-30) under the job."
+          }
+        }
+      end)
     end)
   end
 
@@ -1135,8 +1118,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   `contents: write` governs the job's `GITHUB_TOKEN` only. A job that brings
   its own credential (a PAT or app token as `actions/checkout`'s `token:`, or
   as the `GH_TOKEN`/`GITHUB_TOKEN` env of its steps) writes with THAT
-  credential, so writes are judged per job and a credentialed job is never
-  "starved" by a read-only grant. This repository's `estate-rescan.yml` (a
+  credential. The check associates each writing step with its own inputs,
+  effective environment and preceding checkout. It does not establish how
+  an external action uses a token. This repository's `estate-rescan.yml` (a
   PAT clone of another repository) and `inbox-steward-intake.yml` (checkout
   with `FARM_PAT`) were both reported as starved for this reason.
 
@@ -1147,8 +1131,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
   ## Reading the workflow
 
   The workflow is read through `Hypatia.Workflow`: grants are `permissions:`
-  values, writes and masks are read from the jobs' string values, a
-  credential from their `token:`/`GH_TOKEN:`/`GITHUB_TOKEN:` keys, and a
+  values, writes and masks come from real step scripts and actions, a
+  credential from a step input, persisted checkout or effective environment, and a
   step's own `continue-on-error: true`, in any layout. A workflow the reader
   refuses is reported at `:warn`, at the error's line, when its text names a
   write, and skipped otherwise.
@@ -1179,15 +1163,22 @@ defmodule Hypatia.Rules.WorkflowHardening do
   defp wh013_workflow(rel, workflow) do
     {credentialed, token_writes} =
       workflow
-      |> writing_jobs()
+      |> writing_steps()
       |> Enum.split_with(& &1.credentialed?)
 
     masked_credentialed =
-      if Enum.any?(credentialed, &masked_job?/1),
-        do: [wh013_masked_credentialed_finding(rel)],
-        else: []
+      case Enum.find(credentialed, & &1.masked?) do
+        nil -> []
+        write -> [Map.put(wh013_masked_credentialed_finding(rel), :line, write.line)]
+      end
 
-    wh013_starved_findings(rel, workflow, token_writes) ++ masked_credentialed
+    starved =
+      for finding <- wh013_starved_findings(rel, workflow, token_writes) do
+        write = Enum.find(token_writes, & &1.masked?) || hd(token_writes)
+        Map.put(finding, :line, write.line)
+      end
+
+    starved ++ masked_credentialed
   end
 
   defp wh013_unreadable(rel, error) do
@@ -1202,6 +1193,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
           "(push/commit/release/PR) are granted `contents: write`",
       action: :report,
       detail: %{
+        analysis_status: :unreadable,
+        parse_error: error.code,
+        column: error.column,
         line: error.line,
         fix:
           "Rewrite the construct the reader names in the KYAML subset (kyq " <>
@@ -1211,87 +1205,55 @@ defmodule Hypatia.Rules.WorkflowHardening do
     }
   end
 
-  # Each job that performs a write, as `%{values, steps, credentialed?}`, read
-  # from the parsed model (`Hypatia.Workflow`): `values` are the job's string
-  # values (YAML values, so a comment is never one; in a block scalar, lines
-  # that open with `#` are dropped as shell comments), `steps` its own steps.
-  # A job is credentialed by its own keys or by a workflow-level key it
-  # inherits (`env:`). A workflow with no jobs is judged as one body and is
-  # never credentialed: one job's PAT must not excuse another job's write.
-  defp writing_jobs(%Workflow{jobs: [], doc: doc}) do
-    values = scalar_values(doc)
+  # Keep the evidence for each write together. A separate, non-writing
+  # step's env or action inputs cannot supply a credential to this step.
+  # Checkout can persist a token for later git commands in the same job.
+  defp writing_steps(workflow) do
+    Enum.flat_map(workflow.jobs, fn job ->
+      {writes, _} =
+        Enum.map_reduce(job.steps, false, fn step, checkout ->
+          values = write_values(step)
 
-    if writes?(values),
-      do: [%{values: values, steps: [], credentialed?: false}],
-      else: []
+          write =
+            if Enum.any?(values, &performs_contents_write?/1) do
+              %{
+                line: step.line,
+                masked?: continued?(step) or Enum.any?(values, &shell_masked_write?/1),
+                credentialed?: step_credential?(workflow, job, step, checkout, values)
+              }
+            end
+
+          {write, checkout_credential(step, checkout)}
+        end)
+
+      Enum.reject(writes, &is_nil/1)
+    end)
   end
 
-  defp writing_jobs(%Workflow{doc: doc, jobs: jobs}) do
-    inherited? =
-      doc
-      |> Workflow.entries()
-      |> Enum.reject(&(&1.key.value == "jobs"))
-      |> Enum.flat_map(&entry_key_lines/1)
-      |> Enum.any?(&own_credential_job?/1)
-
-    for job <- jobs, values = scalar_values(job.node), writes?(values) do
-      %{
-        values: values,
-        steps: job.steps,
-        credentialed?: inherited? or Enum.any?(key_lines(job.node), &own_credential_job?/1)
-      }
-    end
+  defp write_values(%Step{run: run, uses: uses}) do
+    [Workflow.shell_mask(run || ""), uses || ""]
   end
 
-  defp writes?(values), do: Enum.any?(values, &performs_contents_write?/1)
-
-  # The string values under a node in document order, aliases read through.
-  # The workflow was read within kyq's node budget, so the walk is bounded.
-  defp scalar_values(nil), do: []
-
-  defp scalar_values(node) do
-    case Kyaml.deref(node) do
-      %{kind: :map, entries: entries} -> Enum.flat_map(entries, &scalar_values(&1.value))
-      %{kind: :seq, items: items} -> Enum.flat_map(items, &scalar_values/1)
-      %{kind: :string, style: :block, value: value} -> [drop_comment_lines(value)]
-      %{kind: :string, value: value} -> [value]
-      _ -> []
-    end
+  defp checkout_credential(%Step{uses: "actions/checkout@" <> _} = step, _) do
+    Workflow.input(step, "persist-credentials") in [nil, "true"] and token_input?(step)
   end
 
-  defp drop_comment_lines(text) do
-    text
-    |> String.split("\n")
-    |> Enum.reject(&String.starts_with?(String.trim_leading(&1), "#"))
-    |> Enum.join("\n")
+  defp checkout_credential(_, previous), do: previous
+
+  defp token_input?(step) do
+    own_credential_job?("token: " <> (Workflow.input(step, "token") || ""))
   end
 
-  # The keys a job (or the workflow) supplies a credential in, as one line of
-  # text each (`token: ${{ secrets.FARM_PAT }}`) for `own_credential_job?/1`,
-  # aliases read through. Keys are YAML keys, quoted or not, at any depth
-  # (`with:`, `env:`); text inside a scalar (a `run:` script that writes a
-  # file) is not a key.
-  @credential_keys ~w(token GH_TOKEN GITHUB_TOKEN)
+  defp step_credential?(workflow, job, step, checkout, [script, _action]) do
+    env = Workflow.effective_env(workflow, job, step)
 
-  defp key_lines(node) do
-    case node && Kyaml.deref(node) do
-      %{kind: :map, entries: entries} -> Enum.flat_map(entries, &entry_key_lines/1)
-      %{kind: :seq, items: items} -> Enum.flat_map(items, &key_lines/1)
-      _ -> []
-    end
-  end
+    persisted_git =
+      checkout and Regex.match?(~r/\bgit\s+(push|commit)\b/, script) and
+        not Regex.match?(~r/\bgh\s+(pr|release)\b/, script)
 
-  defp entry_key_lines(%{key: key, value: value}) do
-    own =
-      case {key, Workflow.text(value)} do
-        {%{kind: :string, value: name}, text} when name in @credential_keys and is_binary(text) ->
-          ["#{name}: #{text}"]
-
-        _ ->
-          []
-      end
-
-    own ++ key_lines(value)
+    Enum.any?(["GH_TOKEN", "GITHUB_TOKEN"], fn key ->
+      own_credential_job?(key <> ": " <> (Workflow.text(env[key]) || ""))
+    end) or (step.uses != nil and token_input?(step)) or persisted_git
   end
 
   # `token:` / `GH_TOKEN:` / `GITHUB_TOKEN:` set to a secret other than
@@ -1305,8 +1267,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
   `secrets.NAME` or `secrets['NAME']`), or to a step-minted
   `steps.<id>.outputs.token`.
 
-  Approximate in the safe direction for WH013: a job that sets a PAT and then
-  writes with `GITHUB_TOKEN` anyway is not reported as starved.
+  This recognizes a credential binding. It does not prove token validity or scope.
   """
   def own_credential_job?(body) when is_binary(body) do
     Regex.match?(@own_credential, body)
@@ -1336,7 +1297,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
   end
 
   # The grant is judged workflow-wide; starvation and masking only
-  # over the jobs whose writes ride on GITHUB_TOKEN (`token_writes`).
+  # over the steps whose writes ride on GITHUB_TOKEN (`token_writes`).
   defp wh013_starved_findings(rel, workflow, token_writes) do
     cond do
       token_writes == [] ->
@@ -1350,7 +1311,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
         []
 
       # No grant anywhere, and the write is masked so it can never go red.
-      Enum.any?(token_writes, &masked_job?/1) ->
+      Enum.any?(token_writes, & &1.masked?) ->
         [
           %{
             rule: "WH013",
@@ -1460,73 +1421,53 @@ defmodule Hypatia.Rules.WorkflowHardening do
       end
   end
 
-  defp masked_job?(%{values: values, steps: steps}) do
-    Enum.any?(values, &shell_masked_write?/1) or Enum.any?(steps, &masked_step?/1)
-  end
-
   defp shell_masked_write?(text), do: Enum.any?(@write_masks, &Regex.match?(&1, text))
 
   # `continue-on-error: true` as a key of the step itself, on a step that
   # writes. Text deeper in the step (a `run: |` script that writes a workflow
   # file, a `with:` value) is not the step's flag.
-  defp masked_step?(%Step{node: node}) do
-    match?(%{kind: :bool, value: true}, Kyaml.deref(Kyaml.get(node, "continue-on-error"))) and
-      writes?(scalar_values(node))
+  defp masked_step?(%Step{} = step) do
+    continued?(step) and Enum.any?(write_values(step), &performs_contents_write?/1)
+  end
+
+  defp continued?(%Step{node: node}) do
+    match?(%{kind: :bool, value: true}, Kyaml.deref(Kyaml.get(node, "continue-on-error")))
   end
 
   # ─── Internals ──────────────────────────────────────────────────────
 
-  # Extract every `run:` block from the workflow content. Returns
-  # `[{line_no, block_text}]`. Both single-line (`run: cmd`) and
-  # multi-line (`run: |\n  cmd1\n  cmd2`) forms are captured.
-  defp scan_run_blocks(content) do
-    lines = String.split(content, "\n")
+  defp workflow_findings(repo_path, rule, check) do
+    repo_path
+    |> workflow_files()
+    |> Enum.flat_map(fn path ->
+      rel = Path.relative_to(path, repo_path)
 
-    single_line =
-      lines
-      |> Enum.with_index(1)
-      |> Enum.filter(fn {line, _} -> Regex.match?(~r/^\s*-?\s*run:\s+\S/, line) end)
-
-    multi_line = extract_multiline_runs(lines)
-
-    Enum.map(single_line ++ multi_line, fn {line, no} -> {no, line} end)
+      case Workflow.read(path) do
+        {:ok, nil} -> []
+        {:ok, workflow} -> check.(rel, workflow)
+        {:error, error} -> [workflow_unreadable(rule, rel, error)]
+      end
+    end)
   end
 
-  defp extract_multiline_runs(lines) do
-    {acc, pending} =
-      Enum.with_index(lines, 1)
-      |> Enum.reduce({[], nil}, fn {line, no}, {acc, current} ->
-        cond do
-          Regex.match?(~r/^\s*-?\s*run:\s*[|>]/, line) ->
-            # Start of a block scalar. Capture until indent drops.
-            {acc, {no, [line], indent_of(line)}}
-
-          current != nil ->
-            {start_no, block_lines, start_indent} = current
-
-            if line == "" or indent_of(line) > start_indent do
-              {acc, {start_no, [line | block_lines], start_indent}}
-            else
-              merged = block_lines |> Enum.reverse() |> Enum.join("\n")
-              {[{merged, start_no} | acc], nil}
-            end
-
-          true ->
-            {acc, nil}
-        end
-      end)
-
-    # A block scalar that runs to EOF is still a block. The reduce above only
-    # emits when a LATER line's indent drops back, so without this flush the
-    # final `run: |` of every workflow file was silently never scanned —
-    # a false NEGATIVE across every rule built on scan_run_blocks/1.
-    case pending do
-      nil ->
-        acc
-
-      {start_no, block_lines, _indent} ->
-        [{block_lines |> Enum.reverse() |> Enum.join("\n"), start_no} | acc]
-    end
+  defp workflow_unreadable(rule, rel, error) do
+    %{
+      rule: rule,
+      file: rel,
+      severity: :warn,
+      line: error.line,
+      reason:
+        "#{rel} could not be read as KYAML (#{error.code} at line #{error.line}, " <>
+          "column #{error.column}: #{error.message}), so #{rule} cannot check this workflow",
+      action: :report,
+      detail: %{
+        line: error.line,
+        analysis_status: :unreadable,
+        parse_error: error.code,
+        column: error.column,
+        fix: "Correct the located KYAML error and rerun the incomplete analysis."
+      }
+    }
   end
 
   defp indent_of(line) do
