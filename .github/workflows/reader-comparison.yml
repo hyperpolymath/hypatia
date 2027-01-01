@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hyperpolymath/hypatia
-          ref: 26e21eb8c80b28e105fe623cfc9dd68366d7ef30
+          ref: b8f6b6d874b6be23eb67179b992232bf7f84fbca
           path: after
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +56,19 @@ jobs:
         with:
           elixir-version: '1.19.4'
           otp-version: '27.3.4.21'
+      - name: Checkout the shared mutation runner (1009)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hyperpolymath/proven-tests-and-benches
+          ref: be73b52b8c79d03c04dbd53cc232883ed10838a0
+          path: .mutation-kit
+          sparse-checkout: kit/lib/mutate.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Require the independent KYAML oracle to reject all four mutants
+        working-directory: after
+        run: bash scripts/check-kyaml-mutations.sh ../.mutation-kit/kit/lib/mutate.sh
       - name: Compare the same immutable workflow bytes in both readers
         run: |
           set -euo pipefail
