@@ -141,7 +141,10 @@ classification `7.1.1`. An owner may decide them in an `rsr-attestations`
 praxis deed passed with `--attestations PATH` (format and every acceptance rule:
 `Hypatia.RsrAttestation`). Each attestation is bound to its criterion's
 catalogue record and to the content of that criterion's evidence files. It
-lapses when either changes, or after at most 366 days.
+lapses when either changes, or after at most 366 days. Where the oracle
+accepts a document in more than one place (for example `CONTRIBUTING.md` or
+`.github/CONTRIBUTING.md`), every supported location is bound, present or
+absent, so moving or editing the real policy lapses the attestation.
 
 The oracle cannot know who wrote the deed. An attestation counts only when the
 caller supplies the authority, `--attestation-repository OWNER/REPO` and

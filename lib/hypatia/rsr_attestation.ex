@@ -31,7 +31,10 @@ defmodule Hypatia.RsrAttestation do
     * `:criterion-sha256` matches the criterion's own catalogue record, and
       `:evidence-sha256` matches the evidence files in the scored tree now
       (`evidence_digest/2`), so a changed criterion or changed evidence lapses
-      the attestation;
+      the attestation. The evidence is every supported location for the
+      criterion's document (`evidence_paths/1`), not only the catalogue
+      `template_ref`: a DCO policy at `.github/CONTRIBUTING.md` is bound just
+      as one at `CONTRIBUTING.md` is;
     * the interval is active and at most #{366} days long, and the criterion
       is attested at most once in the deed.
 
@@ -51,6 +54,24 @@ defmodule Hypatia.RsrAttestation do
   # named here because their catalogue template_ref is a single file.
   @flag_only %{"7.1.1" => ["LICENSE", "LICENSES"]}
 
+  # Supported alternative locations for a criterion's evidence, beyond the
+  # catalogue template_ref: the places RsrConformance's detectors already
+  # accept for the same document. 2.1.5 accepts .github/CONTRIBUTING.md, so
+  # 7.2.1's DCO policy may live there too; binding only the template_ref
+  # would hash an absent root file while the real policy changed underneath
+  # a still-accepted attestation. Every location is bound, present or
+  # absent, so adding, removing or editing any of them lapses it.
+  @evidence_alternatives %{
+    "1.2.2" => ["ci/.pre-commit-config.yaml"],
+    "2.1.9" => [".github/FUNDING.yml"],
+    "7.2.1" => [".github/CONTRIBUTING.md"],
+    "8.1.1" => ["CHANGELOG.adoc"],
+    "10.1.1" => ["docs/GOVERNANCE.adoc", ".github/GOVERNANCE.md", "0-canon/GOVERNANCE.adoc"],
+    "10.1.2" => ["docs/MAINTAINERS.adoc", "3-practice/MAINTAINERS.adoc"],
+    "10.1.3" => ["docs/AFFIRMATION.adoc"],
+    "11.1.1" => ["docs/AUDIT.adoc"]
+  }
+
   def max_size, do: @max_size
 
   @doc "True when the criterion may be decided by attestation."
@@ -59,15 +80,33 @@ defmodule Hypatia.RsrAttestation do
 
   @doc """
   The repository paths whose content an attestation for this criterion is
-  bound to: the flag-only table, else the catalogue `template_ref`. `[]` when
-  the criterion names no evidence (`template_ref = "-"`), and then it cannot be
-  attested.
+  bound to: the flag-only table, else the catalogue `template_ref`, plus
+  every supported alternative location for the same document. `[]` when the
+  criterion names no evidence (`template_ref = "-"`), and then it cannot be
+  attested; alternatives only extend named evidence, never create it.
   """
   def evidence_paths(%Criterion{id: id, template_ref: ref}) do
-    case Map.fetch(@flag_only, id) do
-      {:ok, paths} -> paths
-      :error -> if ref in [nil, "", "-"], do: [], else: String.split(ref, "|", trim: true)
+    base =
+      case Map.fetch(@flag_only, id) do
+        {:ok, paths} -> paths
+        :error -> template_paths(ref)
+      end
+
+    case base do
+      [] -> []
+      _ -> Enum.uniq(base ++ Map.get(@evidence_alternatives, id, []))
     end
+  end
+
+  # template_ref names one path, or several separated by "|" or ","
+  # (2.1.10: ".gitignore, .gitattributes"); "-" names none.
+  defp template_paths(ref) when ref in [nil, ""], do: []
+
+  defp template_paths(ref) do
+    ref
+    |> String.split(["|", ","], trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 in ["", "-"]))
   end
 
   @doc """
@@ -241,7 +280,10 @@ defmodule Hypatia.RsrAttestation do
          {:ok, issued, 0} <- DateTime.from_iso8601(first),
          {:ok, expires, 0} <- DateTime.from_iso8601(last),
          true <- DateTime.compare(issued, expires) == :lt,
-         true <- DateTime.diff(expires, issued, :day) <= @max_days do
+         # An exact deadline, not DateTime.diff/3 in days: that truncates a
+         # partial day, so 366 days and 23:59:59 would pass as 366.
+         true <-
+           DateTime.compare(expires, DateTime.add(issued, @max_days * 86_400, :second)) != :gt do
       cond do
         DateTime.compare(now, issued) == :lt -> {:ignore, "not yet valid"}
         DateTime.compare(now, expires) != :lt -> {:ignore, "expired"}
