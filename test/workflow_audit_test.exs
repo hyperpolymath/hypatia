@@ -837,6 +837,38 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
       assert hd(findings).type == :secret_action_without_presence_gate
     end
 
+    test "reports incomplete analysis separately from missing gates and empty documents" do
+      source = """
+      name: "dispatch
+        workflow"
+      jobs:
+        send:
+          steps:
+            - uses: peter-evans/repository-dispatch@abc
+              with: {token: "${{ secrets.FARM_DISPATCH_TOKEN }}"}
+      """
+
+      docs = %{"unsupported.yml" => source, "empty.yml" => ""}
+      report = WorkflowAudit.audit(Map.keys(docs), docs, partial: true)
+      assert report.ungated_secret_action_count == 0
+      assert report.incomplete_secret_action_count == 1
+
+      assert [
+               %{
+                 type: :incomplete_workflow_analysis,
+                 file: "unsupported.yml",
+                 line: 1,
+                 detail: %{
+                   analysis_status: :unreadable,
+                   parse_error: "UNTERMINATED_QUOTE",
+                   column: column
+                 }
+               }
+             ] = Enum.filter(report.findings, &(Map.get(&1, :rule) == "WF017"))
+
+      assert column > 0
+    end
+
     test "reads quoted keys, flow steps and aliases at their source lines" do
       wf = """
       jobs:

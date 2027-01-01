@@ -181,6 +181,25 @@ defmodule Hypatia.Wh013WorkflowModelTest do
              """)
   end
 
+  test "only a persisted non-default checkout token covers the auto-commit writer" do
+    source = ~S"""
+    jobs:
+      publish:
+        steps:
+          - uses: actions/checkout@v4
+            with: {token: '${{ secrets.PUBLISH_PAT }}', persist-credentials: true}
+          - uses: stefanzweifel/git-auto-commit-action@v5
+    """
+
+    assert [] = findings(source)
+    assert [%{severity: :high}] = findings(String.replace(source, "true", "false"))
+    assert [%{severity: :high}] = findings(String.replace(source, "PUBLISH_PAT", "GITHUB_TOKEN"))
+
+    writer = "stefanzweifel/git-auto-commit-action"
+    release = String.replace(source, writer, "ncipollo/release-action")
+    assert [%{severity: :high}] = findings(release)
+  end
+
   test "a checkout token cannot authorize a release through gh" do
     assert [%{severity: :high}] =
              findings(~S"""

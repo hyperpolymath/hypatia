@@ -178,7 +178,10 @@ defmodule Hypatia.Rules.WorkflowAudit do
       scorecard_publish_run_count: length(scorecard_publish_run),
       nonroot_container_eacces_count: length(nonroot_container_eacces),
       orphan_reusable_pin_count: length(orphan_reusable_pins),
-      ungated_secret_action_count: length(ungated_secret_action),
+      ungated_secret_action_count:
+        Enum.count(ungated_secret_action, &(&1.type == :secret_action_without_presence_gate)),
+      incomplete_secret_action_count:
+        Enum.count(ungated_secret_action, &(&1.type == :incomplete_workflow_analysis)),
       scorecard_wrapper_missing_perms_count: length(scorecard_wrapper_missing_perms),
       workflow_linter_self_ref_count: length(workflow_linter_self_ref),
       codeql_missing_actions_count: length(codeql_missing_actions),
@@ -3471,13 +3474,37 @@ defmodule Hypatia.Rules.WorkflowAudit do
   A step can use a presence output from an earlier step in its job, or
   gate on an environment variable holding the secret or a presence boolean.
   The environment lookup follows step, job, then workflow precedence.
+  An unreadable document produces a located diagnostic, counted separately
+  from a confirmed missing gate.
   """
   def check_ungated_secret_action(workflow_contents) do
-    for {filename, content} <- workflow_contents,
-        {:ok, %Hypatia.Workflow{} = workflow} <- [Hypatia.Workflow.parse(content, filename)],
-        job <- workflow.jobs,
-        finding <- ungated_secret_steps(workflow, job),
-        do: finding
+    Enum.flat_map(workflow_contents, fn {filename, content} ->
+      case Hypatia.Workflow.parse(content, filename) do
+        {:ok, nil} ->
+          []
+
+        {:ok, workflow} ->
+          Enum.flat_map(workflow.jobs, &ungated_secret_steps(workflow, &1))
+
+        {:error, error} ->
+          [
+            %{
+              rule: "WF017",
+              type: :incomplete_workflow_analysis,
+              file: filename,
+              line: error.line,
+              severity: :medium,
+              reason:
+                "Cannot check secret-presence gates at #{error.line}:#{error.column} (#{error.code}).",
+              detail: %{
+                analysis_status: :unreadable,
+                parse_error: error.code,
+                column: error.column
+              }
+            }
+          ]
+      end
+    end)
   end
 
   defp ungated_secret_steps(workflow, job) do

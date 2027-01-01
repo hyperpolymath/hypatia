@@ -1250,12 +1250,17 @@ defmodule Hypatia.Rules.WorkflowHardening do
     own_credential_job?("token: " <> (Workflow.input(step, "token") || ""))
   end
 
-  defp step_credential?(workflow, job, step, checkout, [script, _action]) do
-    env = Workflow.effective_env(workflow, job, step)
+  # This action pushes with the checkout's Git configuration. A release
+  # action or a separate gh command needs credentials of its own.
+  defp checkout_writer?(_script, "stefanzweifel/git-auto-commit-action@" <> _), do: true
 
-    persisted_git =
-      checkout and Regex.match?(~r/\bgit\s+push\b/, script) and
-        not Regex.match?(~r/\bgh\s+(pr|release)\b/, script)
+  defp checkout_writer?(script, _action) do
+    Regex.match?(~r/\bgit\s+push\b/, script) and not Regex.match?(~r/\bgh\s+(pr|release)\b/, script)
+  end
+
+  defp step_credential?(workflow, job, step, checkout, [script, action]) do
+    env = Workflow.effective_env(workflow, job, step)
+    persisted_git = checkout and checkout_writer?(script, action)
 
     Enum.any?(["GH_TOKEN", "GITHUB_TOKEN"], fn key ->
       own_credential_job?(key <> ": " <> (Workflow.text(env[key]) || ""))
