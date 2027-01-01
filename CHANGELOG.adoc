@@ -16,10 +16,27 @@ The pull request security scan now reports reviewer coverage alongside the
 scan result. A separate publisher handles fork summaries. Missing DEED and K9
 results stay indeterminate.
 
+==== The RSR oracle scans file contents (2026-12-31)
+
+Seven criteria that were always `unverified` are now decided from the tracked
+files (`Hypatia.RsrContent`) or the workflow scanner: 4.1.1, 4.1.4, 4.1.5, 6.1.4,
+6.1.5, 7.1.3 and 8.1.2. The report says what decided each failure. A weak-hash
+use (4.1.5) stays `unverified` until its line says why it is not a security use:
+`# hypatia: allow rsr_content/weak_hash -- <reason>`.
+
+Coverage rises, and so can the number of failures: a repository that re-pins
+the oracle may drop a tier for a breach it already had.
+
 === Fixed
 
 RE001 matches URLs and runner allowlists ending in a DNS root dot against
 DEED hostnames. The DEED grammar and port and subdomain checks stay intact.
+
+==== The standards secret-scan evidence was stale (2026-12-31)
+
+4.1.2 could not be verified for `metadatastician/standards`, because its
+reusable scanner workflow changed in standards#1887 and only the old digest was
+accepted. The new revision is reviewed and accepted beside the old one.
 
 ==== The CLI no longer depends on the caller's locale (2026-12-28)
 
