@@ -115,6 +115,43 @@ defmodule Hypatia.Wh013WorkflowModelTest do
              """)
   end
 
+  test "a local commit does not require extra permissions for a separately authorized push" do
+    workflow = ~S"""
+    jobs:
+      record:
+        steps:
+          - run: git commit -m refresh
+          - env:
+              GH_TOKEN: ${{ secrets.PUBLISH_PAT }}
+            run: git push origin HEAD
+    """
+
+    assert [] = findings(workflow)
+    assert WorkflowHardening.performs_contents_write?("git commit -m refresh")
+    uncredentialed = String.replace(workflow, "secrets.PUBLISH_PAT", "github.token")
+    assert [%{severity: :high, line: 5}] = findings(uncredentialed)
+  end
+
+  test "a continued push with a quoted lease respects the actual remote" do
+    workflow = ~S"""
+    jobs:
+      mirror:
+        steps:
+          - run: |
+              git push \
+                --force-with-lease="refs/heads/$DEST:$EXPECTED" \
+                backup HEAD:refs/heads/main
+    """
+
+    assert [] = findings(workflow)
+
+    for remote <- ["origin", "$REMOTE", "backup$SUFFIX"] do
+      assert [%{severity: :high}] = findings(String.replace(workflow, "backup", remote))
+    end
+
+    assert WorkflowHardening.performs_contents_write?("git push\necho done")
+  end
+
   test "unrelated credentials on a sibling step do not cover the writer" do
     assert [%{severity: :high, line: 7}] =
              findings(~S"""

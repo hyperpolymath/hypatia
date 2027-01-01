@@ -265,9 +265,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
   # it BREAKS it, silently, at the next run rather than at PR time. Nothing in
   # CI exercises the token, so the YAML stays valid and every check stays
   # green while the capability is gone.
-  @contents_write_operations [
+  @remote_write_operations [
     ~r/\bgit\s+push\b/,
-    ~r/\bgit\s+commit\b/,
     ~r/\bgh\s+pr\s+(create|merge)\b/,
     ~r/\bgh\s+release\s+(create|upload|edit)\b/,
     ~r/\bsoftprops\/action-gh-release\b/,
@@ -278,12 +277,18 @@ defmodule Hypatia.Rules.WorkflowHardening do
   ]
 
   @doc """
-  Return true when the workflow text performs an operation that actually
-  requires `contents: write`.
+  A conservative check for WH002 before recommending narrower permissions.
+  A local commit can signal a later write in another script.
   """
   def performs_contents_write?(content) when is_binary(content) do
+    Regex.match?(~r/\bgit\s+commit\b/, content) or remote_write?(content)
+  end
+
+  # WH013 needs evidence of a remote write. A local commit alone cannot
+  # justify recommending broader permissions for a job's GitHub token.
+  defp remote_write?(content) do
     content = strip_foreign_pushes(content)
-    Enum.any?(@contents_write_operations, &Regex.match?(&1, content))
+    Enum.any?(@remote_write_operations, &Regex.match?(&1, content))
   end
 
   # `git push <remote>` where <remote> is a NAMED remote other than `origin`
@@ -293,7 +298,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
   # Flags before the remote (`--force`, `-u`, `--mirror`) are skipped. A bare
   # `git push`, `git push origin …` and `git push "$REMOTE"` are all kept —
   # the last because the remote cannot be known statically (standards#943).
-  @foreign_push ~r/\bgit\s+push\b(?:\s+-[-\w=]*)*\s+(?!origin\b)[A-Za-z][\w.-]*/
+  @foreign_push ~r/\bgit[ \t]+push\b(?:[ \t]+(?:--force-with-lease=(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"';&|]+)|-[-\w=]*))*[ \t]+(?!origin\b)[A-Za-z][\w.-]*(?=[ \t\r\n;&|]|\z)/
 
   @doc """
   Remove foreign-remote `git push` invocations, leaving any other operation on
@@ -1089,7 +1094,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
 
   @doc """
   WH013: the workflow PERFORMS an operation requiring `contents: write`
-  (push / commit / release / PR create) but neither the workflow level nor
+  (push / release / PR create) but neither the workflow level nor
   any job grants it.
 
   This is the inverse of WH002 and it detects a REAL, SILENT BREAKAGE rather
@@ -1155,7 +1160,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
         # write, and skipped otherwise: its grants and jobs cannot be read,
         # and a silent skip of a writing workflow would read as a pass.
         {:error, error} ->
-          if performs_contents_write?(bytes), do: [wh013_unreadable(rel, error)], else: []
+          if remote_write?(bytes), do: [wh013_unreadable(rel, error)], else: []
       end
     end)
   end
@@ -1190,7 +1195,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
       reason:
         "#{rel} could not be read as KYAML (#{error.code} at line #{error.line}, column " <>
           "#{error.column}: #{error.message}), so WH013 cannot check that its writes " <>
-          "(push/commit/release/PR) are granted `contents: write`",
+          "(push/release/PR) are granted `contents: write`",
       action: :report,
       detail: %{
         analysis_status: :unreadable,
@@ -1215,7 +1220,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
           values = write_values(step)
 
           write =
-            if Enum.any?(values, &performs_contents_write?/1) do
+            if Enum.any?(values, &remote_write?/1) do
               %{
                 line: step.line,
                 masked?: continued?(step) or Enum.any?(values, &shell_masked_write?/1),
@@ -1231,7 +1236,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
   end
 
   defp write_values(%Step{run: run, uses: uses}) do
-    [Workflow.shell_mask(run || ""), uses || ""]
+    script = (run || "") |> Workflow.shell_mask() |> String.replace(~r/\\\r?\n/, "")
+    [script, uses || ""]
   end
 
   defp checkout_credential(%Step{uses: "actions/checkout@" <> _} = step, _) do
@@ -1248,7 +1254,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
     env = Workflow.effective_env(workflow, job, step)
 
     persisted_git =
-      checkout and Regex.match?(~r/\bgit\s+(push|commit)\b/, script) and
+      checkout and Regex.match?(~r/\bgit\s+push\b/, script) and
         not Regex.match?(~r/\bgh\s+(pr|release)\b/, script)
 
     Enum.any?(["GH_TOKEN", "GITHUB_TOKEN"], fn key ->
@@ -1318,7 +1324,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
             file: rel,
             severity: :high,
             reason:
-              "workflow #{rel} performs a write (push/commit/release/PR) with NO " <>
+              "workflow #{rel} performs a write (push/release/PR) with NO " <>
                 "`contents: write` at the workflow level or any job level, AND the " <>
                 "write is masked (`2>/dev/null`, `|| true`, `|| echo`, or the step's " <>
                 "`continue-on-error: true`). The push " <>
@@ -1343,7 +1349,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
             file: rel,
             severity: :high,
             reason:
-              "workflow #{rel} performs a write (push/commit/release/PR) but grants " <>
+              "workflow #{rel} performs a write (push/release/PR) but grants " <>
                 "no `contents: write` at the workflow level or any job level — the " <>
                 "write will be denied at run time.",
             action: :report,
