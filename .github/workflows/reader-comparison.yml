@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Pinned workflow reader comparison
+on:
+  push:
+    branches: [codex/workflow-comparison-20270101]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'hyperpolymath/hypatia'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MIX_ENV: test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hyperpolymath/hypatia
+          ref: 80cb528c74943f606bcb2fa9a44fd5ad7bda896d
+          path: before
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hyperpolymath/hypatia
+          ref: aeaacb05bad48aa511cc03bb4cbd238bb0312992
+          path: after
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hyperpolymath/hypatia
+          ref: f9ac66ffcd055e2a2a990137a6c53ae716e2ce89
+          path: data/hypatia
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            .github/actions
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: metadatastician/standards
+          ref: 5813f8b69f9d77f8ce8a26885e1336ed3b8f0b3e
+          path: data/standards
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            .github/actions
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: hyperpolymath/echidna
+          ref: 55a4d8c1e31e4c14674e839cb8d73f58eb2c2224
+          path: data/echidna
+          persist-credentials: false
+          sparse-checkout: |
+            .github/workflows
+            .github/actions
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          elixir-version: '1.19.4'
+          otp-version: '27.3.4.21'
+      - name: Compare the same immutable workflow bytes in both readers
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/compare.exs" <<'EOF'
+          alias Hypatia.Rules.{ResearchExtensions, WorkflowHardening, WorkflowAudit, StructuredFormat, PinIntegrity}
+          [label, data, out] = System.argv()
+          rows =
+            for repo <- ~w(hypatia standards echidna) do
+              root = Path.join(data, repo)
+              inputs = Path.wildcard(Path.join(root, ".github/workflows/*.{yml,yaml}"))
+              if inputs == [], do: raise("no workflows in #{repo}")
+              docs = Map.new(inputs, &{Path.relative_to(&1, root), File.read!(&1)})
+              results = ResearchExtensions.scan(root).findings ++
+                WorkflowHardening.wh001_template_injection(root) ++
+                WorkflowHardening.wh006_missing_job_timeout(root) ++
+                WorkflowHardening.wh013_permission_starved_write(root) ++
+                WorkflowHardening.wh014_masked_scanner_upload(root) ++
+                WorkflowAudit.check_ungated_secret_action(docs)
+              counts = Enum.frequencies_by(results, & &1.rule)
+              IO.puts("RECEIPT #{label} #{repo} workflows=#{length(inputs)} counts=#{inspect(Enum.sort(counts),limit: :infinity)}")
+              if label == "after" do
+                states = for {path, bytes} <- docs, do: elem(PinIntegrity.pin_sites(bytes, path), 0)
+                IO.puts("PINS #{repo} #{inspect(Enum.frequencies(states))}")
+              end
+              for item <- results do
+                # Compare the multiset of diagnoses, separately from locations.
+                line = Map.get(item, :line) || get_in(item, [:detail, :line])
+                key = {repo, item.rule, Map.get(item, :file), Map.get(item, :severity), Map.get(item, :fix_recipe), Map.get(item, :type), Map.get(item, :secret), get_in(item, [:detail, :job])}
+                {key, line}
+              end
+            end |> List.flatten()
+          inventory = for p <- Path.wildcard("lib/rules/*.ex"),
+            hit <- StructuredFormat.scan_content(File.read!(p)), do: {p, hit.line}
+          IO.puts("SF001 #{label} #{length(inventory)} #{inspect(Enum.frequencies_by(inventory,&elem(&1,0)))}")
+          if label == "before" do
+            File.write!(out, Jason.encode!(Enum.map(rows, &Tuple.to_list/1)))
+          else
+            prior = File.read!(out) |> Jason.decode!() |> Enum.map(&List.to_tuple/1)
+            a = Enum.map(prior,&elem(&1,0))
+            b = Enum.map(rows,&elem(&1,0))
+            IO.puts("TOTAL added=#{length(b -- a)} removed=#{length(a -- b)}")
+            for {kind, delta} <- [{"NEW", rows -- prior}, {"OLD", prior -- rows}], entry <- delta do
+              IO.puts("DELTA #{kind} #{inspect(entry, limit: :infinity, printable_limit: :infinity)}")
+            end
+          end
+          EOF
+          for side in before after; do
+            (
+              cd "$side"
+              mix deps.get
+              mix compile --warnings-as-errors
+              mix run --no-start --no-compile "$RUNNER_TEMP/compare.exs" "$side" "$GITHUB_WORKSPACE/data" "$RUNNER_TEMP/previous.term"
+            )
+          done
