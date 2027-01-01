@@ -534,7 +534,9 @@ defmodule Hypatia.CiChanged do
 
     results =
       for line <- String.split(output, "\n", trim: true),
-          {:ok, %{"jobID" => job, "jobResult" => result, "dryrun" => false}} <- [Jason.decode(line)],
+          {:ok, %{"jobID" => job, "jobResult" => result, "dryrun" => false}} <- [
+            Jason.decode(line)
+          ],
           MapSet.member?(required, job),
           result in ["success", "failure", "skipped"],
           do: {job, result}
