@@ -86,7 +86,11 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
         ~s(<html xmlns="http://www.w3.org/1999/xhtml"><a href="http://downloads.vendor.org/f.tar">x</a></html>\n)
       )
 
-      put(dir, "b.adoc", "old http://web.archive.org/web/2020/http://gone.org/ new http://live.org/x\n")
+      put(
+        dir,
+        "b.adoc",
+        "old http://web.archive.org/web/2020/http://gone.org/ new http://live.org/x\n"
+      )
       assert paths("4.1.4", dir) == ["a.html", "b.adoc"]
     end
 
@@ -240,7 +244,11 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
     test "WITH after a parenthesised compound is malformed", %{dir: dir} do
       put(dir, "LICENSES/LLVM-exception.txt", "text\n")
-      put(dir, "a.sh", "# SPDX-License-Identifier: (MPL-2.0 OR CC-BY-SA-4.0) WITH LLVM-exception\n")
+      put(
+        dir,
+        "a.sh",
+        "# SPDX-License-Identifier: (MPL-2.0 OR CC-BY-SA-4.0) WITH LLVM-exception\n"
+      )
       put(dir, "b.sh", "# SPDX-License-Identifier: MPL-2.0 WITH LLVM-exception\n")
       assert paths("7.1.3", dir) == ["a.sh"]
     end
@@ -273,8 +281,17 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
          %{dir: dir} do
       put(dir, "a/Cargo.toml", "[target.x86_64-unknown-linux-gnu.dependencies]\nlibc = \"0.2\"\n")
       put(dir, "b/Cargo.toml", "[target.'cfg(unix)'.dependencies.libc]\nversion = \"0.2\"\n")
-      put(dir, "c/mix.exs", "defmodule C.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}]\nend\n")
-      put(dir, "d/mix.exs", "defmodule D.MixProject do\n  defp deps do\n    [\n      # pinned below\n      {:jason, \"~> 1.4\"}\n    ]\n  end\nend\n")
+      put(
+        dir,
+        "c/mix.exs",
+        "defmodule C.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}]\nend\n"
+      )
+      put(
+        dir,
+        "d/mix.exs",
+        "defmodule D.MixProject do\n  defp deps do\n    [\n      # pinned below\n" <>
+          "      {:jason, \"~> 1.4\"}\n    ]\n  end\nend\n"
+      )
       put(dir, "e/mix.exs", "defmodule E.MixProject do\n  defp deps, do: []\nend\n")
       assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/Cargo.toml", "c/mix.exs", "d/mix.exs"]
     end

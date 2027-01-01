@@ -584,7 +584,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
 
     case File.read(lock_path) do
       {:error, :enoent} ->
-        wh004_scan_repo(repo_path, nil)
+        wh004_scan_repo(repo_path, nil, opts)
 
       {:error, reason} ->
         [invalid_actions_lock_finding(reason)]
@@ -597,13 +597,13 @@ defmodule Hypatia.Rules.WorkflowHardening do
           |> Hypatia.Rules.ActionsLock.reusable_callers()
 
         case Hypatia.Rules.ActionsLock.parse(content, reusable_callers: callers) do
-          {:ok, lock} -> wh004_scan_repo(repo_path, lock)
+          {:ok, lock} -> wh004_scan_repo(repo_path, lock, opts)
           {:error, reason} -> [invalid_actions_lock_finding(reason)]
         end
     end
   end
 
-  defp wh004_scan_repo(repo_path, lock) do
+  defp wh004_scan_repo(repo_path, lock, opts) do
     # Path-walking wrapper: enumerate workflow files and delegate per-file
     # scanning to `wh004_scan_content/2` so the same detection logic is
     # callable both from a repo-path walker (this function) and from a

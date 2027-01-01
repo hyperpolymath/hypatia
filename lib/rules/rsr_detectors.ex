@@ -127,7 +127,8 @@ defmodule Hypatia.Rules.RsrDetectors do
             {:ok, %File.Stat{type: :directory}} -> if n in @vendored, do: [], else: walk(repo, r)
             {:ok, %File.Stat{type: :regular}} -> [r]
             {:ok, _} -> []
-            {:error, reason} -> raise File.Error, reason: reason, action: "lstat", path: Path.join(repo, r)
+            {:error, reason} ->
+              raise File.Error, reason: reason, action: "lstat", path: Path.join(repo, r)
           end
         end)
 
@@ -187,7 +188,8 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp read(repo, rel) do
     case File.read(Path.join(repo, rel)) do
       {:ok, bin} -> if String.valid?(bin), do: bin, else: nil
-      {:error, reason} -> raise File.Error, reason: reason, action: "read file", path: Path.join(repo, rel)
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "read file", path: Path.join(repo, rel)
     end
   end
 
@@ -632,7 +634,8 @@ defmodule Hypatia.Rules.RsrDetectors do
     do: Regex.match?(~r/^\[(workspace\.|target\.)?[^\]]*dependencies(\.[^\]]+)?\]/, line)
 
   defp declaration_line?(:mix, line), do: Regex.match?(~r/defp\s+deps\b/, line)
-  defp declaration_line?(:npm, line), do: Regex.match?(~r/"(dev|optional|peer)?[Dd]ependencies"\s*:/, line)
+  defp declaration_line?(:npm, line),
+    do: Regex.match?(~r/"(dev|optional|peer)?[Dd]ependencies"\s*:/, line)
   defp declaration_line?(:deno, line), do: Regex.match?(~r/"imports"\s*:/, line)
   defp declaration_line?(:gleam, line), do: Regex.match?(~r/^\[(dev-)?dependencies\]/, line)
   defp declaration_line?(:julia, line), do: Regex.match?(~r/^\[deps\]/, line)
