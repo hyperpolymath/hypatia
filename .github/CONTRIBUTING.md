@@ -25,7 +25,7 @@ We welcome contributions in many forms:
 2.  **Environment:** Use `guix` `shell` `-D` `-f` `guix.scm` (or
     `direnv` `allow`) to set up your tools. Guix is the canonical
     packager per
-    <a href="https://github.com/hyperpolymath/standards/issues/101"
+    <a href="https://github.com/metadatastician/standards/issues/101"
     id="101">standards</a>; the prior `nix` `develop` fallback was
     retired.
 
