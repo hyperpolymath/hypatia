@@ -198,7 +198,8 @@ defmodule Hypatia.Rules.PinIntegrity do
         Enum.flat_map(sites, &examine.(&1, repo, path))
 
       {:partial, sites, error} ->
-        Enum.flat_map(sites, &examine.(&1, repo, path)) ++ [pin_read_warning(rule, repo, path, error)]
+        Enum.flat_map(sites, &examine.(&1, repo, path)) ++
+          [pin_read_warning(rule, repo, path, error)]
 
       {:error, error} ->
         [pin_read_warning(rule, repo, path, error)]

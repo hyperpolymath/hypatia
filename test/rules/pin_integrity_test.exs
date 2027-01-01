@@ -77,7 +77,9 @@ defmodule Hypatia.Rules.PinIntegrityTest do
       assert {:ok, [alias_site, decoded, caller]} = PI.pin_sites(content, path)
       assert %{line: 2, ref: @poison, comment: "v4.38.0"} = alias_site
       assert %{line: 7, ref: @poison, comment: "v4.38.0"} = decoded
-      assert %{line: 9, action: "owner/project/.github/workflows/reusable.yml", ref: "v3"} = caller
+
+      assert %{line: 9, action: "owner/project/.github/workflows/reusable.yml", ref: "v3"} =
+               caller
 
       source_line = content |> String.split("\n") |> Enum.at(decoded.line - 1)
       assert binary_part(source_line, decoded.ref_at, decoded.ref_len) == escaped
