@@ -98,6 +98,35 @@ defmodule Hypatia.CiChangedReceiptTest do
     end
   end
 
+  test "a successful selected job still needs a receipt for each transitive prerequisite" do
+    jobs = [
+      %{
+        workflow: "ci.yml",
+        job: "build",
+        event: "push",
+        local_blocker: nil,
+        prerequisites: ["prepare", "setup"]
+      }
+    ]
+
+    build = row("success")
+    prepare = row("success", %{"jobID" => "prepare"})
+    setup = %{"jobID" => "setup"}
+
+    for {logs, outcome} <- [
+          {[build, prepare], :unobserved},
+          {[build, prepare, row("success", Map.put(setup, "dryrun", true))], :unobserved},
+          {[build, prepare, row("skipped", setup)], :skipped},
+          {[build, prepare, row("failure", setup)], :failed},
+          {[build, prepare, row("success", setup)], :completed}
+        ] do
+      output = Enum.join(logs, "\n")
+
+      assert [%{outcome: ^outcome}] =
+               CiChanged.execute_jobs("/repo", jobs, fn _, _, _ -> {output, 0} end)
+    end
+  end
+
   test "transitive prerequisites retain hosted validation blockers" do
     repo = repo()
 

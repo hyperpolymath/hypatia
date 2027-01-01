@@ -1255,7 +1255,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
   defp checkout_writer?(_script, "stefanzweifel/git-auto-commit-action@" <> _), do: true
 
   defp checkout_writer?(script, _action) do
-    Regex.match?(~r/\bgit\s+push\b/, script) and not Regex.match?(~r/\bgh\s+(pr|release)\b/, script)
+    Regex.match?(~r/\bgit\s+push\b/, script) and
+      not Regex.match?(~r/\bgh\s+(pr|release)\b/, script)
   end
 
   defp step_credential?(workflow, job, step, checkout, [script, action]) do

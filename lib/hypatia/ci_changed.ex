@@ -212,8 +212,10 @@ defmodule Hypatia.CiChanged do
   defp hosted_context?(_), do: false
 
   defp job_plan(file, id, old, new, event) do
+    required = prerequisites(id, new["jobs"])
+
     blocker =
-      [id | prerequisites(id, new["jobs"])]
+      [id | required]
       |> Enum.find_value(fn candidate ->
         case direct_blocker(candidate, old, new) do
           nil -> nil
@@ -222,7 +224,13 @@ defmodule Hypatia.CiChanged do
         end
       end)
 
-    %{workflow: file, job: id, event: event!(new, event), local_blocker: blocker}
+    %{
+      workflow: file,
+      job: id,
+      event: event!(new, event),
+      prerequisites: required,
+      local_blocker: blocker
+    }
   end
 
   defp prerequisites(id, jobs),
@@ -456,7 +464,7 @@ defmodule Hypatia.CiChanged do
       |> Map.to_list()
 
     try do
-      Enum.map(jobs, fn %{workflow: file, job: id, event: event, local_blocker: blocker} ->
+      Enum.map(jobs, fn %{workflow: file, job: id, event: event, local_blocker: blocker} = job ->
         blocker =
           blocker ||
             if(File.exists?(Path.join(repo, ".actrc")),
@@ -510,7 +518,7 @@ defmodule Hypatia.CiChanged do
             workflow: file,
             job: id,
             exit: status,
-            outcome: receipt(output, id, status),
+            outcome: receipt(output, id, status, Map.get(job, :prerequisites, [])),
             output: output
           }
         end
@@ -520,27 +528,22 @@ defmodule Hypatia.CiChanged do
     end
   end
 
-  @doc "Read act jobResult fields for the exact job and every observed matrix member."
-  def receipt(output, id, exit) do
-    results =
-      output
-      |> String.split("\n", trim: true)
-      |> Enum.flat_map(fn line ->
-        case Jason.decode(line) do
-          {:ok, %{"jobID" => ^id, "jobResult" => result, "dryrun" => false} = row}
-          when result in ["success", "failure", "skipped"] ->
-            [{Map.get(row, "matrix", %{}), result}]
+  @doc "Read act job results for the selected job and all its prerequisites."
+  def receipt(output, id, exit, prerequisites \\ []) do
+    required = MapSet.new([id | prerequisites])
 
-          _ ->
-            []
-        end
-      end)
+    results =
+      for line <- String.split(output, "\n", trim: true),
+          {:ok, %{"jobID" => job, "jobResult" => result, "dryrun" => false}} <- [Jason.decode(line)],
+          MapSet.member?(required, job),
+          result in ["success", "failure", "skipped"],
+          do: {job, result}
 
     cond do
       exit != 0 -> :failed
-      results == [] -> :unobserved
       Enum.any?(results, &(elem(&1, 1) == "failure")) -> :failed
       Enum.any?(results, &(elem(&1, 1) == "skipped")) -> :skipped
+      MapSet.new(results, &elem(&1, 0)) != required -> :unobserved
       true -> :completed
     end
   end
