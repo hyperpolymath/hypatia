@@ -83,6 +83,13 @@ defmodule Hypatia.Workflow do
     end
   end
 
+  @doc "Permission declarations on the workflow and its jobs, excluding action inputs and scripts."
+  def permission_nodes(nil), do: []
+
+  def permission_nodes(%__MODULE__{permissions: top, jobs: jobs}) do
+    Enum.reject([top | Enum.map(jobs, & &1.permissions)], &is_nil/1)
+  end
+
   # Past kyq's node budget the workflow is refused, as kyq's bridge refuses
   # it, rather than read in part.
   defp from_doc(doc, path) do

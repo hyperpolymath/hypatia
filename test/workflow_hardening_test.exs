@@ -206,6 +206,61 @@ defmodule Hypatia.Rules.WorkflowHardeningTest do
   # ─── WH002 ──────────────────────────────────────────────────────────
 
   describe "wh002_excessive_permissions/1" do
+    test "a quoted permission key and a grant after another scope are visible" do
+      repo =
+        create_repo_with_workflow("""
+        'permissions': {actions: read, contents: write}
+        jobs:
+          build:
+            steps:
+              - run: |
+                  echo "running"
+                  git push origin HEAD
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{fix_recipe: "add-job-level-contents-write-then-narrow-workflow-level"}] =
+               WorkflowHardening.wh002_excessive_permissions(repo)
+    end
+
+    test "a permission-shaped line inside a script cannot scope a job" do
+      source = """
+      jobs:
+        build:
+          steps:
+            - run: |
+                permissions: write-all
+      """
+
+      refute WorkflowHardening.job_level_permissions?(source)
+      refute WorkflowHardening.permissions_declared_anywhere?(source)
+      repo = create_repo_with_workflow(source)
+      on_exit(fn -> File.rm_rf!(repo) end)
+      assert [%{severity: :warn}] = WorkflowHardening.wh002_excessive_permissions(repo)
+    end
+
+    test "a flow job can declare permissions through an alias" do
+      source = """
+      x-grant: &grant {contents: read}
+      jobs: {build: {'permissions': *grant}}
+      """
+
+      assert WorkflowHardening.job_level_permissions?(source)
+      assert WorkflowHardening.permissions_declared_anywhere?(source)
+      repo = create_repo_with_workflow(source)
+      on_exit(fn -> File.rm_rf!(repo) end)
+      assert WorkflowHardening.wh002_excessive_permissions(repo) == []
+    end
+
+    test "a refused workflow reports the location without suggesting a permission change" do
+      repo = create_repo_with_workflow("jobs: {}\njobs: {}\n")
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{line: 2, action: :report, detail: %{analysis_status: :unreadable}}] =
+               WorkflowHardening.wh002_excessive_permissions(repo)
+    end
+
     test "flags workflows without a permissions block" do
       repo =
         create_repo_with_workflow("""

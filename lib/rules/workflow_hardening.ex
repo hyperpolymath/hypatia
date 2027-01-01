@@ -226,38 +226,61 @@ defmodule Hypatia.Rules.WorkflowHardening do
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
 
-      cond do
-        Regex.match?(~r/^permissions:\s*write-all\b/m, content) ->
-          [finding_wh002(rel, "set to `write-all`", :high)]
-
-        Regex.match?(~r/^permissions:\s*\n\s+contents:\s*write/m, content) ->
-          [wh002_contents_write_finding(rel, local_script_scan(content, repo_path))]
-
-        Regex.match?(~r/^permissions:\s*\n\s+write-all:\s*true/m, content) ->
-          [finding_wh002(rel, "with `write-all: true`", :high)]
-
-        # ⚠ A job-level `permissions:` block REPLACES the workflow-level one,
-        # so a workflow that scopes every job individually and omits the
-        # top-level block is CORRECTLY hardened, not unhardened. Anchoring
-        # this test at column 0 (the historical bug) reported those as
-        # "permissions absent" and drove remediation that rewrote the
-        # workflow level only.
-        not permissions_declared_anywhere?(content) ->
-          [finding_wh002(rel, "absent (defaults to broad permissions)", :warn)]
-
-        true ->
+      case Workflow.parse(content, rel) do
+        {:ok, nil} ->
           []
+
+        {:ok, workflow} ->
+          wh002_permissions(workflow, rel, content, repo_path)
+
+        {:error, error} ->
+          [
+            %{
+              rule: "WH002",
+              file: rel,
+              severity: :warn,
+              line: error.line,
+              reason: "Cannot check permissions (#{error.code} at #{error.line}:#{error.column}).",
+              action: :report,
+              detail: %{
+                analysis_status: :unreadable,
+                parse_error: error.code,
+                column: error.column
+              }
+            }
+          ]
       end
     end)
   end
 
-  @doc """
-  Return true when a `permissions:` block is declared at EITHER the workflow
-  level (column 0) or the job level (indented). Comments are not matched:
-  `#` is not whitespace.
-  """
+  defp wh002_permissions(workflow, rel, content, repo_path) do
+    permissions = workflow.permissions
+
+    cond do
+      Workflow.text(permissions) == "write-all" ->
+        [finding_wh002(rel, "set to `write-all`", :high)]
+
+      Workflow.text(Kyaml.get(permissions, "write-all")) == "true" ->
+        [finding_wh002(rel, "with `write-all: true`", :high)]
+
+      grants_contents_write?(permissions) ->
+        scripts = local_script_scan(content, repo_path)
+        [wh002_contents_write_finding(rel, scripts, job_level_permissions?(workflow))]
+
+      Workflow.permission_nodes(workflow) == [] ->
+        [finding_wh002(rel, "absent (defaults to broad permissions)", :warn)]
+
+      true ->
+        []
+    end
+  end
+
+  @doc "Whether the parsed workflow or one of its jobs declares permissions."
   def permissions_declared_anywhere?(content) when is_binary(content) do
-    Regex.match?(~r/^[ \t]*permissions:/m, content)
+    case Workflow.parse(content) do
+      {:ok, workflow} -> Workflow.permission_nodes(workflow) != []
+      {:error, _} -> false
+    end
   end
 
   # Operations that consume `contents: write`. If a workflow performs one of
@@ -412,7 +435,14 @@ defmodule Hypatia.Rules.WorkflowHardening do
   a workflow-level narrowing may be correct hardening rather than a break.
   """
   def job_level_permissions?(content) when is_binary(content) do
-    Regex.match?(~r/^[ \t]+permissions:/m, content)
+    case Workflow.parse(content) do
+      {:ok, %Workflow{} = workflow} -> job_level_permissions?(workflow)
+      _ -> false
+    end
+  end
+
+  def job_level_permissions?(%Workflow{jobs: jobs}) do
+    Enum.any?(jobs, &(not is_nil(&1.permissions)))
   end
 
   # The three probes, applied together. Judging a top-level `contents: write`
@@ -422,9 +452,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   #   (3) does a job carry its own `permissions:`.
   # Only (1) alone is NOT a finding — that was the defect that made this rule
   # recommend breaking narrowings.
-  defp wh002_contents_write_finding(rel, %{content: content, unresolved: unresolved}) do
+  defp wh002_contents_write_finding(rel, scripts, job_scoped?) do
+    %{content: content, unresolved: unresolved} = scripts
     writes? = performs_contents_write?(content)
-    job_scoped? = job_level_permissions?(content)
 
     cond do
       # Writes, and no job-level elevation to fall back on. Narrowing the
@@ -1389,8 +1419,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
     end
   end
 
-  def grants_contents_write_anywhere?(%Workflow{permissions: permissions, jobs: jobs}) do
-    Enum.any?([permissions | Enum.map(jobs, & &1.permissions)], &grants_contents_write?/1)
+  def grants_contents_write_anywhere?(%Workflow{} = workflow) do
+    Enum.any?(Workflow.permission_nodes(workflow), &grants_contents_write?/1)
   end
 
   defp grants_contents_write?(nil), do: false

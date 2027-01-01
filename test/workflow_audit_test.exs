@@ -234,6 +234,23 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
   end
 
   describe "check_permissions/1" do
+    test "reads actual job grants but ignores permission text in action inputs" do
+      docs = %{
+        "granted.yml" => "x: &all write-all\njobs: {build: {'permissions': *all}}\n",
+        "data.yml" => "jobs:\n  a:\n    steps:\n      - with:\n          permissions: write-all\n",
+        "unreadable.yml" => "jobs: {}\njobs: {}\n"
+      }
+
+      findings = WorkflowAudit.check_permissions(docs)
+
+      assert Enum.any?(findings, &(&1.file == "granted.yml" and &1.type == :broad_permissions))
+      assert Enum.any?(findings, &(&1.file == "data.yml" and &1.type == :missing_permissions))
+      refute Enum.any?(findings, &(&1.file == "data.yml" and &1.type == :broad_permissions))
+
+      assert [%{type: :incomplete_permission_analysis, line: 2, action: :report}] =
+               Enum.filter(findings, &(&1.file == "unreadable.yml" and &1.type != :missing_spdx))
+    end
+
     test "flags write-all" do
       content = "permissions: write-all\njobs:\n  build:"
       findings = WorkflowAudit.check_permissions(%{"ci.yml" => content})

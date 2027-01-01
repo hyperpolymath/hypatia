@@ -675,51 +675,24 @@ defmodule Hypatia.Rules.WorkflowAudit do
   """
   def check_permissions(workflow_contents) do
     Enum.flat_map(workflow_contents, fn {filename, content} ->
-      findings = []
-
-      # Check for write-all (should be granular: contents: read + per-job scopes)
       findings =
-        if String.contains?(content, "permissions: write-all") do
-          [
-            %{
-              type: :broad_permissions,
-              file: filename,
-              detail:
-                "permissions: write-all should be granular (top-level contents: read; per-job scopes as needed), never read-all",
-              severity: :high,
-              action: :narrow_permissions
-            }
-            | findings
-          ]
-        else
-          findings
-        end
+        case Hypatia.Workflow.parse(content, filename) do
+          {:ok, workflow} ->
+            permission_findings(filename, Hypatia.Workflow.permission_nodes(workflow))
 
-      # Check for a missing permissions declaration at EITHER level.
-      #
-      # ⚠ This test was historically anchored at column 0 (`~r/^permissions:/m`),
-      # so it could only see workflow-level blocks. A job-level `permissions:`
-      # block REPLACES the workflow-level one, so a workflow that scopes every
-      # job individually and omits the top-level block is correctly hardened —
-      # yet it was reported as having no permissions at all. That false reading
-      # is what drove remediation to rewrite the workflow level only, narrowing
-      # `contents: write` on workflows whose jobs relied on it. See WH002 in
-      # `workflow_hardening.ex` for the three probes that judgement requires.
-      findings =
-        if not Regex.match?(~r/^[ \t]*permissions:/m, content) do
-          [
-            %{
-              type: :missing_permissions,
-              file: filename,
-              detail:
-                "No permissions declaration -- first give each job the scopes it needs at job level (e.g. pull-requests: read), then add a top-level permissions block with contents: read",
-              severity: :medium,
-              action: :add_permissions
-            }
-            | findings
-          ]
-        else
-          findings
+          {:error, error} ->
+            [
+              %{
+                type: :incomplete_permission_analysis,
+                file: filename,
+                line: error.line,
+                column: error.column,
+                parse_error: error.code,
+                detail: "Cannot check permissions (#{error.code} at #{error.line}:#{error.column}).",
+                severity: :medium,
+                action: :report
+              }
+            ]
         end
 
       # Check for missing SPDX header
@@ -741,6 +714,36 @@ defmodule Hypatia.Rules.WorkflowAudit do
 
       findings
     end)
+  end
+
+  defp permission_findings(filename, []) do
+    [
+      %{
+        type: :missing_permissions,
+        file: filename,
+        detail:
+          "No permissions declaration -- first give each job the scopes it needs at job level (e.g. pull-requests: read), then add a top-level permissions block with contents: read",
+        severity: :medium,
+        action: :add_permissions
+      }
+    ]
+  end
+
+  defp permission_findings(filename, nodes) do
+    if Enum.any?(nodes, &(Hypatia.Workflow.text(&1) == "write-all")) do
+      [
+        %{
+          type: :broad_permissions,
+          file: filename,
+          detail:
+            "permissions: write-all should be granular (top-level contents: read; per-job scopes as needed), never read-all",
+          severity: :high,
+          action: :narrow_permissions
+        }
+      ]
+    else
+      []
+    end
   end
 
   @doc """
