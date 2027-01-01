@@ -6,6 +6,9 @@
 set -euo pipefail
 
 if [[ ${1:-} == --probe ]]; then
+  # The runner reads the mutation list on stdin. Do not let the BEAM
+  # consume the remaining rows when starting the probe.
+  exec </dev/null
   work=$2
   log="$work/probe.log"
   if elixir -r "$work/kyaml.ex" -e 'ExUnit.start(seed: 0); Code.require_file("test/kyaml_spec_mutation_test.exs")' >"$log" 2>&1; then

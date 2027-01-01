@@ -23,7 +23,7 @@ defmodule Hypatia.KyamlSpecMutationTest do
         ] do
       input = String.replace(template, "~", <<point::utf8>>)
 
-      assert {:error, %{code: "CONTROL_CHARACTER"}} = Kyaml.parse(input),
+      assert match?({:error, %{code: "CONTROL_CHARACTER"}}, Kyaml.parse(input)),
              "accepted U+#{Integer.to_string(point, 16)} in #{inspect(template)}"
     end
   end
