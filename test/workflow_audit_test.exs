@@ -836,6 +836,73 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
       assert length(findings) == 1
       assert hd(findings).type == :secret_action_without_presence_gate
     end
+
+    test "reads quoted keys, flow steps and aliases at their source lines" do
+      wf = """
+      jobs:
+        dispatch:
+          steps:
+            - &send {'uses': 'peter-evans/repository-dispatch@abc', with: {token: "${{ secrets.FARM_DISPATCH_TOKEN }}"}}
+            - *send
+      """
+
+      report = WorkflowAudit.audit(["instant-sync.yml"], %{"instant-sync.yml" => wf}, partial: true)
+      findings = Enum.filter(report.findings, &(Map.get(&1, :rule) == "WF017"))
+
+      assert [%{line: 4, secret: "FARM_DISPATCH_TOKEN"}, %{line: 5, secret: "FARM_DISPATCH_TOKEN"}] =
+               findings
+    end
+
+    test "uses the consuming step's effective environment" do
+      wf = """
+      env: {TOKEN: "${{ secrets.FARM_DISPATCH_TOKEN }}"}
+      jobs:
+        dispatch:
+          steps:
+            - uses: peter-evans/repository-dispatch@abc
+              if: env.TOKEN != ''
+              with: {token: "${{ secrets.FARM_DISPATCH_TOKEN }}"}
+            - uses: peter-evans/repository-dispatch@abc
+              env: {TOKEN: placeholder}
+              if: env.TOKEN != ''
+              with: {token: "${{ secrets.FARM_DISPATCH_TOKEN }}"}
+      """
+
+      assert [%{line: 8}] = WorkflowAudit.check_ungated_secret_action(%{"instant-sync.yml" => wf})
+
+      missing_only = String.replace(wf, "env.TOKEN != ''", "env.TOKEN == ''")
+
+      assert [%{line: 5}, %{line: 8}] =
+               WorkflowAudit.check_ungated_secret_action(%{"instant-sync.yml" => missing_only})
+    end
+
+    test "recognizes a presence output from the preceding step in the same job" do
+      wf = """
+      jobs:
+        dispatch:
+          steps:
+            - id: present
+              env: {TOKEN: "${{ secrets.FARM_DISPATCH_TOKEN }}"}
+              run: |
+                if [ -n "$TOKEN" ]; then
+                  echo "has-token=true" >> "$GITHUB_OUTPUT"
+                fi
+            - uses: peter-evans/repository-dispatch@abc
+              if: steps.present.outputs.has-token == 'true'
+              with: {token: "${{ secrets.FARM_DISPATCH_TOKEN }}"}
+      """
+
+      assert WorkflowAudit.check_ungated_secret_action(%{"instant-sync.yml" => wf}) == []
+
+      for variant <- [
+            String.replace(wf, "id: present", "id: unrelated"),
+            String.replace(wf, "has-token=true", "different-key=true"),
+            String.replace(wf, ~s(echo "has-token=true"), ~s(: # echo "has-token=true"))
+          ] do
+        assert [%{line: 10}] =
+                 WorkflowAudit.check_ungated_secret_action(%{"instant-sync.yml" => variant})
+      end
+    end
   end
 
   describe "lockfile-pinned actions" do
