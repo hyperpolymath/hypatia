@@ -132,6 +132,7 @@ defmodule Hypatia.Rules.RsrDetectors do
 
             {:ok, _} ->
               []
+
             {:error, reason} ->
               raise File.Error, reason: reason, action: "lstat", path: Path.join(repo, r)
           end
@@ -194,6 +195,7 @@ defmodule Hypatia.Rules.RsrDetectors do
     case File.read(Path.join(repo, rel)) do
       {:ok, bin} ->
         if String.valid?(bin), do: bin, else: nil
+
       {:error, reason} ->
         raise File.Error, reason: reason, action: "read file", path: Path.join(repo, rel)
     end
