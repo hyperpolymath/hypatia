@@ -333,6 +333,9 @@ jobs:
         run: |
           mix test \
             test/rules/actions_lock_test.exs \
+            test/rules/pin_integrity_test.exs \
+            test/rules/pr_automerge_test.exs \
+            test/rules/workflow_audit_pins_test.exs \
             test/rules/actions_lock_closure_corpus_test.exs \
             test/rules/rsr_conformance_test.exs \
             test/rules/audit_prevention_test.exs \

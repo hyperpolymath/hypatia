@@ -139,6 +139,84 @@ defmodule Hypatia.Rules.PinIntegrity do
 
   def pin_sites(_), do: []
 
+  @doc """
+  Read pin sites with a source path. GitHub workflow paths and action
+  manifests use the parsed document to select executable references.
+  Returns a located error when the document is refused. A parsed document
+  with an unlocated pin returns the located sites with a warning.
+  Other paths use the same fragment reader as pin_sites/1.
+  """
+  def pin_sites(content, path) when is_binary(content) do
+    case pin_document_kind(path) do
+      nil ->
+        {:ok, pin_sites(content)}
+
+      kind ->
+        with {:ok, references} <- PinSites.document_references(content, path, kind) do
+          sites = Enum.filter(pin_sites(content), &MapSet.member?(references, site_identity(&1)))
+          located = MapSet.new(sites, &site_identity/1)
+
+          case Enum.min(MapSet.difference(references, located), fn -> nil end) do
+            nil ->
+              {:ok, sites}
+
+            {line, _action, _ref} ->
+              {:partial, sites,
+               %{
+                 code: "PIN_SITE_UNLOCATED",
+                 message: "a parsed uses reference has no matching source span",
+                 line: line,
+                 column: nil
+               }}
+          end
+        end
+    end
+  end
+
+  def pin_sites(content, _path), do: {:ok, pin_sites(content)}
+
+  defp pin_document_kind(path) when is_binary(path) do
+    path = String.replace(path, "\\", "/")
+
+    cond do
+      Regex.match?(~r{(?:\A|/)\.github/workflows/[^/]+\.ya?ml\z}, path) -> :workflow
+      Path.basename(path) in ["action.yml", "action.yaml"] -> :composite_action
+      true -> nil
+    end
+  end
+
+  defp pin_document_kind(_path), do: nil
+
+  defp site_identity(site), do: {site.line, site.action, site.ref}
+
+  defp scan_pin_sites(content, opts, rule, examine) do
+    path = Keyword.get(opts, :path, "<content>")
+    repo = Keyword.get(opts, :repo, "<repo>")
+
+    case pin_sites(content, path) do
+      {:ok, sites} ->
+        Enum.flat_map(sites, &examine.(&1, repo, path))
+
+      {:partial, sites, error} ->
+        Enum.flat_map(sites, &examine.(&1, repo, path)) ++ [pin_read_warning(rule, repo, path, error)]
+
+      {:error, error} ->
+        [pin_read_warning(rule, repo, path, error)]
+    end
+  end
+
+  defp pin_read_warning(rule, repo, path, error) do
+    finding(
+      rule,
+      :medium,
+      repo,
+      path,
+      error.line,
+      "Pin scan is incomplete (#{error.code}): #{error.message}",
+      %{read_error: error.code, column: error.column}
+    )
+  end
+
   defp line_sites(line, number, flow_prefix) do
     sites = PinSites.sites(line, flow_prefix)
     comment = if length(sites) == 1, do: line |> PinSites.comment() |> String.trim(), else: ""
@@ -247,12 +325,7 @@ defmodule Hypatia.Rules.PinIntegrity do
   """
   @spec pi001_denylisted_pin(String.t(), map(), keyword()) :: [map()]
   def pi001_denylisted_pin(content, policy, opts \\ []) do
-    path = Keyword.get(opts, :path, "<content>")
-    repo = Keyword.get(opts, :repo, "<repo>")
-
-    content
-    |> pin_sites()
-    |> Enum.flat_map(fn site ->
+    scan_pin_sites(content, opts, "PI001", fn site, repo, path ->
       case denylisted?(policy, site.action, site.ref) do
         nil ->
           []
@@ -304,12 +377,7 @@ defmodule Hypatia.Rules.PinIntegrity do
   """
   @spec pi002_mislabelled_pin(String.t(), map(), keyword()) :: [map()]
   def pi002_mislabelled_pin(content, resolution, opts \\ []) do
-    path = Keyword.get(opts, :path, "<content>")
-    repo = Keyword.get(opts, :repo, "<repo>")
-
-    content
-    |> pin_sites()
-    |> Enum.flat_map(fn site ->
+    scan_pin_sites(content, opts, "PI002", fn site, repo, path ->
       with claimed when is_binary(claimed) <- claimed_version(site.comment),
            true <- claimed != "",
            resolved when is_binary(resolved) <- resolve_version(resolution, site.ref),

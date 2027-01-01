@@ -56,6 +56,88 @@ defmodule Hypatia.Rules.PinIntegrityTest do
         - uses: github/codeql-action/analyze@#{@poison} # v4.38.0 (4.38.1 blocked estate-wide; nexia-list#100)
   """
 
+  describe "pin integrity for complete documents" do
+    test "reports aliases at their anchor and preserves the raw span of a decoded scalar" do
+      escaped = "\\x31" <> binary_part(@poison, 1, 39)
+
+      content = """
+      env:
+        SCAN_ACTION: &scan "github/codeql-action/init@#{@poison}" # v4.38.0
+      jobs:
+        analyze:
+          steps:
+            - uses: *scan
+            - uses: "github/codeql-action/analyze@#{escaped}" # v4.38.0
+        publish:
+          uses: owner/project/.github/workflows/reusable.yml@v3
+      """
+
+      path = ".github/workflows/ci.yml"
+
+      assert {:ok, [alias_site, decoded, caller]} = PI.pin_sites(content, path)
+      assert %{line: 2, ref: @poison, comment: "v4.38.0"} = alias_site
+      assert %{line: 7, ref: @poison, comment: "v4.38.0"} = decoded
+      assert %{line: 9, action: "owner/project/.github/workflows/reusable.yml", ref: "v3"} = caller
+
+      source_line = content |> String.split("\n") |> Enum.at(decoded.line - 1)
+      assert binary_part(source_line, decoded.ref_at, decoded.ref_len) == escaped
+
+      assert [%{rule_id: "PI001", line: 2}, %{rule_id: "PI001", line: 7}] =
+               PI.pi001_denylisted_pin(content, @policy, path: path)
+
+      assert [%{rule_id: "PI002", line: 2}, %{rule_id: "PI002", line: 7}] =
+               PI.pi002_mislabelled_pin(content, %{@poison => "4.38.1"}, path: path)
+    end
+
+    test "reads composite action steps at an action manifest path" do
+      content = """
+      runs:
+        using: composite
+        steps:
+          - {uses: github/codeql-action/init@#{@poison}} # v4.38.0
+      """
+
+      assert [%{rule_id: "PI001", line: 4}] =
+               PI.pi001_denylisted_pin(content, @policy, path: "actions\\scan\\action.yaml")
+    end
+
+    test "reports a located warning for a refused workflow instead of returning a clean scan" do
+      content = """
+      jobs:
+        analyze:
+          steps: []
+          steps: []
+      """
+
+      path = ".github/workflows/ci.yml"
+      assert {:error, %{code: "DUPLICATE_KEY", line: 4, column: 5}} = PI.pin_sites(content, path)
+
+      assert [%{rule_id: "PI001", severity: :medium, line: 4, detail: detail}] =
+               PI.pi001_denylisted_pin(content, @policy, path: path)
+
+      assert detail == %{read_error: "DUPLICATE_KEY", column: 5}
+
+      assert [%{rule_id: "PI002", severity: :medium, line: 4, detail: ^detail}] =
+               PI.pi002_mislabelled_pin(content, %{}, path: path)
+    end
+
+    test "warns when the parsed uses reference lacks a lexical repair span" do
+      content = """
+      jobs:
+        analyze:
+          steps:
+            - "\\u0075ses": github/codeql-action/init@#{@poison}
+            - uses: github/codeql-action/init@#{@poison}
+      """
+
+      assert [
+               %{line: 5, severity: :critical},
+               %{line: 4, detail: %{read_error: "PIN_SITE_UNLOCATED"}}
+             ] =
+               PI.pi001_denylisted_pin(content, @policy, path: ".github/workflows/ci.yml")
+    end
+  end
+
   describe "pin_sites/1" do
     test "parses an indented, dash-led uses line and keeps the trailing comment" do
       content = "      - uses: github/codeql-action/init@#{@poison} # v4.38.0\n"

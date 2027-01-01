@@ -41,6 +41,43 @@ defmodule Hypatia.Rules.PinSites do
   # test/compiler_miscompile_guard_test.exs covers this and the other modules.
   @compile :no_ssa_opt_destructive_update
 
+  alias Hypatia.{Kyaml, Workflow}
+
+  @file_ref ~r/\A([A-Za-z0-9_.-]+\/[A-Za-z0-9_.\/-]+)@([^\s#"'\]},]+)\z/
+
+  @doc """
+  Remote references at executable YAML fields of a complete document.
+
+  Returns a set of {line, action, ref} tuples. The line is where the ref
+  is written so aliases share the anchor's repair site. The canonical
+  model determines ownership and the scalar value. The line reader still
+  supplies the original spelling, comment and byte offsets for repairs.
+  """
+  def document_references(content, path, kind) do
+    with {:ok, workflow} <- Workflow.parse(content, path) do
+      references =
+        for node <- document_pin_owners(workflow, kind),
+            %{kind: :string} = scalar <- [node |> Kyaml.get("uses") |> Kyaml.deref()],
+            {text, line_of} <- Workflow.strings(scalar),
+            [_, action, ref] <- [Regex.run(@file_ref, String.trim(text))],
+            leading = byte_size(text) - byte_size(String.trim_leading(text)),
+            into: MapSet.new(),
+            do: {line_of.(leading), action, ref}
+
+      {:ok, references}
+    end
+  end
+
+  defp document_pin_owners(%Workflow{jobs: jobs}, :workflow) do
+    Enum.flat_map(jobs, fn job -> [job.node | Enum.map(job.steps, & &1.node)] end)
+  end
+
+  defp document_pin_owners(%Workflow{doc: doc}, :composite_action) do
+    doc |> Kyaml.get("runs") |> Kyaml.get("steps") |> Workflow.items()
+  end
+
+  defp document_pin_owners(nil, _kind), do: []
+
   # One `uses:` site anywhere on a line, bounded on the left so `reuses:` is
   # not one. Matched against the MASKED line. The value may carry YAML node
   # properties before it (`uses: &rust a/b@x`, `uses: !!str a/b@x`): the
