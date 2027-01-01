@@ -75,13 +75,21 @@ defmodule Hypatia.RsrContent do
   # exemptions need a host boundary, so `127.0.0.1.evil.example` is a name.
   @http_url ~r/\bhttp:\/\/(?!(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|169\.254(?:\.\d{1,3}){2})(?![\w.-])|www\.w3\.org\/|www\.apple\.com\/DTDs\/|www\.freedesktop\.org\/standards\/|json-schema\.org\/|(?:[\w-]+\.)*example(?:\.(?:com|org|net))?(?![\w.-])|[\w.-]+\.(?:test|invalid|localhost|local|internal)(?![\w.-]))(?:[A-Za-z0-9-]+\.[A-Za-z0-9.-]*[A-Za-z]|\d{1,3}(?:\.\d{1,3}){3}(?![\w.-])|\[(?!::1\]|fe[89ab][0-9a-f]*:|f[cd][0-9a-f]{2}:)[0-9a-f]*:[0-9a-f:]+\])/i
 
-  @weak_hash ~r/(?<!command -v )\b(?:md5|sha1)sum\b|(?<!command -v )\bshasum(?:\s+(?!-a\s*(?:224|256|384|512)|or\b)["$.\/\w-]|\s*(?:[|)`]|$))|\bopenssl\s+(?:dgst\s+(?:-\S+\s+)*-)?(?:md5|sha1)\b|:erlang\.md5\b|:crypto\.hash(?:_init)?\(\s*:(?:md5|sha)\b|createHash\(\s*["'](?:md5|sha-?1)["']|digest\(\s*["']SHA-1["']|\b(?:Md5|Sha1)::|\bhash\.crypto\.(?:legacy\.)?(?:Md5|Sha1)\b|\bcrypto\.hash\.(?:Md5|Sha1)\b/i
+  @weak_hash ~r/(?<!command -v )\b(?:md5|sha1)sum\b|(?<!command -v )\bshasum(?:\s+(?!-a\s*(?:224|256|384|512)|or\b)["$.\/\w-]|\s*(?:[|)`]|$))|\bopenssl\s+(?:dgst\s+(?:-\S+\s+)*-)?(?:md5|sha1)\b|:erlang\.md5\b|:crypto\.hash(?:_init)?\(\s*:(?:md5|sha)\b|createHash\(\s*["'](?:md5|sha-?1)["']|\bhashlib\.(?:md5|sha1)\b|\bhashlib\.new\(\s*["'](?:md5|sha1)["']|digest\(\s*["']SHA-1["']|\b(?:Md5|Sha1)::|\bhash\.crypto\.(?:legacy\.)?(?:Md5|Sha1)\b|\bcrypto\.hash\.(?:Md5|Sha1)\b/i
 
   @silent_skip ~r/\|\|\s*(?:\{\s*)?(?:echo|printf)\b[^\n]*\bskip(?:s|ped|ping)?\b/i
   @echo_skip ~r/\b(?:echo|printf)\b[^\n]*\bskip(?:s|ped|ping)?\b/i
   @handler_open ~r/\|\|\s*\{\s*(?:#.*)?$/
   @handler_close ~r/(?:^|[;\s])\}(?:\s|;|$)/
-  @still_fails ~r/\bexit\s+[1-9]|\bfalse\b/
+  @still_fails ~r/\bexit\s+[1-9]|(?:^|[;|&{]\s*)false\b/
+
+  # Words inside a quoted skip message are not failure commands:
+  # `echo "SKIP: tests returned false"` succeeds.
+  defp still_fails?(line) do
+    line
+    |> String.replace(~r/"[^"]*"|'[^']*'/, "")
+    |> String.match?(@still_fails)
+  end
 
   @lockfiles %{
     "Cargo.toml" => ~w(Cargo.lock),
@@ -203,13 +211,22 @@ defmodule Hypatia.RsrContent do
       for {path, text} <- sources,
           is_binary(text),
           not Regex.match?(@spdx_tag, head(text)),
-          (path <> ".license") not in files,
+          not sidecar_covers?(path, files, texts),
           do: path
 
     case {missing, reuse_toml?(files)} do
       {[_ | _], true} -> {:unverified, ["REUSE.toml is not read" | Enum.sort(missing)]}
       _ -> conclude(:fail, missing, sources)
     end
+  end
+
+  # An empty sidecar covers nothing: it must be readable and carry an
+  # SPDX header itself.
+  defp sidecar_covers?(path, files, texts) do
+    sidecar = path <> ".license"
+
+    sidecar in files and is_binary(texts[sidecar]) and
+      Regex.match?(@spdx_tag, head(texts[sidecar]))
   end
 
   defp reuse_toml?(files), do: Enum.any?(files, &(Path.basename(&1) == "REUSE.toml"))
@@ -272,7 +289,12 @@ defmodule Hypatia.RsrContent do
     |> licence_tokens()
     |> Enum.reject(fn token ->
       id = String.trim_trailing(token, "+")
-      Hypatia.SPDX.licence_id?(id) or MapSet.member?(shipped, id)
+
+      if String.starts_with?(id, "LicenseRef-") do
+        MapSet.member?(shipped, id)
+      else
+        Hypatia.SPDX.licence_id?(id) or MapSet.member?(shipped, id)
+      end
     end)
   end
 
@@ -345,7 +367,7 @@ defmodule Hypatia.RsrContent do
             exempt?(line, number, previous) ->
               {fails, unresolved}
 
-            line =~ @silent_skip and not (line =~ @still_fails) ->
+            line =~ @silent_skip and not still_fails?(line) ->
               case handler(lines, number) do
                 :still_fails -> {fails, unresolved}
                 :closed -> {["#{path}:#{number}" | fails], unresolved}
@@ -384,7 +406,7 @@ defmodule Hypatia.RsrContent do
 
       cond do
         is_nil(closing) -> :unclosed
-        Enum.any?(body, &(&1 =~ @still_fails)) -> :still_fails
+        Enum.any?(body, &still_fails?/1) -> :still_fails
         true -> :closed
       end
     else
@@ -409,7 +431,7 @@ defmodule Hypatia.RsrContent do
     cond do
       is_nil(echo) -> :none
       is_nil(closing) -> {:unclosed, elem(echo, 1)}
-      Enum.any?(body, &(&1 =~ @still_fails)) -> :none
+      Enum.any?(body, &still_fails?/1) -> :none
       true -> {:skip, elem(echo, 1)}
     end
   end
@@ -435,7 +457,7 @@ defmodule Hypatia.RsrContent do
     unlocked =
       for path <- manifests,
           declares_deps?(Path.basename(path), Map.get(texts, path)),
-          not locked?(path, present),
+          not locked?(path, present, texts),
           do: path
 
     unhandled = Enum.filter(files, &(Path.basename(&1) in @unhandled_manifests))
@@ -445,14 +467,29 @@ defmodule Hypatia.RsrContent do
       else: conclude(:fail, unlocked, Map.take(texts, manifests))
   end
 
-  defp locked?(manifest, present) do
+  # An ancestor lockfile counts only for a workspace that actually
+  # shares it; an unrelated parent project's lock conceals nothing.
+  defp locked?(manifest, present, texts) do
     names = Map.fetch!(@lockfiles, Path.basename(manifest))
+    dir = Path.dirname(manifest)
 
-    manifest
-    |> Path.dirname()
-    |> ancestors()
-    |> Enum.any?(fn dir -> Enum.any?(names, &MapSet.member?(present, join(dir, &1))) end)
+    Enum.any?(names, &MapSet.member?(present, join(dir, &1))) or
+      Enum.any?(ancestors(dir) -- [dir], fn anc ->
+        Enum.any?(names, &MapSet.member?(present, join(anc, &1))) and
+          workspace?(Path.basename(manifest), texts[join(anc, Path.basename(manifest))])
+      end)
   end
+
+  defp workspace?("Cargo.toml", text) when is_binary(text),
+    do: Regex.match?(~r/^\[workspace\]/m, text)
+
+  defp workspace?("package.json", text) when is_binary(text),
+    do: String.contains?(text, "\"workspaces\"")
+
+  defp workspace?("mix.exs", text) when is_binary(text),
+    do: String.contains?(text, "apps_path")
+
+  defp workspace?(_, _), do: false
 
   defp ancestors("."), do: ["."]
   defp ancestors(dir), do: [dir | ancestors(Path.dirname(dir))]
