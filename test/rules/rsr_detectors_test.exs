@@ -49,6 +49,11 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.1", dir) == ["latin1-bad.sh"]
     end
 
+    test "Coq/Verilog .v source is in the inventory", %{dir: dir} do
+      put(dir, "theories/Smoke.v", "Theorem t : True. Proof. exact I. Qed.\n")
+      assert paths("4.1.1", dir) == ["theories/Smoke.v"]
+    end
+
     test "a header past line 10 does not count", %{dir: dir} do
       put(dir, "late.sh", String.duplicate("#\n", 10) <> @spdx)
       assert paths("4.1.1", dir) == ["late.sh"]
@@ -72,6 +77,17 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       put(dir, "e.sh", ~s(grep -E 'http://[^l]' f\nsed 's|http://www.w3.org|x|'\n))
       put(dir, "f.sh", "curl http://[::1]:4000/\n")
       assert D.findings("4.1.4", dir) == []
+    end
+
+    test "a namespace or archive URL does not hide a download beside it", %{dir: dir} do
+      put(
+        dir,
+        "a.html",
+        ~s(<html xmlns="http://www.w3.org/1999/xhtml"><a href="http://downloads.vendor.org/f.tar">x</a></html>\n)
+      )
+
+      put(dir, "b.adoc", "old http://web.archive.org/web/2020/http://gone.org/ new http://live.org/x\n")
+      assert paths("4.1.4", dir) == ["a.html", "b.adoc"]
     end
 
     test "licence texts and test trees are out of scope", %{dir: dir} do
@@ -113,6 +129,13 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.5", dir) == ["a.sh", "b.ex"]
     end
 
+    test "a print pipeline or substitution that computes a hash fails", %{dir: dir} do
+      put(dir, "a.sh", @spdx <> "printf x | sha1sum\n")
+      put(dir, "b.sh", @spdx <> ~s(echo "$(sha1sum secret)"\n))
+      put(dir, "c.sh", @spdx <> "echo 'sha1sum is weak' >&2\n")
+      assert paths("4.1.5", dir) == ["a.sh", "b.sh"]
+    end
+
     test "a justified non-security use can be allowed", %{dir: dir} do
       put(dir, "uuid5.sh", """
       #{@spdx}# hypatia: allow rsr/4.1.5 -- UUIDv5 is defined over SHA-1 (RFC 9562); not a security use
@@ -148,6 +171,21 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
       build:
           cargo build || { echo "build failed"; exit 1; }
+      """)
+
+      assert D.findings("6.1.5", dir) == []
+    end
+
+    test "comments and a fallback followed by a loud failure are not silent", %{dir: dir} do
+      put(dir, "Justfile", """
+      #{@spdx}
+      build:
+          # cargo test || echo "tests skipped"
+          command -v syft || echo "syft not found"; exit 1
+
+      check:
+          command -v syft || echo "syft not found"
+          exit 1
       """)
 
       assert D.findings("6.1.5", dir) == []
@@ -200,6 +238,19 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("7.1.3", dir) == ["a.sh", "b.sh", "c.sh", "d.sh"]
     end
 
+    test "WITH after a parenthesised compound is malformed", %{dir: dir} do
+      put(dir, "LICENSES/LLVM-exception.txt", "text\n")
+      put(dir, "a.sh", "# SPDX-License-Identifier: (MPL-2.0 OR CC-BY-SA-4.0) WITH LLVM-exception\n")
+      put(dir, "b.sh", "# SPDX-License-Identifier: MPL-2.0 WITH LLVM-exception\n")
+      assert paths("7.1.3", dir) == ["a.sh"]
+    end
+
+    test "a directory wearing a licence name is not a licence text", %{dir: dir} do
+      File.mkdir_p!(Path.join(dir, "LICENSES/Apache-2.0.txt"))
+      put(dir, "a.sh", "# SPDX-License-Identifier: Apache-2.0\n")
+      assert paths("7.1.3", dir) == ["a.sh"]
+    end
+
     test "a tag quoted mid-line, and template placeholders, are not headers", %{dir: dir} do
       put(dir, "check.sh", ~s(grep -q "SPDX-License-Identifier:" "$f"\n))
       put(dir, "rows.jsonl", ~s({"note": "the header says SPDX-License-Identifier: CC-SA-"}\n))
@@ -216,6 +267,26 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       put(dir, "tool/Cargo.toml", "[package]\nname = \"t\"\n\n[dependencies]\nserde = \"1\"\n")
       put(dir, "empty/package.json", ~s({"name": "x"}))
       assert paths("8.1.2", dir) == ["tool/Cargo.toml"]
+    end
+
+    test "target-specific Cargo tables and Mix keyword deps declare dependencies",
+         %{dir: dir} do
+      put(dir, "a/Cargo.toml", "[target.x86_64-unknown-linux-gnu.dependencies]\nlibc = \"0.2\"\n")
+      put(dir, "b/Cargo.toml", "[target.'cfg(unix)'.dependencies.libc]\nversion = \"0.2\"\n")
+      put(dir, "c/mix.exs", "defmodule C.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}]\nend\n")
+      put(dir, "d/mix.exs", "defmodule D.MixProject do\n  defp deps do\n    [\n      # pinned below\n      {:jason, \"~> 1.4\"}\n    ]\n  end\nend\n")
+      put(dir, "e/mix.exs", "defmodule E.MixProject do\n  defp deps, do: []\nend\n")
+      assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/Cargo.toml", "c/mix.exs", "d/mix.exs"]
+    end
+
+    test "a justified allow directive on the declaration exempts the manifest", %{dir: dir} do
+      put(dir, "Cargo.toml", """
+      # hypatia: allow rsr/8.1.2 -- generated manifest; lockfile lives in the parent workspace
+      [dependencies]
+      serde = "1"
+      """)
+
+      assert D.findings("8.1.2", dir) == []
     end
   end
 
@@ -247,6 +318,22 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       """)
 
       assert [{".github/workflows/bad.yml", _, "WH002" <> _} | _] = D.findings("6.1.4", dir)
+    end
+
+    test "rsr/6.1.4 suppression and inline allow are honoured", %{dir: dir} do
+      put(dir, ".github/workflows/bad.yml", """
+      #{@spdx}name: bad
+      on: [push]
+      jobs:
+        a:
+          runs-on: ubuntu-latest
+          steps:
+            - run: echo hi
+      """)
+
+      assert D.findings("6.1.4", dir) != []
+      put(dir, ".hypatia-ignore", "rsr/6.1.4:.github/workflows/bad.yml\n")
+      assert D.findings("6.1.4", dir) == []
     end
   end
 

@@ -107,19 +107,30 @@ defmodule Hypatia.Rules.WorkflowHardening do
   # ─── Workflow-file discovery ────────────────────────────────────────
 
   @doc false
-  def workflow_files(repo_path) do
-    root = Path.join([repo_path, ".github", "workflows"])
-
-    cond do
-      not File.dir?(root) ->
-        []
-
-      true ->
-        root
-        |> Hypatia.Walk.ls!()
-        |> Enum.filter(&(String.ends_with?(&1, ".yml") or String.ends_with?(&1, ".yaml")))
-        |> Enum.map(&Path.join(root, &1))
+  def workflow_files(repo_path, opts \\ []) do
+    case Keyword.get(opts, :workflow_files) do
+      # A caller with a tracked-file inventory (the RSR 6.1.4 detector)
+      # hands it over, so untracked workflows in the working tree are
+      # not judged as if they were committed.
+      rels when is_list(rels) ->
+        rels
+        |> Enum.map(&Path.join(repo_path, &1))
         |> Enum.filter(&File.regular?/1)
+
+      _ ->
+        root = Path.join([repo_path, ".github", "workflows"])
+
+        cond do
+          not File.dir?(root) ->
+            []
+
+          true ->
+            root
+            |> Hypatia.Walk.ls!()
+            |> Enum.filter(&(String.ends_with?(&1, ".yml") or String.ends_with?(&1, ".yaml")))
+            |> Enum.map(&Path.join(root, &1))
+            |> Enum.filter(&File.regular?/1)
+        end
     end
   end
 
@@ -173,9 +184,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
         TITLE: ${{ github.event.pull_request.title }}
       run: echo "$TITLE"
   """
-  def wh001_template_injection(repo_path) do
+  def wh001_template_injection(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -226,9 +237,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   Raises `File.Error` if workflow directory listing, workflow reading or
   reading a selected local script fails.
   """
-  def wh002_excessive_permissions(repo_path) do
+  def wh002_excessive_permissions(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -510,9 +521,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   runs untrusted code with secrets in scope — the SolarWinds / Codecov
   attack vector.
   """
-  def wh003_dangerous_trigger_with_checkout(repo_path) do
+  def wh003_dangerous_trigger_with_checkout(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -568,7 +579,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
   rather than a 40-char commit SHA. Tag refs are mutable; a malicious
   release can substitute the implementation.
   """
-  def wh004_unpinned_uses(repo_path) do
+  def wh004_unpinned_uses(repo_path, opts \\ []) do
     lock_path = Path.join([repo_path, ".github", "workflows", "actions.lock"])
 
     case File.read(lock_path) do
@@ -581,7 +592,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
       {:ok, content} ->
         callers =
           repo_path
-          |> workflow_files()
+          |> workflow_files(opts)
           |> Enum.map(&File.read!/1)
           |> Hypatia.Rules.ActionsLock.reusable_callers()
 
@@ -600,7 +611,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
     # 2026-05-28 Part 3.1 — WH004 is now the canonical unpinned-action
     # source; workflow_audit/check_unpinned_actions delegates here.
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -726,9 +737,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   WH005: A `credentials.password:` (or `services.<n>.credentials.password:`)
   block contains a literal string instead of a `${{ secrets.X }}` reference.
   """
-  def wh005_hardcoded_credentials(repo_path) do
+  def wh005_hardcoded_credentials(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -778,9 +789,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   `timeout-minutes:` there; the called workflow's jobs own theirs
   (standards#943).
   """
-  def wh006_missing_job_timeout(repo_path) do
+  def wh006_missing_job_timeout(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       rel = Path.relative_to(path, repo_path)
 
@@ -823,9 +834,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   mutator. Cancelling an in-flight release, Pages deploy, mirror or push is
   unsafe, so `cancel-in-progress: true` is never advised there.
   """
-  def wh007_missing_concurrency(repo_path) do
+  def wh007_missing_concurrency(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -873,9 +884,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   in the caller's scope to the reusable workflow, breaking scope
   isolation. Should be `secrets:` with explicit per-name forwarding.
   """
-  def wh008_secrets_inherit(repo_path) do
+  def wh008_secrets_inherit(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -911,9 +922,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   dumps every secret as a single JSON blob — typically into a step
   output or env var, making redaction unreliable.
   """
-  def wh009_overprovisioned_secrets(repo_path) do
+  def wh009_overprovisioned_secrets(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -951,9 +962,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   several times since 2022; rely on `$GITHUB_OUTPUT` / `$GITHUB_ENV`
   / `$GITHUB_PATH` instead.
   """
-  def wh010_deprecated_workflow_commands(repo_path) do
+  def wh010_deprecated_workflow_commands(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -991,9 +1002,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   network content to a shell — supply-chain ingress that bypasses
   every checksum/signature gate.
   """
-  def wh011_curl_pipe_shell(repo_path) do
+  def wh011_curl_pipe_shell(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -1034,9 +1045,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   similar) — persists attacker-controlled value into later steps of
   the same job, bypassing the per-step taint boundary.
   """
-  def wh012_untrusted_to_github_env(repo_path) do
+  def wh012_untrusted_to_github_env(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -1077,22 +1088,22 @@ defmodule Hypatia.Rules.WorkflowHardening do
   Run every workflow-hardening check on `repo_path` and return the
   standard scan-result map.
   """
-  def scan(repo_path, _opts \\ []) do
+  def scan(repo_path, opts \\ []) do
     findings =
-      wh001_template_injection(repo_path) ++
-        wh002_excessive_permissions(repo_path) ++
-        wh003_dangerous_trigger_with_checkout(repo_path) ++
-        wh004_unpinned_uses(repo_path) ++
-        wh005_hardcoded_credentials(repo_path) ++
-        wh006_missing_job_timeout(repo_path) ++
-        wh007_missing_concurrency(repo_path) ++
-        wh008_secrets_inherit(repo_path) ++
-        wh009_overprovisioned_secrets(repo_path) ++
-        wh010_deprecated_workflow_commands(repo_path) ++
-        wh011_curl_pipe_shell(repo_path) ++
-        wh012_untrusted_to_github_env(repo_path) ++
-        wh013_permission_starved_write(repo_path) ++
-        wh014_masked_scanner_upload(repo_path)
+      wh001_template_injection(repo_path, opts) ++
+        wh002_excessive_permissions(repo_path, opts) ++
+        wh003_dangerous_trigger_with_checkout(repo_path, opts) ++
+        wh004_unpinned_uses(repo_path, opts) ++
+        wh005_hardcoded_credentials(repo_path, opts) ++
+        wh006_missing_job_timeout(repo_path, opts) ++
+        wh007_missing_concurrency(repo_path, opts) ++
+        wh008_secrets_inherit(repo_path, opts) ++
+        wh009_overprovisioned_secrets(repo_path, opts) ++
+        wh010_deprecated_workflow_commands(repo_path, opts) ++
+        wh011_curl_pipe_shell(repo_path, opts) ++
+        wh012_untrusted_to_github_env(repo_path, opts) ++
+        wh013_permission_starved_write(repo_path, opts) ++
+        wh014_masked_scanner_upload(repo_path, opts)
 
     %{
       findings: findings,
@@ -1153,9 +1164,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   refuses is reported at `:warn`, at the error's line, when its text names a
   write, and skipped otherwise.
   """
-  def wh013_permission_starved_write(repo_path) do
+  def wh013_permission_starved_write(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       bytes = File.read!(path)
       rel = Path.relative_to(path, repo_path)
@@ -2015,9 +2026,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
   means this rule cannot establish its pattern; it is never a scan-completion
   or safety verdict. Do not treat absence of WH014 as assurance.
   """
-  def wh014_masked_scanner_upload(repo_path) do
+  def wh014_masked_scanner_upload(repo_path, opts \\ []) do
     repo_path
-    |> workflow_files()
+    |> workflow_files(opts)
     |> Enum.flat_map(fn path ->
       content = File.read!(path)
       rel = Path.relative_to(path, repo_path)

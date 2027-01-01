@@ -53,6 +53,7 @@ defmodule Hypatia.Rules.RsrDetectors do
     "4.1.1" => ~w(rsr/4.1.1 cicd_rules/missing_spdx),
     "4.1.4" => ~w(rsr/4.1.4 security_errors/http_url content_patterns/http_in_docs),
     "4.1.5" => ~w(rsr/4.1.5 security_errors/weak_hash),
+    "6.1.4" => ~w(rsr/6.1.4),
     "6.1.5" => ~w(rsr/6.1.5 honest_completion/silent_skip),
     "7.1.3" => ~w(rsr/7.1.3 cicd_rules/spdx_valid),
     "8.1.2" => ~w(rsr/8.1.2 supply_chain/unpinned_dep)
@@ -85,20 +86,35 @@ defmodule Hypatia.Rules.RsrDetectors do
 
   @source_exts ~w(.sh .bash .ex .exs .erl .hrl .rs .zig .idr .agda .lean .ncl .scm .jl .ml .mli
                   .hs .gleam .affine .js .mjs .cjs .res .resi .c .h .cc .cpp .hpp .adb .ads
-                  .dats .sats .hats .nim .lua .k9)
+                  .dats .sats .hats .nim .lua .k9 .v)
   @source_names ~w(Justfile justfile Mustfile Containerfile)
 
   @doc false
   def files(repo) do
     listed =
       case System.cmd("git", ["-C", repo, "ls-files", "-z"], stderr_to_stdout: true) do
-        {out, 0} -> String.split(out, "\0", trim: true)
-        _ -> walk(repo, "")
+        {out, 0} ->
+          String.split(out, "\0", trim: true)
+
+        {out, status} ->
+          # A git checkout whose index cannot be listed has established
+          # nothing: raise so the verdict is :unverified, never a pass
+          # built on a walk that would also sweep in untracked files.
+          if File.exists?(Path.join(repo, ".git")) do
+            raise "git ls-files failed in #{repo} (#{status}): #{String.trim(out)}"
+          else
+            walk(repo, "")
+          end
       end
 
     Enum.filter(listed, &(File.regular?(Path.join(repo, &1)) and not out_of_tree?(&1, repo)))
   rescue
-    ErlangError -> Enum.reject(walk(repo, ""), &out_of_tree?(&1, repo))
+    e in ErlangError ->
+      if File.exists?(Path.join(repo, ".git")) do
+        reraise e, __STACKTRACE__
+      else
+        Enum.reject(walk(repo, ""), &out_of_tree?(&1, repo))
+      end
   end
 
   defp walk(repo, rel) do
@@ -110,12 +126,13 @@ defmodule Hypatia.Rules.RsrDetectors do
           case File.lstat(Path.join(repo, r)) do
             {:ok, %File.Stat{type: :directory}} -> if n in @vendored, do: [], else: walk(repo, r)
             {:ok, %File.Stat{type: :regular}} -> [r]
-            _ -> []
+            {:ok, _} -> []
+            {:error, reason} -> raise File.Error, reason: reason, action: "lstat", path: Path.join(repo, r)
           end
         end)
 
-      _ ->
-        []
+      {:error, reason} ->
+        raise File.Error, reason: reason, action: "list directory", path: Path.join(repo, rel)
     end
   end
 
@@ -164,10 +181,13 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp suppressed?(repo, rel, id),
     do: ScannerSuppression.suppressed?(Path.join(repo, rel), "rsr", id, repo_path: repo)
 
+  # nil only for a file that is not UTF-8 (its bytes are still judged by
+  # 4.1.1). A read error raises: an incomplete scan must report
+  # :unverified through the conformance wrapper, never :pass.
   defp read(repo, rel) do
     case File.read(Path.join(repo, rel)) do
       {:ok, bin} -> if String.valid?(bin), do: bin, else: nil
-      _ -> nil
+      {:error, reason} -> raise File.Error, reason: reason, action: "read file", path: Path.join(repo, rel)
     end
   end
 
@@ -213,7 +233,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         source?(rel),
         not suppressed?(repo, rel, "4.1.1"),
         # The tag is ASCII, so a file that is not UTF-8 is still judged on its bytes.
-        {:ok, bytes} <- [File.read(Path.join(repo, rel))],
+        bytes = File.read!(Path.join(repo, rel)),
         lines = head(bytes, 10),
         not Enum.any?(lines, &(&1 =~ "SPDX-License-Identifier:")),
         not Enum.any?(lines, &allows?(&1, "4.1.1")),
@@ -248,19 +268,24 @@ defmodule Hypatia.Rules.RsrDetectors do
     pick = &(not test_tree?(&1) and not licence_text?(&1))
 
     line_scan(repo, "4.1.4", pick, fn line ->
-      if Regex.match?(~r/xmlns(:\w+)?\s*=/, line) or line =~ "web.archive.org/web/" do
-        nil
-      else
-        @http_url
-        |> Regex.scan(line)
-        |> List.flatten()
-        |> Enum.reject(fn url -> Enum.any?(@http_identifiers, &Regex.match?(&1, url)) end)
-        |> case do
-          [] -> nil
-          [url | _] -> "plaintext URL #{url}"
-        end
+      @http_url
+      |> Regex.scan(line, return: :index)
+      |> Enum.map(fn [{start, len}] -> {start, binary_part(line, start, len)} end)
+      |> Enum.reject(fn {start, url} -> identifier_url?(line, start, url) end)
+      |> case do
+        [] -> nil
+        [{_, url} | _] -> "plaintext URL #{url}"
       end
     end)
+  end
+
+  # Exempt the individual URL, never the whole line: a namespace
+  # declaration or an archive link must not hide a plaintext download
+  # beside it on the same (possibly minified) line.
+  defp identifier_url?(line, start, url) do
+    Enum.any?(@http_identifiers, &Regex.match?(&1, url)) or
+      String.starts_with?(url, "http://web.archive.org/web/") or
+      Regex.match?(~r/xmlns(:[A-Za-z0-9_-]+)?\s*=\s*["']\z/, binary_part(line, 0, start))
   end
 
   # ── 4.1.5 no-weak-hash ──────────────────────────────────────────────
@@ -288,25 +313,58 @@ defmodule Hypatia.Rules.RsrDetectors do
     end)
   end
 
-  # A comment, or a line that only prints text, names a hash; it computes none.
-  defp mention?(line),
-    do: Regex.match?(~r/\A\s*(#|\/\/|--|;|%|\*|\/\*|\(\*|\{-|echo\b|printf\b)/, line)
+  # A comment names a hash; it computes none. A line that only prints
+  # text does too, but `printf x | sha1sum`, `echo "$(sha1sum f)"` and
+  # `echo done; sha1sum f` execute one, so a pipeline, command
+  # substitution or command separator cancels the print exemption.
+  defp mention?(line) do
+    cond do
+      Regex.match?(~r/\A\s*(#|\/\/|--|;|%|\*|\/\*|\(\*|\{-)/, line) ->
+        true
+
+      Regex.match?(~r/\A\s*(echo|printf)\b/, line) ->
+        not Regex.match?(~r/(\||;|&&|`|\$\()/, line)
+
+      true ->
+        false
+    end
+  end
 
   # ── 6.1.4 workflow-hardened ─────────────────────────────────────────
 
   @hardening ~w(WH001 WH002 WH003 WH008 WH009 WH012)
 
   defp find_6_1_4(repo) do
-    %{findings: fs} = Hypatia.Rules.WorkflowHardening.scan(repo)
+    # Same tracked-only scope as every other detector: hand the scanner
+    # the scoped workflow inventory instead of letting it discover
+    # whatever happens to be in the working tree.
+    tracked = repo |> files() |> Enum.filter(&workflow?/1)
+    %{findings: fs} = Hypatia.Rules.WorkflowHardening.scan(repo, workflow_files: tracked)
+    tracked_set = MapSet.new(tracked)
 
     for f <- fs,
         f.rule in @hardening,
         not Map.get(f, :advisory, false),
         file = to_string(Map.get(f, :file, "")),
         rel = Path.relative_to(file, repo),
-        not out_of_tree?(rel, repo),
+        MapSet.member?(tracked_set, rel),
+        not suppressed?(repo, rel, "6.1.4"),
         not ScannerSuppression.suppressed?(file, "workflow_hardening", f.rule, repo_path: repo),
-        do: {rel, get_in(f, [:detail, :line]) || Map.get(f, :line) || 1, "#{f.rule}: #{f.reason}"}
+        line = get_in(f, [:detail, :line]) || Map.get(f, :line) || 1,
+        not workflow_line_allowed?(repo, rel, line),
+        do: {rel, line, "#{f.rule}: #{f.reason}"}
+  end
+
+  defp workflow_line_allowed?(repo, rel, line) do
+    case read(repo, rel) do
+      nil ->
+        false
+
+      text ->
+        lines = String.split(text, "\n")
+        allows?(Enum.at(lines, line - 1, ""), "6.1.4") or
+          (line > 1 and allows?(Enum.at(lines, line - 2, ""), "6.1.4"))
+    end
   end
 
   # ── 6.1.5 no-silent-skip ────────────────────────────────────────────
@@ -326,14 +384,33 @@ defmodule Hypatia.Rules.RsrDetectors do
         not suppressed?(repo, rel, "6.1.5"),
         text = read(repo, rel),
         text != nil,
-        {{line, n}, {above, _}, recipe} <- with_recipe(rel, text),
+        rows = with_recipe(rel, text),
+        {{{line, n}, {above, _}, recipe}, idx} <- Enum.with_index(rows),
         recipe not in @diagnostic,
+        not comment_line?(line),
         not allows?(line, "6.1.5"),
         not allows?(above, "6.1.5"),
         Enum.any?(@silent, &Regex.match?(&1, line)),
+        not loud_failure?(line, rows, idx, recipe),
         do:
           {rel, n,
            "failure turned into success: #{line |> String.trim() |> String.slice(0, 120)}"}
+  end
+
+  defp comment_line?(line), do: Regex.match?(~r/\A\s*#/, line)
+
+  # `cmd || echo "not found"; exit 1`, or the same with `exit 1` as the
+  # next step of the recipe, cannot produce silent green: the fallback
+  # message is followed by a loud failure.
+  defp loud_failure?(line, rows, idx, recipe) do
+    Regex.match?(~r/;\s*(exit\s+[1-9]\d*|false)\b/, line) or
+      case Enum.at(rows, idx + 1) do
+        {{next, _}, _, ^recipe} ->
+          Regex.match?(~r/\A\s*@?(exit\s+[1-9]\d*|false)\s*(#.*)?\z/, next)
+
+        _ ->
+          false
+      end
   end
 
   defp with_recipe(rel, text) do
@@ -371,11 +448,15 @@ defmodule Hypatia.Rules.RsrDetectors do
   @operators ~w(AND OR WITH)
 
   defp find_7_1_3(repo) do
+    # From the same tracked regular-file inventory as the headers: an
+    # untracked LICENSES/ file, or a directory wearing a licence name,
+    # must not make a clean checkout pass.
     texts =
-      case Hypatia.Walk.ls(Path.join(repo, "LICENSES")) do
-        {:ok, names} -> names |> Enum.map(&Path.rootname/1) |> MapSet.new()
-        _ -> MapSet.new()
-      end
+      repo
+      |> files()
+      |> Enum.filter(&String.starts_with?(&1, "LICENSES/"))
+      |> Enum.map(&(&1 |> Path.basename() |> Path.rootname()))
+      |> MapSet.new()
 
     for rel <- files(repo),
         Path.extname(rel) not in @templates,
@@ -454,6 +535,10 @@ defmodule Hypatia.Rules.RsrDetectors do
     end
   end
 
+  # WITH binds to a simple licence expression only (Annex D): after a
+  # parenthesised compound it is left unconsumed and so rejected.
+  defp parse_with(["(" | _] = ts), do: parse_atom(ts)
+
   defp parse_with(ts) do
     with {:ok, ids, rest} <- parse_atom(ts) do
       case rest do
@@ -511,6 +596,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         text = read(repo, rel),
         text != nil,
         declares_deps?(kind, text),
+        not deps_allowed?(kind, text),
         not locked?(rel, locks, present),
         do: {rel, 1, "dependencies declared, no #{Enum.join(locks, " / ")} here or above"}
   end
@@ -527,12 +613,47 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp ancestors("."), do: ["."]
   defp ancestors(dir), do: [dir | ancestors(Path.dirname(dir))]
 
+  # A justified `hypatia: allow rsr/8.1.2 -- reason` on the dependency
+  # declaration line, or the line above it, exempts the manifest.
+  defp deps_allowed?(kind, text) do
+    lines = String.split(text, "\n")
+
+    case Enum.find_index(lines, &declaration_line?(kind, &1)) do
+      nil ->
+        false
+
+      idx ->
+        allows?(Enum.at(lines, idx), "8.1.2") or
+          (idx > 0 and allows?(Enum.at(lines, idx - 1), "8.1.2"))
+    end
+  end
+
+  defp declaration_line?(:cargo, line),
+    do: Regex.match?(~r/^\[(workspace\.|target\.)?[^\]]*dependencies(\.[^\]]+)?\]/, line)
+
+  defp declaration_line?(:mix, line), do: Regex.match?(~r/defp\s+deps\b/, line)
+  defp declaration_line?(:npm, line), do: Regex.match?(~r/"(dev|optional|peer)?[Dd]ependencies"\s*:/, line)
+  defp declaration_line?(:deno, line), do: Regex.match?(~r/"imports"\s*:/, line)
+  defp declaration_line?(:gleam, line), do: Regex.match?(~r/^\[(dev-)?dependencies\]/, line)
+  defp declaration_line?(:julia, line), do: Regex.match?(~r/^\[deps\]/, line)
+
   defp declares_deps?(:cargo, text),
     do:
       Regex.match?(
         ~r/^\[(workspace\.)?(dev-|build-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
         text
-      ) or Regex.match?(~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]/m, text)
+      ) or
+        Regex.match?(~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]/m, text) or
+        # Target-specific tables: [target.x86_64-unknown-linux-gnu.dependencies],
+        # [target.'cfg(unix)'.dependencies] and their per-dependency subtables.
+        Regex.match?(
+          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
+          text
+        ) or
+        Regex.match?(
+          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\.[^\]]+\]/m,
+          text
+        )
 
   defp declares_deps?(:npm, text) do
     case Jason.decode(text) do
@@ -546,12 +667,25 @@ defmodule Hypatia.Rules.RsrDetectors do
     end
   end
 
-  defp declares_deps?(:mix, text), do: Regex.match?(~r/defp\s+deps\s+do\s*\[\s*\{/, text)
+  # `defp deps do [{:jason, "~> 1.4"}] end`, the keyword-body form
+  # `defp deps, do: [{:jason, "~> 1.4"}]`, and a comment before the
+  # first tuple all declare dependencies; an empty list does not.
+  defp declares_deps?(:mix, text),
+    do:
+      Regex.match?(
+        ~r/defp\s+deps\b[^\n]*(?:\n[^\n]*){0,3}?\[\s*(?:#[^\n]*\n\s*)*\{/,
+        text
+      )
 
   defp declares_deps?(:deno, text), do: Regex.match?(~r/"imports"\s*:\s*\{\s*"/, text)
 
   defp declares_deps?(:gleam, text),
-    do: Regex.match?(~r/^\[(dev-)?dependencies\]\s*\n\s*[a-z_]+\s*=/m, text)
+    do:
+      Regex.match?(
+        ~r/^\[(dev-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[a-z_]+\s*=/m,
+        text
+      )
 
-  defp declares_deps?(:julia, text), do: Regex.match?(~r/^\[deps\]\s*\n\s*\w+\s*=/m, text)
+  defp declares_deps?(:julia, text),
+    do: Regex.match?(~r/^\[deps\]\s*\n(\s*#[^\n]*\n)*\s*\w+\s*=/m, text)
 end
