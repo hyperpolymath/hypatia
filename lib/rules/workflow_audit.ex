@@ -3571,7 +3571,10 @@ defmodule Hypatia.Rules.WorkflowAudit do
     # Keep the historical direct-secret match for rule compatibility.
     Regex.match?(~r/\bsecrets\.#{secret}\b.*?!=\s*#{@empty_string}/s, condition) or
       Enum.any?(
-        Regex.scan(~r/\bsteps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z_][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])/, condition),
+        Regex.scan(
+          ~r/\bsteps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z_][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])/,
+          condition
+        ),
         fn [_, id, name] -> MapSet.member?(output_steps, {id, String.downcase(name)}) end
       ) or
       Enum.any?(Regex.scan(~r/\benv\.([A-Za-z_][A-Za-z0-9_]*)\b/, condition), fn [_, name] ->

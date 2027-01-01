@@ -4,7 +4,9 @@ defmodule Hypatia.WorkflowStructureModelTest do
   alias Hypatia.Rules.WorkflowHardening
 
   defp repository(source) do
-    repo = Path.join(System.tmp_dir!(), "workflow-structure-#{System.unique_integer([:positive])}")
+    repo =
+      Path.join(System.tmp_dir!(), "workflow-structure-#{System.unique_integer([:positive])}")
+
     File.mkdir_p!(Path.join(repo, ".github/workflows"))
     File.write!(Path.join(repo, ".github/workflows/test.yml"), source)
     on_exit(fn -> File.rm_rf!(repo) end)
