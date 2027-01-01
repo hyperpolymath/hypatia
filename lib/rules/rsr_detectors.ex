@@ -124,9 +124,14 @@ defmodule Hypatia.Rules.RsrDetectors do
           r = if rel == "", do: n, else: Path.join(rel, n)
 
           case File.lstat(Path.join(repo, r)) do
-            {:ok, %File.Stat{type: :directory}} -> if n in @vendored, do: [], else: walk(repo, r)
-            {:ok, %File.Stat{type: :regular}} -> [r]
-            {:ok, _} -> []
+            {:ok, %File.Stat{type: :directory}} ->
+              if n in @vendored, do: [], else: walk(repo, r)
+
+            {:ok, %File.Stat{type: :regular}} ->
+              [r]
+
+            {:ok, _} ->
+              []
             {:error, reason} ->
               raise File.Error, reason: reason, action: "lstat", path: Path.join(repo, r)
           end
@@ -187,7 +192,8 @@ defmodule Hypatia.Rules.RsrDetectors do
   # :unverified through the conformance wrapper, never :pass.
   defp read(repo, rel) do
     case File.read(Path.join(repo, rel)) do
-      {:ok, bin} -> if String.valid?(bin), do: bin, else: nil
+      {:ok, bin} ->
+        if String.valid?(bin), do: bin, else: nil
       {:error, reason} ->
         raise File.Error, reason: reason, action: "read file", path: Path.join(repo, rel)
     end
@@ -364,6 +370,7 @@ defmodule Hypatia.Rules.RsrDetectors do
 
       text ->
         lines = String.split(text, "\n")
+
         allows?(Enum.at(lines, line - 1, ""), "6.1.4") or
           (line > 1 and allows?(Enum.at(lines, line - 2, ""), "6.1.4"))
     end
@@ -634,12 +641,16 @@ defmodule Hypatia.Rules.RsrDetectors do
     do: Regex.match?(~r/^\[(workspace\.|target\.)?[^\]]*dependencies(\.[^\]]+)?\]/, line)
 
   defp declaration_line?(:mix, line), do: Regex.match?(~r/defp\s+deps\b/, line)
+
   defp declaration_line?(:npm, line),
     do: Regex.match?(~r/"(dev|optional|peer)?[Dd]ependencies"\s*:/, line)
+
   defp declaration_line?(:deno, line), do: Regex.match?(~r/"imports"\s*:/, line)
   defp declaration_line?(:gleam, line), do: Regex.match?(~r/^\[(dev-)?dependencies\]/, line)
   defp declaration_line?(:julia, line), do: Regex.match?(~r/^\[deps\]/, line)
 
+  # Target-specific tables: [target.x86_64-unknown-linux-gnu.dependencies],
+  # [target.'cfg(unix)'.dependencies] and their per-dependency subtables.
   defp declares_deps?(:cargo, text),
     do:
       Regex.match?(
@@ -647,8 +658,6 @@ defmodule Hypatia.Rules.RsrDetectors do
         text
       ) or
         Regex.match?(~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]/m, text) or
-        # Target-specific tables: [target.x86_64-unknown-linux-gnu.dependencies],
-        # [target.'cfg(unix)'.dependencies] and their per-dependency subtables.
         Regex.match?(
           ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
           text
