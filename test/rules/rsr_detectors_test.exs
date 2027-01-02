@@ -246,6 +246,16 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert D.findings("6.1.5", dir) |> Enum.map(&elem(&1, 1)) == [4, 7]
     end
 
+    test "a silent skip named in a trailing comment is not a finding", %{dir: dir} do
+      put(dir, "Justfile", """
+      #{@spdx}
+      build:
+          cargo build # formerly cargo build || echo skipped
+      """)
+
+      assert D.findings("6.1.5", dir) == []
+    end
+
     test "exit 0 before a later exit 1 is still silent", %{dir: dir} do
       put(dir, "Justfile", """
       #{@spdx}
@@ -324,6 +334,13 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       put(dir, "b.sh", "# SPDX-License-Identifier: LLVM-exception\n")
       put(dir, "c.sh", "# SPDX-License-Identifier: MPL-2.0 WITH LLVM-exception\n")
       assert paths("7.1.3", dir) == ["a.sh", "b.sh"]
+    end
+
+    test "a plus suffix keeps its own licence text", %{dir: dir} do
+      put(dir, "LICENSES/GPL-3.0+.txt", "text\n")
+      put(dir, "a.sh", "# SPDX-License-Identifier: GPL-3.0+\n")
+      put(dir, "b.sh", "# SPDX-License-Identifier: MPL-2.0+\n")
+      assert D.findings("7.1.3", dir) == []
     end
 
     test "a directory wearing a licence name is not a licence text", %{dir: dir} do
@@ -430,6 +447,17 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       )
 
       assert paths("8.1.2", dir) == ["mix.exs", "tools/Cargo.toml"]
+    end
+
+    test "comment lines before the Mix dependency list do not hide it", %{dir: dir} do
+      put(
+        dir,
+        "mix.exs",
+        "defmodule H.MixProject do\n  defp deps do\n    # one\n    # two\n" <>
+          "    # three\n    # four\n    [{:jason, \"~> 1.4\"}]\n  end\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["mix.exs"]
     end
 
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do

@@ -436,7 +436,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         not comment_line?(line),
         not allows?(line, "6.1.5"),
         not allows?(above, "6.1.5"),
-        Enum.any?(@silent, &Regex.match?(&1, line)),
+        Enum.any?(@silent, &Regex.match?(&1, strip_trailing_comment(line))),
         not loud_failure?(line, rows, idx, recipe),
         do:
           {rel, n,
@@ -560,7 +560,13 @@ defmodule Hypatia.Rules.RsrDetectors do
               "(WITH takes an exception, not a licence)"
 
           true ->
-            case Enum.reject(ids, fn {_role, id} -> MapSet.member?(texts, id) end) do
+            # `GPL-3.0+` is itself a (deprecated) licence id with its
+            # own LICENSES/GPL-3.0+.txt; `MPL-2.0+` is the or-later
+            # operator over MPL-2.0. Either text satisfies the header.
+            case Enum.reject(ids, fn {_role, id} ->
+                   MapSet.member?(texts, id) or
+                     MapSet.member?(texts, String.trim_trailing(id, "+"))
+                 end) do
               [] -> nil
               missing -> "no LICENSES/ text for #{Enum.map_join(missing, ", ", &elem(&1, 1))}"
             end
@@ -575,7 +581,8 @@ defmodule Hypatia.Rules.RsrDetectors do
     String.starts_with?(id, "LicenseRef-") or
       (Code.ensure_loaded?(Hypatia.SPDX) and
          function_exported?(Hypatia.SPDX, :licence_id?, 1) and
-         Hypatia.SPDX.licence_id?(id)) or
+         (Hypatia.SPDX.licence_id?(id) or
+            Hypatia.SPDX.licence_id?(String.trim_trailing(id, "+")))) or
       not Code.ensure_loaded?(Hypatia.SPDX)
   end
 
@@ -599,13 +606,11 @@ defmodule Hypatia.Rules.RsrDetectors do
       _ ->
         case parse_or(tokens) do
           {:ok, ids, []} ->
-            # `+` (or-later) belongs to licence ids only; an exception
-            # carrying one stays untrimmed and fails validation.
-            {:ok,
-             Enum.map(ids, fn
-               {:licence, id} -> {:licence, String.trim_trailing(id, "+")}
-               {:exception, _id} = tagged -> tagged
-             end)}
+            # Ids keep their original spelling, `+` included: it is
+            # part of deprecated ids such as GPL-3.0+ and of the
+            # or-later operator, and licence-text lookup needs it.
+            # An exception carrying one fails validation as unknown.
+            {:ok, ids}
 
           {:ok, _, [t | _]} ->
             {:error, "unexpected #{inspect(t)}"}
@@ -804,18 +809,48 @@ defmodule Hypatia.Rules.RsrDetectors do
   end
 
   # `defp deps do [{:jason, "~> 1.4"}] end`, the keyword-body form
-  # `defp deps, do: [{:jason, "~> 1.4"}]`, a public `def deps`, and a
-  # comment before the
-  # first tuple all declare dependencies; an empty list does not.
+  # `defp deps, do: [{:jason, "~> 1.4"}]`, a public `def deps`, the
+  # list written inline in project/0, and any number of comment lines
+  # before the first tuple all declare dependencies; an empty list
+  # does not. The AST is inspected where the file parses (parsed,
+  # never evaluated), so documentation between `defp deps do` and its
+  # list cannot hide the dependencies; the regexes remain for files
+  # that do not parse.
   defp declares_deps?(:mix, text) do
-    # A deps function (either visibility), or the list written inline
-    # in project/0 as `deps: [{:jason, "~> 1.4"}]`.
-    Regex.match?(
-      ~r/defp?\s+deps\b[^\n]*(?:\n[^\n]*){0,3}?\[\s*(?:#[^\n]*\n\s*)*\{/,
-      text
-    ) or
+    mix_ast_deps?(text) or
+      Regex.match?(
+        ~r/defp?\s+deps\b[^\n]*(?:\n\s*(?:#[^\n]*)?)*?\[\s*(?:#[^\n]*\n\s*)*\{/,
+        text
+      ) or
       Regex.match?(~r/deps:\s*\[\s*(?:#[^\n]*\n\s*)*\{/, text)
   end
+
+  defp mix_ast_deps?(text) do
+    case Code.string_to_quoted(text) do
+      {:ok, ast} ->
+        {_ast, found} =
+          Macro.prewalk(ast, false, fn
+            {kind, _, [{:deps, _, _}, [do: body]]} = node, acc
+            when kind in [:def, :defp] ->
+              {node, acc or dep_list?(body)}
+
+            {:deps, deps} = node, acc ->
+              {node, acc or dep_list?(deps)}
+
+            node, acc ->
+              {node, acc}
+          end)
+
+        found
+
+      _ ->
+        false
+    end
+  end
+
+  defp dep_list?([first | _]), do: is_tuple(first)
+  defp dep_list?({:__block__, _, exprs}), do: dep_list?(List.last(exprs))
+  defp dep_list?(_), do: false
 
   defp declares_deps?(:deno, text),
     do:
