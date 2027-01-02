@@ -29,6 +29,7 @@ defmodule Hypatia.WorkflowPermissionModelTest do
 
   test "only read-only push and PR jobs without a concurrency group qualify" do
     source = "on: [push]\njobs: {build: {permissions: {contents: read}}}\n"
+
     check = fn content ->
       WorkflowAudit.check_concurrency_missing_readonly(%{"ci.yml" => content})
     end
@@ -39,6 +40,25 @@ defmodule Hypatia.WorkflowPermissionModelTest do
     assert [] = check.(String.replace(source, "build:", "other: {}, build:"))
     assert [] = check.("concurrency: {group: main}\n" <> source)
     assert [] = check.(String.replace(source, "permissions:", "concurrency: a, permissions:"))
+  end
+
+  test "WF021 ignores PR references in reusable and check-suite workflows" do
+    for event <- ["workflow_call", "check_suite"] do
+      source = """
+      on:
+        #{event}:
+      permissions: {contents: read}
+      jobs:
+        inspect:
+          # On pull_request the caller supplies the commit.
+          env:
+            PR_ID: ${{ github.event.check_suite.pull_requests[0].id }}
+            PR_HEAD: ${{ github.event.pull_request.head.repo.full_name }}
+          runs-on: ubuntu-latest
+      """
+
+      assert [] = WorkflowAudit.check_concurrency_missing_readonly(%{"ci.yml" => source})
+    end
   end
 
   test "runner labels include aliases and lists, excluding group names and scripts" do
