@@ -110,24 +110,41 @@ images correspond to Ubuntu 20.04, 22.04 and 24.04; `ubuntu-latest` maps to
 the pinned local 24.04 image, not a promise about GitHub's moving default.
 The isolated act configuration therefore needs no interactive image survey.
 Changing these pins requires a new real-run receipt. The opt-in
-`test/ci_changed_act_test.exs` executes changed shell input through real act
-with noninteractive stdin and checks both a successful job and a failing job.
+`test/ci_changed_act_test.exs` runs a prerequisite and a changed shell script
+through real act with noninteractive stdin. It commits the working script in
+the temporary repository, changes only a fixture and requires the selected
+job to fail. A successful exit without a non-dry-run success for every
+required job ID leaves execution unobserved. A failed or skipped prerequisite
+prevents completion. No receipt establishes how many matrix members the
+hosted service would have scheduled.
 Run it with `mix test test/ci_changed_act_test.exs --only act_integration`
 after provisioning act and a container daemon. Unit tests with an injected
 runner do not satisfy this integration requirement.
 
 === Selection, scanning and isolation
 
-The newly exposed standing SF001 inventory contains 15 advisory candidates
-in five existing rule files. The baseline retains them as visible advisory
-debt, with five exact-path entries tied to #971 and expiry 2027-02-04.
-The commit and pull-request body declare this specific ledger growth using
-the exemption ratchet's required `Ratchet-exception` record.
-It does not use a wildcard or exempt new files. The canonical baseline gate
-grades every finding at info or higher regardless of the scanner's advisory
-flag, so this explicit, temporary classification is necessary to preserve
-SF001's declared advisory meaning. It is not a claim that each regex is a
-confirmed vulnerability or that the reader migration is complete.
+The initial SF001 inventory recorded 15 advisory candidates across five
+rule files. The replay against `80cb528c` counted 12. After migrating the
+permission and runner checks, the same scan of `lib/rules/*.ex` counted
+zero. The five temporary #971 baseline entries have been removed. SF001
+still checks only specific regex literals. A zero count cannot certify all
+readers, fragment handling or the number of parses per file.
+
+The replay used 40 Hypatia workflows at `f9ac66ff`, 83 standards workflows
+at `5813f8b6` and 40 Echidna workflows at `55a4d8c1`. The wider comparison
+removed three WF021 suggestions in standards. In `sonarqube-reusable.yml`
+and `elixir-ci-reusable.yml`, the only event is `workflow_call`.
+`check-suite-monitor.yml` runs on `check_suite`. All three mention pull
+requests outside their trigger declarations. The regression lives in
+`test/workflow_permission_model_test.exs`.
+
+The required Elixir job checks out only the pinned mutation runner from
+`hyperpolymath/proven-tests-and-benches`. Run
+`bash scripts/check-kyaml-mutations.sh PATH/TO/kit/lib/mutate.sh` from this
+repository to reproduce it. The runner mutates a disposable copy. The
+wrapper requires a passing baseline, specific independent assertions for
+U+001F, U+007F, U+0080 and U+009F, and restoration of the original bytes.
+Missing mutations or a tool failure cannot establish the four outcomes.
 
 Run `just ci-changed BASE` (default `origin/main`) before pushing; use
 `just ci-changed-plan BASE` to inspect selection. Both committed differences
