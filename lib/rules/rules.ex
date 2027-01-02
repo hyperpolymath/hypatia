@@ -603,6 +603,9 @@ defmodule Hypatia.Rules do
         %{type: :actions_lock_stale, reason: reason} ->
           [%{rule: "actions_lock_stale", severity: :medium, description: reason}]
 
+        %{type: :actions_lock_missing_entry, reason: reason} ->
+          [%{rule: "actions_lock_missing_entry", severity: :medium, description: reason}]
+
         %{type: :actions_lock_context_incomplete, detail: detail} ->
           [%{rule: "actions_lock_context_incomplete", severity: :info, description: detail}]
 

@@ -941,10 +941,13 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
       assert f.type == :unpinned_action
     end
 
-    test "a ref ABSENT from the lockfile is still reported unpinned" do
+    test "a ref ABSENT from the lockfile is a missing entry, still reported" do
+      # Not generic unpinned: inline SHA advice would drop the action from
+      # the lock. The remedy is regenerating the lock.
       wf = %{"ci.yml" => "      - uses: some/other-action@v1\n"}
       [f] = WorkflowAudit.check_unpinned_actions(wf, actions_lock: @lock)
-      assert f.type == :unpinned_action
+      assert f.type == :actions_lock_missing_entry
+      assert f.action == :regenerate_actions_lock
       assert f.action_ref == "some/other-action@v1"
     end
 
@@ -1081,7 +1084,8 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
     test "a dependency listed only for another workflow does not authorize this one" do
       wf = %{"other.yml" => "      - uses: actions/checkout@v7.0.1\n"}
       [f] = WorkflowAudit.check_unpinned_actions(wf, actions_lock: @lock)
-      assert f.type == :unpinned_action
+      # Still reported: for THIS workflow the lock entry is missing.
+      assert f.type == :actions_lock_missing_entry
     end
 
     test "a malformed lock is explicit and authorizes no refs" do

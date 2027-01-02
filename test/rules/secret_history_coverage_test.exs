@@ -49,12 +49,29 @@ defmodule Hypatia.Rules.SecretHistoryCoverageTest do
       "secret-scanner.yml" => """
       jobs:
         scan:
-          uses: hyperpolymath/standards/.github/workflows/#{@rail}@main
+          uses: metadatastician/standards/.github/workflows/#{@rail}@main
           secrets: inherit
       """
     }
 
     assert WorkflowAudit.check_secret_history_coverage(contents) == []
+  end
+
+  test "a rail call naming the former owner is not coverage" do
+    # hyperpolymath/standards moved to metadatastician/standards; GitHub
+    # does not follow the redirect for a reusable uses: (WF028), so the
+    # secret scan never runs and must not count as coverage.
+    contents = %{
+      "secret-scanner.yml" => """
+      jobs:
+        scan:
+          uses: hyperpolymath/standards/.github/workflows/#{@rail}@main
+      """
+    }
+
+    findings = WorkflowAudit.check_secret_history_coverage(contents)
+    assert types(findings) == ["missing_secret_history_scan"]
+    assert hd(findings).description =~ "metadatastician/standards"
   end
 
   test "the rail short-circuits even when another workflow looks weak" do

@@ -395,6 +395,26 @@ defmodule Hypatia.Rules.WorkflowAudit do
               }
             ]
 
+          # A valid lock with no entry at all for this ref (not stale: no
+          # other ref held for it) is a missing entry. The remedy is to
+          # regenerate the lock, never the inline SHA pin below, which
+          # would drop the action from the lock's coverage.
+          not is_nil(lock) ->
+            [
+              %{
+                type: :actions_lock_missing_entry,
+                rule_id: "hypatia/workflow_audit/actions_lock_missing_entry",
+                file: filename,
+                action_ref: slug,
+                severity: :medium,
+                action: :regenerate_actions_lock,
+                reason:
+                  "#{filename} uses `#{slug}` but actions.lock has no entry " <>
+                    "for it, so the job fails at Set up job. Regenerate the " <>
+                    "lock (`gh actions-lock`); do not SHA-pin inline."
+              }
+            ]
+
           true ->
             severity = if ref in ["main", "master"], do: :high, else: :medium
 
@@ -3949,7 +3969,19 @@ defmodule Hypatia.Rules.WorkflowAudit do
     # fixture-matching gate.
     contents = Map.values(workflow_contents)
 
-    calls_rail? = Enum.any?(contents, &String.contains?(&1, @secret_history_rail))
+    # A rail call naming the former owner is not coverage: the canon moved
+    # to metadatastician/standards and GitHub does not follow the redirect
+    # for a reusable `uses:` (WF028), so that job never runs. Only a rail
+    # reference not under hyperpolymath/standards counts.
+    calls_rail? =
+      Enum.any?(contents, fn content ->
+        content
+        |> String.replace(
+          "hyperpolymath/standards/.github/workflows/" <> @secret_history_rail,
+          ""
+        )
+        |> String.contains?(@secret_history_rail)
+      end)
 
     direct_files =
       Enum.filter(workflow_contents, fn {_f, c} -> Regex.match?(@direct_secret_scanners, c) end)
@@ -3970,7 +4002,7 @@ defmodule Hypatia.Rules.WorkflowAudit do
                 "A secret committed and later deleted is invisible to every working-tree " <>
                 "scan, so this repository has no coverage for the class of leak that " <>
                 "matters most. Fix: add a caller for " <>
-                "`hyperpolymath/standards/.github/workflows/#{@secret_history_rail}`, which " <>
+                "`metadatastician/standards/.github/workflows/#{@secret_history_rail}`, which " <>
                 "checks out at `fetch-depth: 0` and runs both a working-tree and a " <>
                 "full-history pass.",
             action: :add_secret_history_scan
