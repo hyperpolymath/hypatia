@@ -97,6 +97,7 @@ jobs:
               if label == "after" do
                 states = for {path, bytes} <- docs, do: elem(PinIntegrity.pin_sites(bytes, path), 0)
                 IO.puts("PINS #{repo} #{inspect(Enum.frequencies(states))}")
+                if Enum.any?(states, &(&1 != :ok)), do: raise("incomplete pin reads in #{repo}")
               end
               for item <- results do
                 # Compare the multiset of diagnoses, separately from locations.
@@ -117,6 +118,8 @@ jobs:
             a = Enum.map(prior,&elem(&1,0))
             b = Enum.map(rows,&elem(&1,0))
             IO.puts("TOTAL added=#{length(b -- a)} removed=#{length(a -- b)}")
+            expected = for path <- ~w(sonarqube-reusable elixir-ci-reusable check-suite-monitor), do: inspect({"standards","WF021",".github/workflows/#{path}.yml",:low,:add_workflow_concurrency,:concurrency_missing_readonly,nil,nil})
+            if (b -- a) != [] or Enum.sort(a -- b) != Enum.sort(expected), do: raise("unexpected diagnosis changes")
             for {kind, delta} <- [{"NEW", rows -- prior}, {"OLD", prior -- rows}], entry <- delta do
               IO.puts("DELTA #{kind} #{inspect(entry, limit: :infinity, printable_limit: :infinity)}")
             end
