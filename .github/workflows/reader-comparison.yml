@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: hyperpolymath/hypatia
-          ref: 9fcda73424a8c18a01e7ba8931140d9e3345f549
+          ref: 2e8ebf845b9bd7fed14c01edf5930fbf04f661a3
           path: after
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,6 +88,9 @@ jobs:
                 WorkflowHardening.wh006_missing_job_timeout(root) ++
                 WorkflowHardening.wh013_permission_starved_write(root) ++
                 WorkflowHardening.wh014_masked_scanner_upload(root) ++
+                WorkflowAudit.check_npermissions_typo(docs) ++
+                WorkflowAudit.check_concurrency_missing_readonly(docs) ++
+                WorkflowAudit.check_chapel_abi_runs_on_mismatch(docs) ++
                 WorkflowAudit.check_ungated_secret_action(docs)
               counts = Enum.frequencies_by(results, & &1.rule)
               IO.puts("RECEIPT #{label} #{repo} workflows=#{length(inputs)} counts=#{inspect(Enum.sort(counts),limit: :infinity)}")
@@ -104,6 +107,7 @@ jobs:
             end |> List.flatten()
           inventory = for p <- Path.wildcard("lib/rules/*.ex"),
             hit <- StructuredFormat.scan_content(File.read!(p)), do: {p, hit.line}
+          if label == "after" and inventory != [], do: raise("remaining SF001 #{inspect(inventory)}")
           IO.puts("LOCATIONS #{label} #{inspect(inventory)}")
           IO.puts("SF001 #{label} #{length(inventory)} #{inspect(Enum.frequencies_by(inventory,&elem(&1,0)))}")
           if label == "before" do
@@ -131,7 +135,7 @@ jobs:
         if: always() && !cancelled()
         working-directory: after
         run: |
-          mix test --no-start test/rules/pin_integrity_test.exs test/rules/pr_automerge_test.exs test/rules/workflow_audit_pins_test.exs test/workflow_hardening_test.exs test/wh013_workflow_model_test.exs test/workflow_structure_model_test.exs test/workflow_audit_test.exs test/research_extensions_review_regression_test.exs
+          mix test --no-start test/workflow_permission_model_test.exs test/rules/workflow_audit_chapel_test.exs test/supply_chain_test.exs test/lang_policy_refresh_test.exs test/rules/pin_integrity_test.exs test/rules/pr_automerge_test.exs test/rules/workflow_audit_pins_test.exs test/workflow_hardening_test.exs test/wh013_workflow_model_test.exs test/workflow_structure_model_test.exs test/workflow_audit_test.exs test/research_extensions_review_regression_test.exs
       - name: Check formatting
         if: always() && !cancelled()
         working-directory: after
