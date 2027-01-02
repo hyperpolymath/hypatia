@@ -11,7 +11,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
   duplicate `BaselineHealth` (those rules concern baseline drift, not
   workflow content).
 
-  Rule IDs WH001-WH012.
+  Rule IDs WH001-WH018.
 
   ## Provenance map
 
@@ -57,6 +57,21 @@ defmodule Hypatia.Rules.WorkflowHardening do
   - **WH011** — `curl … | sh` / `wget … | sh` in a `run:` block. Pipes
     network content to a shell — a classic supply-chain ingress. From
     Semgrep CI rules and OWASP CICD-SEC-3.
+  - **WH015** — Issue/PR/release creation with no idempotency ledger or
+    dedup check in the same workflow, or masked (`|| true`) so a 403 is
+    forgotten and the next run duplicates it. Advisory.
+  - **WH016** — Job shape with no runner to run its shell steps
+    (`steps:` but neither `runs-on:` nor a reusable `uses:`), or a
+    reusable-workflow job carrying `runs-on:`/`steps:` it cannot have
+    (the Proven reusable-caller shape).
+  - **WH017** — `hyperpolymath/standards` referenced outside a job-level
+    `uses:` (WF028 owns that call): the canon moved to
+    `metadatastician/standards`, and a checkout/raw/env reference to the
+    old owner resolves to nothing the estate maintains. Advisory.
+  - **WH018** — Scanner/tool failure silently falling back (`|| true`,
+    `|| echo`, `|| bash …fallback`) with no loud crash warning, marker
+    or preserved crash status in the same workflow: a segfault must
+    never be masked as a clean scan (hypatia#1378 pattern).
   - **WH012** — Untrusted input written to `$GITHUB_ENV` or
     `$GITHUB_PATH`. Persists attacker-controlled value into later steps
     of the same job. Same as zizmor `github-env`.
@@ -642,6 +657,7 @@ defmodule Hypatia.Rules.WorkflowHardening do
         # the safe remedy: WH004's inline-SHA advice would drop the action
         # from the lock. Same remedy as workflow_audit's actions_lock_stale.
         case Hypatia.Rules.ActionsLock.stale_ref(lock, rel, finding.detail.uses) do
+          nil when not is_nil(lock) -> missing_lock_entry_finding(finding)
           nil -> finding
           locked -> stale_lock_finding(finding, locked)
         end
@@ -662,6 +678,29 @@ defmodule Hypatia.Rules.WorkflowHardening do
           |> Map.put(:kind, :actions_lock_stale)
           |> Map.put(:locked_ref, locked)
           |> Map.put(:fix, "Regenerate actions.lock in the same PR as the bump.")
+    }
+  end
+
+  # A valid lock that simply has no entry for this ref (not stale: the lock
+  # holds no other ref for it either) is a missing entry, not an invitation
+  # to SHA-pin inline, which would drop the action from the lock entirely.
+  # Canonical `sha1-<40 hex>` form is enforced by ActionsLock.parse/2; an
+  # invalid pin invalidates the whole lock (invalid_actions_lock above).
+  defp missing_lock_entry_finding(finding) do
+    %{
+      finding
+      | reason:
+          "workflow #{finding.file} uses `#{finding.detail.uses}` but " <>
+            "actions.lock has no entry for it, so the job fails at Set up " <>
+            "job. Regenerate the lock (`gh actions-lock`); do not SHA-pin inline.",
+        action: :regenerate_actions_lock,
+        detail:
+          finding.detail
+          |> Map.put(:kind, :actions_lock_missing_entry)
+          |> Map.put(
+            :fix,
+            "Regenerate actions.lock so every symbolic ref has a canonical sha1- entry."
+          )
     }
   end
 
@@ -1096,20 +1135,24 @@ defmodule Hypatia.Rules.WorkflowHardening do
   """
   def scan(repo_path, opts \\ []) do
     findings =
-      wh001_template_injection(repo_path, opts) ++
-        wh002_excessive_permissions(repo_path, opts) ++
-        wh003_dangerous_trigger_with_checkout(repo_path, opts) ++
-        wh004_unpinned_uses(repo_path, opts) ++
-        wh005_hardcoded_credentials(repo_path, opts) ++
-        wh006_missing_job_timeout(repo_path, opts) ++
-        wh007_missing_concurrency(repo_path, opts) ++
-        wh008_secrets_inherit(repo_path, opts) ++
-        wh009_overprovisioned_secrets(repo_path, opts) ++
-        wh010_deprecated_workflow_commands(repo_path, opts) ++
-        wh011_curl_pipe_shell(repo_path, opts) ++
-        wh012_untrusted_to_github_env(repo_path, opts) ++
-        wh013_permission_starved_write(repo_path, opts) ++
-        wh014_masked_scanner_upload(repo_path, opts)
+      wh001_template_injection(repo_path) ++
+        wh002_excessive_permissions(repo_path) ++
+        wh003_dangerous_trigger_with_checkout(repo_path) ++
+        wh004_unpinned_uses(repo_path) ++
+        wh005_hardcoded_credentials(repo_path) ++
+        wh006_missing_job_timeout(repo_path) ++
+        wh007_missing_concurrency(repo_path) ++
+        wh008_secrets_inherit(repo_path) ++
+        wh009_overprovisioned_secrets(repo_path) ++
+        wh010_deprecated_workflow_commands(repo_path) ++
+        wh011_curl_pipe_shell(repo_path) ++
+        wh012_untrusted_to_github_env(repo_path) ++
+        wh013_permission_starved_write(repo_path) ++
+        wh014_masked_scanner_upload(repo_path) ++
+        wh015_non_idempotent_create(repo_path) ++
+        wh016_missing_runner_shell(repo_path) ++
+        wh017_wrong_org_standards(repo_path) ++
+        wh018_silent_crash_fallback(repo_path)
 
     %{
       findings: findings,
@@ -2061,5 +2104,234 @@ defmodule Hypatia.Rules.WorkflowHardening do
         fix: "Correct the located KYAML error and rerun the scan; this is incomplete analysis."
       }
     }
+  end
+
+  # ─── WH015–WH018: Copilot duplicate-concern classes ─────────────────
+  # Taught 2027-01-02 from repeated Copilot review concerns across the
+  # estate. Each rule is bounded and report-only; WH015/WH017 are advisory
+  # (fleet repair, never a blocking gate) until Jonathan promotes them.
+  # Already-taught siblings, deliberately not duplicated here: WH008
+  # (secrets: inherit), WF028 (moved-repo reusable call), ActionsLock
+  # invalid/stale/missing entries, WH014 (masked scanner -> SARIF).
+
+  defp wh_lines(repo_path) do
+    repo_path
+    |> workflow_files()
+    |> Enum.map(fn path ->
+      content = File.read!(path)
+      {Path.relative_to(path, repo_path), content, String.split(content, "\n")}
+    end)
+  end
+
+  defp wh_comment?(line), do: String.starts_with?(String.trim_leading(line), "#")
+
+  @doc """
+  WH015: a workflow creates an issue/PR/release (gh create, or a POST to
+  the issues/pulls API) with no dedup evidence in the same file — no
+  prior list/search/view, no idempotency key, ledger or marker — so a
+  rerun duplicates it. A create masked with `|| true`/`|| echo` fires
+  even with dedup evidence: a 403 is forgotten, nothing is recorded,
+  and the next run creates the duplicate the ledger never saw.
+  """
+  def wh015_non_idempotent_create(repo_path) do
+    create_re =
+      ~r/\bgh\s+(?:issue|pr|release)\s+create\b|\bgh\s+api\b[^\n]*-X\s*POST[^\n]*\/(?:issues|pulls|comments)\b|\bcurl\b[^\n]*-X\s*POST[^\n]*api\.github\.com[^\n]*\/(?:issues|pulls)\b/
+
+    dedup_re =
+      ~r/\bgh\s+(?:issue|pr)\s+(?:list|search|view)\b|idempoten|dedup|ledger|already exists|existing (?:issue|pr|pull)/i
+
+    Enum.flat_map(wh_lines(repo_path), fn {rel, content, lines} ->
+      dedup? = Regex.match?(dedup_re, content)
+
+      lines
+      |> Enum.with_index(1)
+      |> Enum.flat_map(fn {line, line_no} ->
+        masked? = Regex.match?(~r/\|\|\s*(?:true|echo)\b/, line)
+
+        if not wh_comment?(line) and Regex.match?(create_re, line) and
+             (masked? or not dedup?) do
+          [
+            %{
+              rule: "WH015",
+              file: rel,
+              severity: :warn,
+              advisory: true,
+              action: :report,
+              reason:
+                "workflow #{rel}:#{line_no} creates an issue/PR/release " <>
+                  if(masked?,
+                    do:
+                      "behind `|| true`/`|| echo`, so a 403 is forgotten and a rerun duplicates it",
+                    else:
+                      "with no dedup check or idempotency ledger in the same workflow, so a rerun duplicates it"
+                  ),
+              detail: %{
+                line: line_no,
+                masked: masked?,
+                fix:
+                  "Check for an existing item first (gh issue/pr list --search with a stable marker), " <>
+                    "record the created id in a ledger, and never mask the create: a 403 must stay loud."
+              }
+            }
+          ]
+        else
+          []
+        end
+      end)
+    end)
+  end
+
+  @doc """
+  WH016: a job whose shell steps have no runner — `steps:` with neither
+  `runs-on:` nor a job-level reusable `uses:` — or the inverse Proven
+  reusable-caller shape, a reusable job carrying `runs-on:`/`steps:`.
+  Both are startup failures GitHub reports without naming the job shape.
+  Read through the canonical Workflow model; an unreadable workflow is
+  WH014's finding to report, not guessed at here.
+  """
+  def wh016_missing_runner_shell(repo_path) do
+    Enum.flat_map(wh_lines(repo_path), fn {rel, content, _lines} ->
+      case Workflow.parse(content, rel) do
+        {:ok, %Workflow{jobs: jobs}} ->
+          Enum.flat_map(jobs, fn job ->
+            cond do
+              is_nil(job.uses) and job.steps != [] and is_nil(job.runs_on) ->
+                [wh016_finding(rel, job, :missing_runner)]
+
+              not is_nil(job.uses) and (not is_nil(job.runs_on) or job.steps != []) ->
+                [wh016_finding(rel, job, :reusable_job_shape)]
+
+              true ->
+                []
+            end
+          end)
+
+        _ ->
+          []
+      end
+    end)
+  end
+
+  defp wh016_finding(rel, job, kind) do
+    reason =
+      case kind do
+        :missing_runner ->
+          "workflow #{rel} job `#{job.id}` has shell steps but no `runs-on:` " <>
+            "and no reusable `uses:` — no runner ever picks it up"
+
+        :reusable_job_shape ->
+          "workflow #{rel} job `#{job.id}` calls a reusable workflow but also " <>
+            "carries `runs-on:`/`steps:`, which a reusable job cannot have — " <>
+            "the runner and shell belong to the called workflow"
+      end
+
+    %{
+      rule: "WH016",
+      file: rel,
+      severity: :warn,
+      action: :report,
+      reason: reason,
+      detail: %{
+        line: job.line,
+        job: job.id,
+        kind: kind,
+        fix:
+          "Give a steps job its own `runs-on:`; for a reusable call remove " <>
+            "`runs-on:`/`steps:`/`shell:` from the caller and pass inputs instead."
+      }
+    }
+  end
+
+  @doc """
+  WH017: `hyperpolymath/standards` referenced outside a job-level
+  `uses:` line (WF028 owns the reusable call itself) — a checkout
+  `repository:`, raw URL or env value naming the old owner. The canon
+  moved to `metadatastician/standards` (MovedRepositories); comments
+  and former-name guards naming both owners do not fire. This is the
+  secret-scanner wrong-org class: a rail fetched from the old owner is
+  not coverage.
+  """
+  def wh017_wrong_org_standards(repo_path) do
+    Enum.flat_map(wh_lines(repo_path), fn {rel, _content, lines} ->
+      lines
+      |> Enum.with_index(1)
+      |> Enum.flat_map(fn {line, line_no} ->
+        if String.contains?(line, "hyperpolymath/standards") and
+             not wh_comment?(line) and
+             not Regex.match?(~r/^\s*-?\s*uses:/, line) and
+             not String.contains?(line, "metadatastician/standards") and
+             not Regex.match?(~r/formerly|moved/i, line) do
+          [
+            %{
+              rule: "WH017",
+              file: rel,
+              severity: :warn,
+              advisory: true,
+              action: :report,
+              reason:
+                "workflow #{rel}:#{line_no} references hyperpolymath/standards " <>
+                  "outside a reusable `uses:` — the canon is metadatastician/standards",
+              detail: %{
+                line: line_no,
+                fix:
+                  "Re-point the reference to metadatastician/standards at the same pinned revision."
+              }
+            }
+          ]
+        else
+          []
+        end
+      end)
+    end)
+  end
+
+  @doc """
+  WH018: a scanner/tool invocation silently falling back — `|| true`,
+  `|| echo …` or `|| bash …fallback` — with no loud crash evidence in
+  the same workflow (WARNING, CRASH, SEGV, 139, marker). The taught
+  pattern (hypatia#1378) is the opposite: report the crash loudly on
+  stderr, write a crash marker, run the weaker fallback, and preserve
+  the crash status if the fallback is unusable. A crash is never
+  masked as a clean scan. WH014 covers the SARIF-upload chain; this
+  covers the masking itself.
+  """
+  def wh018_silent_crash_fallback(repo_path) do
+    fallback_re =
+      ~r/\b(?:hypatia|scanner|escript|gitleaks|trufflehog|codeql)\b[^\n]*\|\|\s*(?:true|echo|bash|sh)\b|\|\|\s*(?:bash|sh)\s+\S*fallback/
+
+    loud_re = ~r/WARNING|CRASH|SEGV|139|marker/i
+
+    Enum.flat_map(wh_lines(repo_path), fn {rel, content, lines} ->
+      if Regex.match?(loud_re, content) do
+        []
+      else
+        lines
+        |> Enum.with_index(1)
+        |> Enum.flat_map(fn {line, line_no} ->
+          if not wh_comment?(line) and Regex.match?(fallback_re, line) do
+            [
+              %{
+                rule: "WH018",
+                file: rel,
+                severity: :high,
+                action: :report,
+                reason:
+                  "workflow #{rel}:#{line_no} silently falls back from a " <>
+                    "scanner/tool failure with no loud crash warning, marker " <>
+                    "or preserved crash status — a segfault reads as a clean scan",
+                detail: %{
+                  line: line_no,
+                  fix:
+                    "Warn loudly on stderr, write a crash marker, run the fallback, " <>
+                      "and preserve the original crash status (e.g. 139) if it is unusable."
+                }
+              }
+            ]
+          else
+            []
+          end
+        end)
+      end
+    end)
   end
 end

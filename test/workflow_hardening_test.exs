@@ -2461,4 +2461,205 @@ defmodule Hypatia.Rules.WorkflowHardeningTest do
                WorkflowHardening.wh014_masked_scanner_upload(repo)
     end
   end
+
+  # ─── WH015–WH018: Copilot duplicate-concern classes ─────────────────
+
+  describe "wh015_non_idempotent_create/1" do
+    test "flags gh issue create with no dedup check" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            runs-on: ubuntu-latest
+            steps:
+              - run: gh issue create --title "drift" --body "found"
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{rule: "WH015", advisory: true, detail: %{masked: false}}] =
+               WorkflowHardening.wh015_non_idempotent_create(repo)
+    end
+
+    test "a prior search is dedup evidence" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            runs-on: ubuntu-latest
+            steps:
+              - run: |
+                  existing=$(gh issue list --search "drift in:title" --json number --jq length)
+                  [ "$existing" = "0" ] && gh issue create --title "drift" --body "found"
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+      assert [] = WorkflowHardening.wh015_non_idempotent_create(repo)
+    end
+
+    test "a masked create fires even with dedup evidence (403 forgotten)" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            runs-on: ubuntu-latest
+            steps:
+              - run: |
+                  gh issue list --search "drift in:title"
+                  gh issue create --title "drift" --body "found" || true
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{rule: "WH015", detail: %{masked: true}}] =
+               WorkflowHardening.wh015_non_idempotent_create(repo)
+    end
+  end
+
+  describe "wh016_missing_runner_shell/1" do
+    test "flags shell steps with no runs-on and no reusable uses" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            steps:
+              - run: echo hi
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{rule: "WH016", detail: %{kind: :missing_runner, job: "x"}}] =
+               WorkflowHardening.wh016_missing_runner_shell(repo)
+    end
+
+    test "flags a reusable job carrying runs-on/steps" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            uses: hyperpolymath/proven-cicd/.github/workflows/ci.yml@main
+            runs-on: ubuntu-latest
+            steps:
+              - run: echo hi
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{rule: "WH016", detail: %{kind: :reusable_job_shape}}] =
+               WorkflowHardening.wh016_missing_runner_shell(repo)
+    end
+
+    test "ordinary runner and reusable jobs pass" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          a:
+            runs-on: ubuntu-latest
+            steps:
+              - run: echo hi
+          b:
+            uses: ./.github/workflows/reusable.yml
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+      assert [] = WorkflowHardening.wh016_missing_runner_shell(repo)
+    end
+  end
+
+  describe "wh017_wrong_org_standards/1" do
+    test "flags a checkout repository naming the former owner" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            runs-on: ubuntu-latest
+            steps:
+              - uses: actions/checkout@v7.0.1
+                with:
+                  repository: hyperpolymath/standards
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{rule: "WH017", advisory: true}] =
+               WorkflowHardening.wh017_wrong_org_standards(repo)
+    end
+
+    test "comments, guards and job uses do not fire (WF028 owns the call)" do
+      repo =
+        create_repo_with_workflow("""
+        # formerly hyperpolymath/standards
+        jobs:
+          x:
+            uses: hyperpolymath/standards/.github/workflows/secret-scanner-reusable.yml@main
+          y:
+            runs-on: ubuntu-latest
+            steps:
+              - run: |
+                  case "$repo" in metadatastician/standards|hyperpolymath/standards) echo guard;; esac
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+      assert [] = WorkflowHardening.wh017_wrong_org_standards(repo)
+    end
+  end
+
+  describe "wh018_silent_crash_fallback/1" do
+    test "flags a silent scanner fallback" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            runs-on: ubuntu-latest
+            steps:
+              - run: ./hypatia-cli.sh scan . || bash hypatia-cli-bash.sh scan .
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [%{rule: "WH018", severity: :high}] =
+               WorkflowHardening.wh018_silent_crash_fallback(repo)
+    end
+
+    test "the loud crash pattern does not fire" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            runs-on: ubuntu-latest
+            steps:
+              - run: |
+                  echo "::warning::WARNING scanner CRASH marker written" >&2
+                  ./hypatia-cli.sh scan . || bash hypatia-cli-bash.sh scan .
+        """)
+
+      on_exit(fn -> File.rm_rf!(repo) end)
+      assert [] = WorkflowHardening.wh018_silent_crash_fallback(repo)
+    end
+  end
+
+  describe "WH004 actions.lock missing entry" do
+    test "a symbolic ref absent from a valid lock is a missing entry, not inline-pin advice" do
+      repo =
+        create_repo_with_workflow("""
+        jobs:
+          x:
+            runs-on: ubuntu-latest
+            steps:
+              - uses: some/other-action@v1
+        """)
+
+      write_actions_lock(repo, ".github/workflows/test.yml")
+      on_exit(fn -> File.rm_rf!(repo) end)
+
+      assert [
+               %{
+                 rule: "WH004",
+                 action: :regenerate_actions_lock,
+                 detail: %{kind: :actions_lock_missing_entry}
+               }
+             ] =
+               WorkflowHardening.wh004_unpinned_uses(repo)
+    end
+  end
 end
