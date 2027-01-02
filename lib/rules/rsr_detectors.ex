@@ -238,6 +238,11 @@ defmodule Hypatia.Rules.RsrDetectors do
 
   # ── 4.1.1 spdx-headers ──────────────────────────────────────────────
 
+  # A header tag: after nothing but a comment leader, emphasis, or a key whose
+  # string value starts with it (JSON `"_spdx": "…"`, TOML `spdx = "…"`). A
+  # tag quoted mid-line, in a grep pattern or in prose, is not a header.
+  @spdx_tag ~r/\A\s*(?:#+|\/\/+|--|;+|%+|\/\*+|\(\*|\{-|<!--|\.\.|'|(?:rem|REM)\s|::|"[^"]*"\s*:\s*"|[A-Za-z_][A-Za-z0-9_-]*\s*=\s*")?\s*\**\s*SPDX-License-Identifier:\s*(.*)\z/
+
   defp find_4_1_1(repo) do
     for rel <- files(repo),
         source?(rel),
@@ -245,7 +250,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         # The tag is ASCII, so a file that is not UTF-8 is still judged on its bytes.
         bytes = File.read!(Path.join(repo, rel)),
         lines = head(bytes, 10),
-        not Enum.any?(lines, &(&1 =~ "SPDX-License-Identifier:")),
+        not Enum.any?(lines, &Regex.match?(@spdx_tag, &1)),
         not Enum.any?(lines, &allows?(&1, "4.1.1")),
         do: {rel, 1, "no SPDX-License-Identifier in the first 10 lines"}
   end
@@ -312,8 +317,9 @@ defmodule Hypatia.Rules.RsrDetectors do
 
   @weak_hash [
     ~r/\b(md5sum|sha1sum)\b/,
-    # shasum defaults to SHA-1; only an explicitly strong algorithm is exempt.
-    ~r/\bshasum\b(?!\s+(?:-a\s*|--algorithm[=\s]\s*)(?:224|256|384|512)\b)/,
+    # shasum defaults to SHA-1; only an explicitly strong algorithm is
+    # exempt, wherever its option sits among the other flags.
+    ~r/\bshasum\b(?!(?:\s+--?[A-Za-z][\w-]*)*\s+(?:-a\s*|--algorithm[=\s]\s*|-\w*a)(?:224|256|384|512)\b)/,
     ~r/\bopenssl\s+(dgst\s+)?-?(md5|sha1)\b/i,
     ~r/:crypto\.hash\(\s*:(md5|sha)\s*,/,
     ~r/:crypto\.(hash_init|mac)\(\s*:(hmac,\s*)?:?(md5|sha)\b/,
@@ -443,9 +449,16 @@ defmodule Hypatia.Rules.RsrDetectors do
   # next step of the recipe, cannot produce silent green: the fallback
   # message is followed by a loud failure.
   defp loud_failure?(line, rows, idx, recipe) do
+    # Only executable shell counts: an exit named in a trailing comment
+    # (`# should use ; exit 1`) or inside a quoted message runs nothing.
+    code =
+      line
+      |> strip_trailing_comment()
+      |> String.replace(~r/"[^"]*"|'[^']*'/, "")
+
     # `cmd || exit 0; exit 1` never reaches the loud exit when cmd fails.
-    not Regex.match?(~r/\|\|\s*exit\s+0\b/, line) and
-      (Regex.match?(~r/;\s*(exit\s+[1-9]\d*|false)\b/, line) or
+    not Regex.match?(~r/\|\|\s*exit\s+0\b/, code) and
+      (Regex.match?(~r/;\s*(exit\s+[1-9]\d*|false)\b/, code) or
          case Enum.at(rows, idx + 1) do
            {{next, _}, _, ^recipe} ->
              Regex.match?(~r/\A\s*@?(exit\s+[1-9]\d*|false)\s*(#.*)?\z/, next)
@@ -477,10 +490,6 @@ defmodule Hypatia.Rules.RsrDetectors do
 
   # ── 7.1.3 spdx-audit ────────────────────────────────────────────────
 
-  # A header tag: after nothing but a comment leader, emphasis, or a key whose
-  # string value starts with it (JSON `"_spdx": "…"`, TOML `spdx = "…"`). A
-  # tag quoted mid-line, in a grep pattern or in prose, is not a header.
-  @spdx_tag ~r/\A\s*(?:#+|\/\/+|--|;+|%+|\/\*+|\(\*|\{-|<!--|\.\.|'|(?:rem|REM)\s|::|"[^"]*"\s*:\s*"|[A-Za-z_][A-Za-z0-9_-]*\s*=\s*")?\s*\**\s*SPDX-License-Identifier:\s*(.*)\z/
   # Comment closers, emphasis and string ends after the expression.
   @closers ~r/(\s*(\*\)|\*\/|-->|-\}|\|\#|\#\}|\*+|"\s*,?|'\s*,?|,))+\s*\z/
   # Prose after the expression on the same line.
@@ -692,7 +701,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         text != nil,
         declares_deps?(kind, text),
         not deps_allowed?(kind, text),
-        not locked?(rel, locks, present),
+        not locked?(rel, locks, present, kind, text),
         do:
           {rel, 1,
            "dependencies declared, no #{locks |> Enum.map(&lock_name/1) |> Enum.join(" / ")} here or above"}
@@ -704,10 +713,19 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp lock_name(%Regex{}), do: "Manifest-v<version>.toml"
   defp lock_name(lock), do: lock
 
-  defp locked?(rel, locks, present) do
-    rel
-    |> Path.dirname()
-    |> ancestors()
+  defp locked?(rel, locks, present, kind, text) do
+    # A Cargo manifest declaring its own [workspace] is its own
+    # workspace root (this repo's scripts/ci-tools/Cargo.toml is one):
+    # an ancestor Cargo.lock does not govern it, however near. A
+    # member manifest without [workspace] may use the root lockfile.
+    dirs =
+      if kind == :cargo and Regex.match?(~r/^\[workspace\]\s*(?:#[^\n]*)?$/m, text) do
+        [Path.dirname(rel)]
+      else
+        rel |> Path.dirname() |> ancestors()
+      end
+
+    dirs
     |> Enum.any?(fn dir ->
       Enum.any?(locks, fn
         %Regex{} = re ->
@@ -742,7 +760,8 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp declaration_line?(:cargo, line),
     do: Regex.match?(~r/^\[(workspace\.|target\.)?[^\]]*dependencies(\.[^\]]+)?\]/, line)
 
-  defp declaration_line?(:mix, line), do: Regex.match?(~r/defp?\s+deps\b/, line)
+  defp declaration_line?(:mix, line),
+    do: Regex.match?(~r/(?:defp?\s+deps\b|deps:\s*\[)/, line)
 
   defp declaration_line?(:npm, line),
     do: Regex.match?(~r/"(dev|optional|peer)?[Dd]ependencies"\s*:/, line)
@@ -788,12 +807,15 @@ defmodule Hypatia.Rules.RsrDetectors do
   # `defp deps, do: [{:jason, "~> 1.4"}]`, a public `def deps`, and a
   # comment before the
   # first tuple all declare dependencies; an empty list does not.
-  defp declares_deps?(:mix, text),
-    do:
-      Regex.match?(
-        ~r/defp?\s+deps\b[^\n]*(?:\n[^\n]*){0,3}?\[\s*(?:#[^\n]*\n\s*)*\{/,
-        text
-      )
+  defp declares_deps?(:mix, text) do
+    # A deps function (either visibility), or the list written inline
+    # in project/0 as `deps: [{:jason, "~> 1.4"}]`.
+    Regex.match?(
+      ~r/defp?\s+deps\b[^\n]*(?:\n[^\n]*){0,3}?\[\s*(?:#[^\n]*\n\s*)*\{/,
+      text
+    ) or
+      Regex.match?(~r/deps:\s*\[\s*(?:#[^\n]*\n\s*)*\{/, text)
+  end
 
   defp declares_deps?(:deno, text),
     do:

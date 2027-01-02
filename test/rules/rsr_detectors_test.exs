@@ -33,6 +33,12 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert D.verdict("4.1.1", dir) == :fail
     end
 
+    test "a quoted tag in code is not a header", %{dir: dir} do
+      put(dir, "check.sh", "#!/bin/sh\ngrep -q \"SPDX-License-Identifier:\" \"$1\"\n")
+      put(dir, "ok.sh", @spdx <> "grep -q \"SPDX-License-Identifier:\" \"$1\"\n")
+      assert paths("4.1.1", dir) == ["check.sh"]
+    end
+
     test "fixtures, generated output, vendored trees and frozen history are out of scope",
          %{dir: dir} do
       put(dir, "test/fixtures/no-spdx.sh", "echo\n")
@@ -159,6 +165,14 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.5", dir) == ["a.sh"]
     end
 
+    test "a strong shasum algorithm after other options is not weak", %{dir: dir} do
+      put(dir, "a.sh", @spdx <> "shasum --binary --algorithm 256 artifact.tar\n")
+      put(dir, "b.sh", @spdx <> "shasum -b -a 512 artifact.tar\n")
+      put(dir, "c.sh", @spdx <> "shasum --binary artifact.tar\n")
+      put(dir, "d.sh", @spdx <> "shasum --algorithm 1 artifact.tar\n")
+      assert paths("4.1.5", dir) == ["c.sh", "d.sh"]
+    end
+
     test "a trailing comment naming a weak hash computes none", %{dir: dir} do
       put(dir, "a.sh", @spdx <> "sha256sum artifact.tar # replaces sha1sum\n")
       assert paths("4.1.5", dir) == []
@@ -217,6 +231,19 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       """)
 
       assert D.findings("6.1.5", dir) == []
+    end
+
+    test "an exit named in a comment or a message is not a loud failure", %{dir: dir} do
+      put(dir, "Justfile", """
+      #{@spdx}
+      build:
+          command -v tool || echo "tool not found" # should use ; exit 1
+
+      check:
+          command -v tool || echo "tool not found; exit 1"
+      """)
+
+      assert D.findings("6.1.5", dir) |> Enum.map(&elem(&1, 1)) == [4, 7]
     end
 
     test "exit 0 before a later exit 1 is still silent", %{dir: dir} do
@@ -378,6 +405,31 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       put(dir, "b/Project.toml", "[deps] # external dependencies\nJSON = \"0\"\n")
       put(dir, "c/gleam.toml", "[dependencies] # runtime\ngleam_stdlib = \"0.34\"\n")
       assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/Project.toml", "c/gleam.toml"]
+    end
+
+    test "inline Mix deps and an independent Cargo workspace declare dependencies",
+         %{dir: dir} do
+      put(
+        dir,
+        "mix.exs",
+        "defmodule G.MixProject do\n  def project, do: [deps: [{:jason, \"~> 1.4\"}]]\nend\n"
+      )
+
+      put(dir, "Cargo.lock", "# root lockfile\n")
+
+      put(
+        dir,
+        "tools/Cargo.toml",
+        "[workspace]\n\n[package]\nname = \"t\"\n\n[dependencies]\nserde = \"1\"\n"
+      )
+
+      put(
+        dir,
+        "member/Cargo.toml",
+        "[package]\nname = \"m\"\n\n[dependencies]\nserde = \"1\"\n"
+      )
+
+      assert paths("8.1.2", dir) == ["mix.exs", "tools/Cargo.toml"]
     end
 
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
