@@ -175,9 +175,12 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp source?(rel),
     do: Path.extname(rel) in @source_exts or Path.basename(rel) in @source_names
 
+  # GitHub Actions executes only immediate children of
+  # .github/workflows/; YAML in subdirectories is templates, not
+  # workflows, and must not enter the 6.1.4 inventory.
   defp workflow?(rel),
     do:
-      String.starts_with?(rel, ".github/workflows/") and
+      Path.dirname(rel) == ".github/workflows" and
         Path.extname(rel) in [".yml", ".yaml"]
 
   defp just_recipe?(rel),
@@ -229,7 +232,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         {{line, n}, {above, _}} <- with_previous(text),
         not allows?(line, id),
         not allows?(above, id),
-        detail = match.(line),
+        detail = if is_function(match, 2), do: match.(rel, line), else: match.(line),
         detail != nil,
         do: {rel, n, detail}
   end
@@ -332,10 +335,10 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp find_4_1_5(repo) do
     pick = &((source?(&1) or workflow?(&1)) and not test_tree?(&1))
 
-    line_scan(repo, "4.1.5", pick, fn line ->
-      code = strip_trailing_comment(line)
+    line_scan(repo, "4.1.5", pick, fn rel, line ->
+      code = strip_trailing_comment(line, rel)
 
-      case not mention?(line) and Enum.find(@weak_hash, &Regex.match?(&1, code)) do
+      case not mention?(line, rel) and Enum.find(@weak_hash, &Regex.match?(&1, code)) do
         re when is_struct(re, Regex) -> "weak hash call (#{Regex.source(re)})"
         _ -> nil
       end
@@ -346,9 +349,37 @@ defmodule Hypatia.Rules.RsrDetectors do
   # text does too, but `printf x | sha1sum`, `echo "$(sha1sum f)"` and
   # `echo done; sha1sum f` execute one, so a pipeline, command
   # substitution or command separator cancels the print exemption.
-  defp mention?(line) do
+  # Comment markers are judged by the file's language: a leading `;`
+  # is a comment in Scheme but an executable empty statement in
+  # JavaScript, and `%` comments in Erlang, not everywhere.
+  @slash_comment_exts ~w(.rs .zig .gleam .js .mjs .cjs .res .resi .c .h .cc .cpp .hpp
+                         .dats .sats .hats)
+  @dash_comment_exts ~w(.hs .idr .agda .lean .lua .adb .ads)
+
+  defp mention?(line, rel) do
+    ext = Path.extname(rel)
+    trimmed = String.trim_leading(line)
+
     cond do
-      Regex.match?(~r/\A\s*(#|\/\/|--|;|%|\*|\/\*|\(\*|\{-)/, line) ->
+      String.starts_with?(trimmed, "#") ->
+        true
+
+      ext in @slash_comment_exts and String.starts_with?(trimmed, ["//", "/*", "*"]) ->
+        true
+
+      ext in @dash_comment_exts and String.starts_with?(trimmed, "--") ->
+        true
+
+      ext in ~w(.hs .agda .idr) and String.starts_with?(trimmed, "{-") ->
+        true
+
+      ext in ~w(.ml .mli .v) and String.starts_with?(trimmed, "(*") ->
+        true
+
+      ext == ".scm" and String.starts_with?(trimmed, ";") ->
+        true
+
+      ext in ~w(.erl .hrl) and String.starts_with?(trimmed, "%") ->
         true
 
       Regex.match?(~r/\A\s*(echo|printf)\b/, line) ->
@@ -359,21 +390,35 @@ defmodule Hypatia.Rules.RsrDetectors do
     end
   end
 
-  # `sha256sum f # replaces sha1sum` documents a migration; the comment
-  # computes nothing. Strip a trailing # or // comment outside quotes.
-  defp strip_trailing_comment(line) do
+  # `sha256sum f # replaces sha1sum` and `createHash("sha256"); //
+  # previously createHash("md5")` document a migration; the comment
+  # computes nothing. Strip a trailing comment outside quotes, in the
+  # file's comment syntax (`#` everywhere here, `//` only where the
+  # language has slash comments, so a shell path is not a comment).
+  defp strip_trailing_comment(line, rel \\ nil) do
+    slash? = Path.extname(rel || "") in @slash_comment_exts
+
     line
     |> String.graphemes()
-    |> Enum.reduce_while({[], nil, nil}, fn
-      ch, {acc, nil, _prev} when ch in ["\"", "'"] -> {:cont, {[ch | acc], ch, ch}}
-      ch, {acc, q, _prev} when ch == q -> {:cont, {[ch | acc], nil, ch}}
-      "#", {acc, nil, prev} when prev in [" ", "\t"] -> {:halt, {acc, nil, prev}}
-      ch, {acc, q, _prev} -> {:cont, {[ch | acc], q, ch}}
-    end)
-    |> elem(0)
+    |> strip_comment([], nil, nil, slash?)
     |> Enum.reverse()
     |> Enum.join()
   end
+
+  defp strip_comment([], acc, _quote, _prev, _slash?), do: acc
+
+  defp strip_comment(["#" | _], acc, nil, prev, _slash?) when prev in [" ", "\t"], do: acc
+
+  defp strip_comment(["/", "/" | _], acc, nil, prev, true) when prev in [" ", "\t"], do: acc
+
+  defp strip_comment([ch | rest], acc, nil, _prev, slash?) when ch in ["\"", "'"],
+    do: strip_comment(rest, [ch | acc], ch, ch, slash?)
+
+  defp strip_comment([ch | rest], acc, quote, _prev, slash?) when ch == quote,
+    do: strip_comment(rest, [ch | acc], nil, ch, slash?)
+
+  defp strip_comment([ch | rest], acc, quote, _prev, slash?),
+    do: strip_comment(rest, [ch | acc], quote, ch, slash?)
 
   # ── 6.1.4 workflow-hardened ─────────────────────────────────────────
 
@@ -437,6 +482,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         not allows?(line, "6.1.5"),
         not allows?(above, "6.1.5"),
         Enum.any?(@silent, &Regex.match?(&1, strip_trailing_comment(line))),
+        fallback_outside_quotes?(line),
         not loud_failure?(line, rows, idx, recipe),
         do:
           {rel, n,
@@ -444,6 +490,36 @@ defmodule Hypatia.Rules.RsrDetectors do
   end
 
   defp comment_line?(line), do: Regex.match?(~r/\A\s*#/, line)
+
+  # The `||` of a silent skip must be a shell operator, not printed
+  # text: `@echo "Running: cargo build || exit 0"` logs a command.
+  # A fallback inside a command substitution, or in a `bash -c`
+  # script argument, still executes and still counts.
+  defp fallback_outside_quotes?(line) do
+    Regex.match?(~r/\b(?:bash|sh)\s+-c\b/, line) or
+      scan_operators(String.graphemes(line), nil, [])
+  end
+
+  defp scan_operators([], _quote, _stack), do: false
+  defp scan_operators(["|", "|" | _], nil, _stack), do: true
+
+  defp scan_operators(["\\", _escaped | rest], quote, stack) when quote != "'",
+    do: scan_operators(rest, quote, stack)
+
+  defp scan_operators(["$", "(" | rest], quote, stack) when quote != "'",
+    do: scan_operators(rest, nil, [quote | stack])
+
+  defp scan_operators([")" | rest], nil, [quote | stack]),
+    do: scan_operators(rest, quote, stack)
+
+  defp scan_operators([ch | rest], nil, stack) when ch in ["\"", "'"],
+    do: scan_operators(rest, ch, stack)
+
+  defp scan_operators([ch | rest], quote, stack) when ch == quote,
+    do: scan_operators(rest, nil, stack)
+
+  defp scan_operators([_ch | rest], quote, stack),
+    do: scan_operators(rest, quote, stack)
 
   # `cmd || echo "not found"; exit 1`, or the same with `exit 1` as the
   # next step of the recipe, cannot produce silent green: the fallback
@@ -707,9 +783,10 @@ defmodule Hypatia.Rules.RsrDetectors do
         declares_deps?(kind, text),
         not deps_allowed?(kind, text),
         not locked?(repo, rel, locks, present, kind, text),
+        lock_names = if(kind == :mix, do: [mix_lockfile(text)], else: locks),
         do:
           {rel, 1,
-           "dependencies declared, no #{locks |> Enum.map(&lock_name/1) |> Enum.join(" / ")} here or above"}
+           "dependencies declared, no #{lock_names |> Enum.map(&lock_name/1) |> Enum.join(" / ")} here or above"}
   end
 
   # A regex lockfile alternative (Julia's versioned manifest) has no
@@ -726,20 +803,27 @@ defmodule Hypatia.Rules.RsrDetectors do
     # A Mix project likewise owns its lockfile: an ancestor mix.lock
     # governs it only as an umbrella root (apps_path declared there,
     # this project under its apps/).
-    dirs =
+    # Each directory with the lockfile names that govern there: a Mix
+    # project's configured `lockfile:` name, not always mix.lock, and
+    # an umbrella root's configured name for its children.
+    dir_locks =
       cond do
         kind == :cargo and Regex.match?(~r/^\[workspace\]\s*(?:#[^\n]*)?$/m, text) ->
-          [Path.dirname(rel)]
+          [{Path.dirname(rel), locks}]
 
         kind == :mix ->
-          [Path.dirname(rel) | umbrella_ancestors(repo, rel, present)]
+          [{Path.dirname(rel), [mix_lockfile(text)]}] ++
+            for dir <- umbrella_ancestors(repo, rel, present) do
+              manifest = if dir == ".", do: "mix.exs", else: dir <> "/mix.exs"
+              {dir, [mix_lockfile(read(repo, manifest) || "")]}
+            end
 
         true ->
-          rel |> Path.dirname() |> ancestors()
+          for dir <- rel |> Path.dirname() |> ancestors(), do: {dir, locks}
       end
 
-    dirs
-    |> Enum.any?(fn dir ->
+    dir_locks
+    |> Enum.any?(fn {dir, locks} ->
       Enum.any?(locks, fn
         %Regex{} = re ->
           Enum.any?(present, fn f ->
@@ -766,6 +850,28 @@ defmodule Hypatia.Rules.RsrDetectors do
           _ -> false
         end
     end)
+  end
+
+  # The literal `lockfile: "deps.lock"` a Mix project configures, or
+  # the default. Extracted from the AST where the file parses, never
+  # by evaluating it; a computed name falls back to the default.
+  defp mix_lockfile(text) do
+    case Code.string_to_quoted(text) do
+      {:ok, ast} ->
+        {_ast, name} =
+          Macro.prewalk(ast, nil, fn
+            {:lockfile, name} = node, acc when is_binary(name) -> {node, acc || name}
+            node, acc -> {node, acc}
+          end)
+
+        name || "mix.lock"
+
+      _ ->
+        case Regex.run(~r/lockfile:\s*"([^"]+)"/, text) do
+          [_, name] -> name
+          _ -> "mix.lock"
+        end
+    end
   end
 
   defp ancestors("."), do: ["."]
@@ -900,7 +1006,31 @@ defmodule Hypatia.Rules.RsrDetectors do
     end
   end
 
-  defp dep_list?([first | _]), do: is_tuple(first)
+  # A dependency list declares lockable dependencies when any entry
+  # needs a lock entry. Purely local path (or in_umbrella) deps are
+  # not locked by Mix, so a project with only those needs no
+  # lockfile; its local children are judged as manifests themselves.
+  # Concatenated lists are inspected operand by operand.
+  defp dep_list?(deps) when is_list(deps), do: Enum.any?(deps, &lockable_dep?/1)
+  defp dep_list?({:++, _, [left, right]}), do: dep_list?(left) or dep_list?(right)
   defp dep_list?({:__block__, _, exprs}), do: dep_list?(List.last(exprs))
   defp dep_list?(_), do: false
+
+  defp lockable_dep?({:|, _, [head, _tail]}), do: lockable_dep?(head)
+
+  defp lockable_dep?({name, opts}) when is_atom(name) and is_list(opts),
+    do: not local_dep?(opts)
+
+  defp lockable_dep?({name, version}) when is_atom(name) and is_binary(version), do: true
+
+  defp lockable_dep?({:{}, _, [name, _version, opts]})
+       when is_atom(name) and is_list(opts),
+       do: not local_dep?(opts)
+
+  defp lockable_dep?(_), do: false
+
+  defp local_dep?(opts) do
+    Keyword.keyword?(opts) and
+      (Keyword.has_key?(opts, :path) or Keyword.has_key?(opts, :in_umbrella))
+  end
 end

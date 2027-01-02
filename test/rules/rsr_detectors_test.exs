@@ -178,6 +178,13 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.5", dir) == []
     end
 
+    test "slash comments are comments only in slash-comment languages", %{dir: dir} do
+      put(dir, "a.js", @spdx <> ~s(const d = createHash("sha256"); // previously createHash("md5")\n))
+      put(dir, "b.js", @spdx <> ~s(;createHash("md5").update(data).digest("hex")\n))
+      put(dir, "c.sh", @spdx <> "sha256sum f //server/share\n")
+      assert paths("4.1.5", dir) == ["b.js"]
+    end
+
     test "a justified non-security use can be allowed", %{dir: dir} do
       put(dir, "uuid5.sh", """
       #{@spdx}# hypatia: allow rsr/4.1.5 -- UUIDv5 is defined over SHA-1 (RFC 9562); not a security use
@@ -254,6 +261,20 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       """)
 
       assert D.findings("6.1.5", dir) == []
+    end
+
+    test "a fallback printed as text is not a silent skip", %{dir: dir} do
+      put(dir, "Justfile", """
+      #{@spdx}
+      build:
+          @echo "Running: cargo build || exit 0"
+          cargo build
+
+      check:
+          @echo "$(cargo test || echo skipped)"
+      """)
+
+      assert D.findings("6.1.5", dir) |> Enum.map(&elem(&1, 1)) == [8]
     end
 
     test "exit 0 before a later exit 1 is still silent", %{dir: dir} do
@@ -494,6 +515,36 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("8.1.2", dir) == []
     end
 
+    test "concatenated and path-only Mix dependencies", %{dir: dir} do
+      put(
+        dir,
+        "a/mix.exs",
+        "defmodule J.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}] ++ []\nend\n"
+      )
+
+      put(
+        dir,
+        "b/mix.exs",
+        "defmodule K.MixProject do\n  defp deps, do: [{:local_child, path: \"local\"}]\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["a/mix.exs"]
+    end
+
+    test "a configured Mix lockfile name is the lockfile", %{dir: dir} do
+      put(
+        dir,
+        "mix.exs",
+        "defmodule L.MixProject do\n" <>
+          "  def project, do: [lockfile: \"deps.lock\", deps: [{:jason, \"~> 1.4\"}]]\nend\n"
+      )
+
+      put(dir, "mix.lock", "%{}\n")
+      assert paths("8.1.2", dir) == ["mix.exs"]
+      put(dir, "deps.lock", "%{}\n")
+      assert paths("8.1.2", dir) == []
+    end
+
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
       put(dir, "Project.toml", "[deps]\nJSON = \"00000000-0000-8000-8000-000000000000\"\n")
       put(dir, "Manifest-v1.11.toml", "# machine-generated\n")
@@ -554,6 +605,21 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
       assert D.findings("6.1.4", dir) != []
       put(dir, ".hypatia-ignore", "rsr/6.1.4:.github/workflows/bad.yml\n")
+      assert D.findings("6.1.4", dir) == []
+    end
+
+    test "workflow templates in subdirectories are not workflows", %{dir: dir} do
+      put(dir, ".github/workflows/templates/example.yml", """
+      #{@spdx}name: example
+      on: [push]
+      permissions: write-all
+      jobs:
+        a:
+          runs-on: ubuntu-latest
+          steps:
+            - run: echo hi
+      """)
+
       assert D.findings("6.1.4", dir) == []
     end
 
