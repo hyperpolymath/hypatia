@@ -825,6 +825,27 @@ defmodule Hypatia.Rules.RsrDetectors do
       Regex.match?(~r/deps:\s*\[\s*(?:#[^\n]*\n\s*)*\{/, text)
   end
 
+  defp declares_deps?(:deno, text),
+    do:
+      Regex.match?(
+        ~r/"imports"\s*:\s*\{\s*(?:\/\/[^\n]*\n\s*|\/\*.*?\*\/\s*)*"/s,
+        text
+      )
+
+  defp declares_deps?(:gleam, text),
+    do:
+      Regex.match?(
+        ~r/^\[(dev-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:[a-z_]+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
+        text
+      )
+
+  defp declares_deps?(:julia, text),
+    do:
+      Regex.match?(
+        ~r/^\[deps\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:\w+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
+        text
+      )
+
   defp mix_ast_deps?(text) do
     case Code.string_to_quoted(text) do
       {:ok, ast} ->
@@ -851,25 +872,4 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp dep_list?([first | _]), do: is_tuple(first)
   defp dep_list?({:__block__, _, exprs}), do: dep_list?(List.last(exprs))
   defp dep_list?(_), do: false
-
-  defp declares_deps?(:deno, text),
-    do:
-      Regex.match?(
-        ~r/"imports"\s*:\s*\{\s*(?:\/\/[^\n]*\n\s*|\/\*.*?\*\/\s*)*"/s,
-        text
-      )
-
-  defp declares_deps?(:gleam, text),
-    do:
-      Regex.match?(
-        ~r/^\[(dev-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:[a-z_]+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
-        text
-      )
-
-  defp declares_deps?(:julia, text),
-    do:
-      Regex.match?(
-        ~r/^\[deps\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:\w+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
-        text
-      )
 end
