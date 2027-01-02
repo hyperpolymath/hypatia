@@ -232,7 +232,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         {{line, n}, {above, _}} <- with_previous(text),
         not allows?(line, id),
         not allows?(above, id),
-        detail = if is_function(match, 2), do: match.(rel, line), else: match.(line),
+        detail = if(is_function(match, 2), do: match.(rel, line), else: match.(line)),
         detail != nil,
         do: {rel, n, detail}
   end
