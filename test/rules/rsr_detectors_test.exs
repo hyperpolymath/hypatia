@@ -460,6 +460,40 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("8.1.2", dir) == ["mix.exs"]
     end
 
+    test "an ancestor mix.lock governs only umbrella children", %{dir: dir} do
+      put(dir, "mix.lock", "%{}\n")
+      put(
+        dir,
+        "mix.exs",
+        "defmodule Root.MixProject do\n  def project, do: [apps_path: \"apps\"]\nend\n"
+      )
+
+      put(
+        dir,
+        "apps/child/mix.exs",
+        "defmodule Child.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}]\nend\n"
+      )
+
+      put(
+        dir,
+        "tools/mix.exs",
+        "defmodule Tools.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}]\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["tools/mix.exs"]
+    end
+
+    test "a deps example in a comment declares nothing in a parseable mix.exs", %{dir: dir} do
+      put(
+        dir,
+        "mix.exs",
+        "defmodule I.MixProject do\n  # Example: deps: [{:jason, \"~> 1.4\"}]\n" <>
+          "  defp deps, do: []\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == []
+    end
+
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
       put(dir, "Project.toml", "[deps]\nJSON = \"00000000-0000-8000-8000-000000000000\"\n")
       put(dir, "Manifest-v1.11.toml", "# machine-generated\n")
@@ -520,6 +554,23 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
       assert D.findings("6.1.4", dir) != []
       put(dir, ".hypatia-ignore", "rsr/6.1.4:.github/workflows/bad.yml\n")
+      assert D.findings("6.1.4", dir) == []
+    end
+
+    test "an inline allow above the permissions declaration is honoured", %{dir: dir} do
+      put(dir, ".github/workflows/bad.yml", """
+      #{@spdx}name: bad
+      on: [push]
+      # hypatia: allow rsr/6.1.4 -- write-all is required by the release job
+      permissions: write-all
+      jobs:
+        a:
+          runs-on: ubuntu-latest
+          timeout-minutes: 5
+          steps:
+            - run: echo hi
+      """)
+
       assert D.findings("6.1.4", dir) == []
     end
   end

@@ -239,13 +239,13 @@ defmodule Hypatia.Rules.WorkflowHardening do
 
       cond do
         Regex.match?(~r/^permissions:\s*write-all\b/m, content) ->
-          [finding_wh002(rel, "set to `write-all`", :high)]
+          [finding_wh002(rel, "set to `write-all`", :high, permissions_line(content))]
 
         Regex.match?(~r/^permissions:\s*\n\s+contents:\s*write/m, content) ->
           [wh002_contents_write_finding(rel, local_script_scan(content, repo_path))]
 
         Regex.match?(~r/^permissions:\s*\n\s+write-all:\s*true/m, content) ->
-          [finding_wh002(rel, "with `write-all: true`", :high)]
+          [finding_wh002(rel, "with `write-all: true`", :high, permissions_line(content))]
 
         # ⚠ A job-level `permissions:` block REPLACES the workflow-level one,
         # so a workflow that scopes every job individually and omits the
@@ -447,7 +447,9 @@ defmodule Hypatia.Rules.WorkflowHardening do
               "its own `permissions:`.",
           action: :report,
           fix_recipe: "add-job-level-contents-write-then-narrow-workflow-level",
+          line: permissions_line(content),
           detail: %{
+            line: permissions_line(content),
             fix:
               "Two steps, in this order: (1) add `permissions: {contents: write}` to " <>
                 "the job that performs the write; (2) only then narrow the " <>
@@ -465,7 +467,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
           "with `contents: write` (workflow performs a write, but jobs carry " <>
             "their own `permissions:` — verify the WRITING job is one of them " <>
             "before narrowing)",
-          :warn
+          :warn,
+          permissions_line(content)
         )
 
       # A called script could not be read, so "no write found" is unproven.
@@ -476,7 +479,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
           "with `contents: write` (calls #{Enum.join(unresolved, ", ")}, which " <>
             "could not be read (missing, or behind a symbolic link) — verify it " <>
             "performs no push/commit/release before narrowing)",
-          :warn
+          :warn,
+          permissions_line(content)
         )
 
       # No write performed: narrowing is genuine least-privilege hardening.
@@ -484,21 +488,36 @@ defmodule Hypatia.Rules.WorkflowHardening do
         finding_wh002(
           rel,
           "with `contents: write` (no write operation found — safe to narrow)",
-          :high
+          :high,
+          permissions_line(content)
         )
     end
   end
 
-  defp finding_wh002(file, why, sev) do
+  # The line of the top-level `permissions:` declaration, so inline
+  # suppressions are judged where the finding occurs; 1 when absent.
+  defp permissions_line(content) do
+    content
+    |> String.split("\n")
+    |> Enum.find_index(&Regex.match?(~r/^permissions:/, &1))
+    |> case do
+      nil -> 1
+      idx -> idx + 1
+    end
+  end
+
+  defp finding_wh002(file, why, sev, line \\ 1) do
     %{
       rule: "WH002",
       file: file,
       severity: sev,
+      line: line,
       reason:
         "workflow #{file} has top-level `permissions:` #{why} — " <>
           "GITHUB_TOKEN should be scoped to least-privilege",
       action: :report,
       detail: %{
+        line: line,
         fix:
           "Add `permissions: contents: read` at the top of the workflow " <>
             "and grant per-job escalation only where needed."

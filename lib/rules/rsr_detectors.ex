@@ -706,7 +706,7 @@ defmodule Hypatia.Rules.RsrDetectors do
         text != nil,
         declares_deps?(kind, text),
         not deps_allowed?(kind, text),
-        not locked?(rel, locks, present, kind, text),
+        not locked?(repo, rel, locks, present, kind, text),
         do:
           {rel, 1,
            "dependencies declared, no #{locks |> Enum.map(&lock_name/1) |> Enum.join(" / ")} here or above"}
@@ -718,16 +718,24 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp lock_name(%Regex{}), do: "Manifest-v<version>.toml"
   defp lock_name(lock), do: lock
 
-  defp locked?(rel, locks, present, kind, text) do
+  defp locked?(repo, rel, locks, present, kind, text) do
     # A Cargo manifest declaring its own [workspace] is its own
     # workspace root (this repo's scripts/ci-tools/Cargo.toml is one):
     # an ancestor Cargo.lock does not govern it, however near. A
     # member manifest without [workspace] may use the root lockfile.
+    # A Mix project likewise owns its lockfile: an ancestor mix.lock
+    # governs it only as an umbrella root (apps_path declared there,
+    # this project under its apps/).
     dirs =
-      if kind == :cargo and Regex.match?(~r/^\[workspace\]\s*(?:#[^\n]*)?$/m, text) do
-        [Path.dirname(rel)]
-      else
-        rel |> Path.dirname() |> ancestors()
+      cond do
+        kind == :cargo and Regex.match?(~r/^\[workspace\]\s*(?:#[^\n]*)?$/m, text) ->
+          [Path.dirname(rel)]
+
+        kind == :mix ->
+          [Path.dirname(rel) | umbrella_ancestors(repo, rel, present)]
+
+        true ->
+          rel |> Path.dirname() |> ancestors()
       end
 
     dirs
@@ -741,6 +749,22 @@ defmodule Hypatia.Rules.RsrDetectors do
         lock ->
           MapSet.member?(present, if(dir == ".", do: lock, else: Path.join(dir, lock)))
       end)
+    end)
+  end
+
+  defp umbrella_ancestors(repo, rel, present) do
+    rel
+    |> Path.dirname()
+    |> ancestors()
+    |> Enum.filter(fn dir ->
+      apps = if dir == ".", do: "apps/", else: dir <> "/apps/"
+      manifest = if dir == ".", do: "mix.exs", else: dir <> "/mix.exs"
+
+      String.starts_with?(rel, apps) and MapSet.member?(present, manifest) and
+        case read(repo, manifest) do
+          text when is_binary(text) -> Regex.match?(~r/apps_path\s*:/, text)
+          _ -> false
+        end
     end)
   end
 
@@ -817,12 +841,19 @@ defmodule Hypatia.Rules.RsrDetectors do
   # list cannot hide the dependencies; the regexes remain for files
   # that do not parse.
   defp declares_deps?(:mix, text) do
-    mix_ast_deps?(text) or
-      Regex.match?(
-        ~r/defp?\s+deps\b[^\n]*(?:\n\s*(?:#[^\n]*)?)*?\[\s*(?:#[^\n]*\n\s*)*\{/,
-        text
-      ) or
-      Regex.match?(~r/deps:\s*\[\s*(?:#[^\n]*\n\s*)*\{/, text)
+    case mix_ast_deps?(text) do
+      # A successful parse is authoritative: comments and strings in a
+      # dependency-free project must not invent a declaration.
+      {:ok, found} ->
+        found
+
+      :error ->
+        Regex.match?(
+          ~r/defp?\s+deps\b[^\n]*(?:\n\s*(?:#[^\n]*)?)*?\[\s*(?:#[^\n]*\n\s*)*\{/,
+          text
+        ) or
+          Regex.match?(~r/deps:\s*\[\s*(?:#[^\n]*\n\s*)*\{/, text)
+    end
   end
 
   defp declares_deps?(:deno, text),
@@ -862,10 +893,10 @@ defmodule Hypatia.Rules.RsrDetectors do
               {node, acc}
           end)
 
-        found
+        {:ok, found}
 
       _ ->
-        false
+        :error
     end
   end
 
