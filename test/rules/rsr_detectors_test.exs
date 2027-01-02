@@ -369,6 +369,19 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert D.findings("7.1.3", dir) == []
     end
 
+    test "a tracked symlink to an untracked licence text is not evidence", %{dir: dir} do
+      put(dir, "a.sh", "# SPDX-License-Identifier: MPL-2.0\n")
+      put(dir, "local-license.txt", "text\n")
+      File.mkdir_p!(Path.join(dir, "LICENSES"))
+      File.ln_s!("../local-license.txt", Path.join(dir, "LICENSES/MPL-2.0.txt"))
+      {_, 0} = System.cmd("git", ["-C", dir, "init", "-q"])
+      {_, 0} = System.cmd("git", ["-C", dir, "add", "a.sh", "LICENSES/MPL-2.0.txt"])
+      assert paths("7.1.3", dir) == ["a.sh"]
+
+      {_, 0} = System.cmd("git", ["-C", dir, "add", "local-license.txt"])
+      assert D.findings("7.1.3", dir) == []
+    end
+
     test "a directory wearing a licence name is not a licence text", %{dir: dir} do
       File.mkdir_p!(Path.join(dir, "LICENSES/Apache-2.0.txt"))
       put(dir, "a.sh", "# SPDX-License-Identifier: Apache-2.0\n")
@@ -605,6 +618,24 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       )
 
       assert paths("8.1.2", dir) == ["mix.exs"]
+    end
+
+    test "local bindings and Deno scoped mappings declare dependencies", %{dir: dir} do
+      put(
+        dir,
+        "a/mix.exs",
+        "defmodule P.MixProject do\n  defp deps do\n" <>
+          "    base = [{:jason, \"~> 1.4\"}]\n    base\n  end\nend\n"
+      )
+
+      put(
+        dir,
+        "b/deno.json",
+        ~s({"scopes": {"./": {"@std/assert": "jsr:@std/assert@^1.0.0"}}}\n)
+      )
+
+      put(dir, "c/deno.json", ~s({"scopes": {"./": {}}}\n))
+      assert paths("8.1.2", dir) == ["a/mix.exs", "b/deno.json"]
     end
 
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do

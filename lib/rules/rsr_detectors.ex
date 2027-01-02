@@ -107,7 +107,12 @@ defmodule Hypatia.Rules.RsrDetectors do
           end
       end
 
-    Enum.filter(listed, &(File.regular?(Path.join(repo, &1)) and not out_of_tree?(&1, repo)))
+    listed_set = MapSet.new(listed)
+
+    Enum.filter(
+      listed,
+      &(tracked_regular?(repo, &1, listed_set) and not out_of_tree?(&1, repo))
+    )
   rescue
     e in ErlangError ->
       if File.exists?(Path.join(repo, ".git")) do
@@ -115,6 +120,36 @@ defmodule Hypatia.Rules.RsrDetectors do
       else
         Enum.reject(walk(repo, ""), &out_of_tree?(&1, repo))
       end
+  end
+
+  # A tracked symlink is evidence only when its target is itself a
+  # tracked regular file in scope: a link to an untracked or external
+  # file would not accompany a clean checkout, so it cannot establish
+  # compliance (a licence text, a lockfile) for one.
+  defp tracked_regular?(repo, rel, listed_set) do
+    case File.lstat(Path.join(repo, rel)) do
+      {:ok, %File.Stat{type: :regular}} ->
+        true
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        case File.read_link(Path.join(repo, rel)) do
+          {:ok, target} ->
+            resolved = normalize_rel(Path.join(Path.dirname(rel), target))
+
+            MapSet.member?(listed_set, resolved) and
+              match?(
+                {:ok, %File.Stat{type: :regular}},
+                File.lstat(Path.join(repo, resolved))
+              ) and
+              not out_of_tree?(resolved, repo)
+
+          _ ->
+            false
+        end
+
+      _ ->
+        false
+    end
   end
 
   defp walk(repo, rel) do
@@ -989,12 +1024,16 @@ defmodule Hypatia.Rules.RsrDetectors do
     end
   end
 
-  defp declares_deps?(:deno, text),
-    do:
-      Regex.match?(
-        ~r/"imports"\s*:\s*\{\s*(?:\/\/[^\n]*\n\s*|\/\*.*?\*\/\s*)*"/s,
-        text
-      )
+  defp declares_deps?(:deno, text) do
+    # Dependencies may be declared only through scoped mappings
+    # (`"scopes": {"./": {"@std/assert": "jsr:..."}}`), with no
+    # top-level imports object.
+    Regex.match?(
+      ~r/"imports"\s*:\s*\{\s*(?:\/\/[^\n]*\n\s*|\/\*.*?\*\/\s*)*"/s,
+      text
+    ) or
+      Regex.match?(~r/"scopes"\s*:\s*\{[^}]*\{[^}]*"/s, text)
+  end
 
   defp declares_deps?(:gleam, text),
     do:
@@ -1058,7 +1097,27 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp dep_list?({:++, _, [left, right]}, attrs),
     do: dep_list?(left, attrs) or dep_list?(right, attrs)
 
-  defp dep_list?({:__block__, _, exprs}, attrs), do: dep_list?(List.last(exprs), attrs)
+  defp dep_list?({:__block__, _, exprs}, attrs) do
+    # Literal local bindings (`base = [{:jason, "~> 1.4"}]; base`)
+    # resolve like module attributes, without evaluating the manifest.
+    attrs =
+      Enum.reduce(exprs, attrs, fn
+        {:=, _, [{name, _, context}, value]}, acc when is_atom(name) and is_atom(context) ->
+          Map.put(acc, {:local, name}, value)
+
+        _expr, acc ->
+          acc
+      end)
+
+    dep_list?(List.last(exprs), attrs)
+  end
+
+  defp dep_list?({name, _, context}, attrs) when is_atom(name) and is_atom(context) do
+    case Map.pop(attrs, {:local, name}) do
+      {nil, _attrs} -> false
+      {value, rest} -> dep_list?(value, rest)
+    end
+  end
 
   defp dep_list?({kind, _, [_condition, branches]}, attrs)
        when kind in [:if, :unless] and is_list(branches) do
