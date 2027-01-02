@@ -277,6 +277,16 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("7.1.3", dir) == ["a.sh"]
     end
 
+    test "WITH takes an exception id, not a licence id", %{dir: dir} do
+      put(dir, "LICENSES/MIT.txt", "text\n")
+      put(dir, "LICENSES/Apache-2.0.txt", "text\n")
+      put(dir, "LICENSES/LLVM-exception.txt", "text\n")
+      put(dir, "a.sh", "# SPDX-License-Identifier: MIT WITH Apache-2.0\n")
+      put(dir, "b.sh", "# SPDX-License-Identifier: LLVM-exception\n")
+      put(dir, "c.sh", "# SPDX-License-Identifier: MPL-2.0 WITH LLVM-exception\n")
+      assert paths("7.1.3", dir) == ["a.sh", "b.sh"]
+    end
+
     test "a directory wearing a licence name is not a licence text", %{dir: dir} do
       File.mkdir_p!(Path.join(dir, "LICENSES/Apache-2.0.txt"))
       put(dir, "a.sh", "# SPDX-License-Identifier: Apache-2.0\n")

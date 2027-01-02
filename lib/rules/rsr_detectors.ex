@@ -348,16 +348,15 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp strip_trailing_comment(line) do
     line
     |> String.graphemes()
-    |> Enum.reduce({[], nil, nil}, fn
-      ch, {acc, nil, prev} when ch in ["\"", "'"] -> {[ch | acc], ch, ch}
-      ch, {acc, q, _prev} when ch == q -> {[ch | acc], nil, ch}
-      "#", {acc, nil, prev} when prev in [" ", "\t"] -> {:halt, acc}
-      ch, {acc, q, _prev} -> {[ch | acc], q, ch}
+    |> Enum.reduce_while({[], nil, nil}, fn
+      ch, {acc, nil, _prev} when ch in ["\"", "'"] -> {:cont, {[ch | acc], ch, ch}}
+      ch, {acc, q, _prev} when ch == q -> {:cont, {[ch | acc], nil, ch}}
+      "#", {acc, nil, prev} when prev in [" ", "\t"] -> {:halt, {acc, nil, prev}}
+      ch, {acc, q, _prev} -> {:cont, {[ch | acc], q, ch}}
     end)
-    |> case do
-      {:halt, acc} -> acc |> Enum.reverse() |> Enum.join()
-      {acc, _, _} -> acc |> Enum.reverse() |> Enum.join()
-    end
+    |> elem(0)
+    |> Enum.reverse()
+    |> Enum.join()
   end
 
   # ── 6.1.4 workflow-hardened ─────────────────────────────────────────
@@ -523,16 +522,28 @@ defmodule Hypatia.Rules.RsrDetectors do
         "malformed SPDX expression #{inspect(expr)}: #{why}"
 
       {:ok, ids} ->
-        scrambled = Enum.reject(ids, &known_spdx_id?/1)
+        # Roles are preserved from the parse: a licence id after WITH
+        # (`MIT WITH Apache-2.0`) is not an exception, and an exception
+        # id in licence position is not a licence, however well known
+        # each is in its own list.
+        scrambled_licences =
+          for {:licence, id} <- ids, not known_licence_id?(id), do: id
+
+        scrambled_exceptions =
+          for {:exception, id} <- ids, not known_exception_id?(id), do: id
 
         cond do
-          scrambled != [] ->
-            "not an SPDX licence or exception id: #{Enum.join(scrambled, ", ")}"
+          scrambled_licences != [] ->
+            "not an SPDX licence or exception id: #{Enum.join(scrambled_licences, ", ")}"
+
+          scrambled_exceptions != [] ->
+            "not an SPDX exception id: #{Enum.join(scrambled_exceptions, ", ")} " <>
+              "(WITH takes an exception, not a licence)"
 
           true ->
-            case Enum.reject(ids, &MapSet.member?(texts, &1)) do
+            case Enum.reject(ids, fn {_role, id} -> MapSet.member?(texts, id) end) do
               [] -> nil
-              missing -> "no LICENSES/ text for #{Enum.join(missing, ", ")}"
+              missing -> "no LICENSES/ text for #{Enum.map_join(missing, ", ", &elem(&1, 1))}"
             end
         end
     end
@@ -541,17 +552,24 @@ defmodule Hypatia.Rules.RsrDetectors do
   # A matching LICENSES/ filename does not validate a scrambled id:
   # CC-SA-BY-4.0 with LICENSES/CC-SA-BY-4.0.txt is still not SPDX.
   # LicenseRef-* custom licences and WITH exceptions are retained.
-  defp known_spdx_id?(id) do
+  defp known_licence_id?(id) do
     String.starts_with?(id, "LicenseRef-") or
       (Code.ensure_loaded?(Hypatia.SPDX) and
-         ((function_exported?(Hypatia.SPDX, :licence_id?, 1) and
-             Hypatia.SPDX.licence_id?(id)) or
-            (function_exported?(Hypatia.SPDX, :exception_id?, 1) and
-               Hypatia.SPDX.exception_id?(id)))) or
+         function_exported?(Hypatia.SPDX, :licence_id?, 1) and
+         Hypatia.SPDX.licence_id?(id)) or
+      not Code.ensure_loaded?(Hypatia.SPDX)
+  end
+
+  defp known_exception_id?(id) do
+    (Code.ensure_loaded?(Hypatia.SPDX) and
+       function_exported?(Hypatia.SPDX, :exception_id?, 1) and
+       Hypatia.SPDX.exception_id?(id)) or
       not Code.ensure_loaded?(Hypatia.SPDX)
   end
 
   @doc false
+  # `{:ok, [{:licence | :exception, id}]}` — operand roles preserved so
+  # each id is validated against its own list (see `spdx_problem/2`).
   def spdx_ids(expr) do
     tokens = expr |> String.replace(~r/([()])/, " \\1 ") |> String.split(~r/\s+/, trim: true)
 
@@ -561,7 +579,14 @@ defmodule Hypatia.Rules.RsrDetectors do
 
       _ ->
         case parse_or(tokens) do
-          {:ok, ids, []} -> {:ok, Enum.map(ids, &String.trim_trailing(&1, "+"))}
+          {:ok, ids, []} ->
+            # `+` (or-later) belongs to licence ids only; an exception
+            # carrying one stays untrimmed and fails validation.
+            {:ok,
+             Enum.map(ids, fn
+               {:licence, id} -> {:licence, String.trim_trailing(id, "+")}
+               {:exception, _id} = tagged -> tagged
+             end)}
           {:ok, _, [t | _]} -> {:error, "unexpected #{inspect(t)}"}
           {:error, _} = e -> e
         end
@@ -598,7 +623,7 @@ defmodule Hypatia.Rules.RsrDetectors do
       case rest do
         ["WITH", exc | rest2] ->
           if id?(exc),
-            do: {:ok, ids ++ [exc], rest2},
+            do: {:ok, ids ++ [{:exception, exc}], rest2},
             else: {:error, "#{inspect(exc)} is not an exception id"}
 
         ["WITH"] ->
@@ -620,7 +645,9 @@ defmodule Hypatia.Rules.RsrDetectors do
   end
 
   defp parse_atom([t | rest]) do
-    if id?(t), do: {:ok, [t], rest}, else: {:error, "#{inspect(t)} is not a licence id"}
+    if id?(t),
+      do: {:ok, [{:licence, t}], rest},
+      else: {:error, "#{inspect(t)} is not a licence id"}
   end
 
   defp parse_atom([]), do: {:error, "an operator needs a licence after it"}
