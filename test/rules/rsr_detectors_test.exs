@@ -165,6 +165,12 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.5", dir) == ["a.sh"]
     end
 
+    test "SHA-512 truncated shasum algorithms are strong", %{dir: dir} do
+      put(dir, "a.sh", @spdx <> "shasum -a 512224 artifact.tar\n")
+      put(dir, "b.sh", @spdx <> "shasum -a 512256 artifact.tar\n")
+      assert D.findings("4.1.5", dir) == []
+    end
+
     test "a strong shasum algorithm after other options is not weak", %{dir: dir} do
       put(dir, "a.sh", @spdx <> "shasum --binary --algorithm 256 artifact.tar\n")
       put(dir, "b.sh", @spdx <> "shasum -b -a 512 artifact.tar\n")
@@ -300,6 +306,18 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       """)
 
       assert [{"Mustfile", 3, _}] = D.findings("6.1.5", dir)
+    end
+
+    test "YAML quotes on a Mustfile run value do not hide the fallback", %{dir: dir} do
+      put(dir, "Mustfile", """
+      checks:
+        - name: a
+          run: "false || echo skipped"
+        - name: b
+          run: 'false || echo skipped'
+      """)
+
+      assert paths("6.1.5", dir) == ["Mustfile", "Mustfile"]
     end
   end
 
@@ -636,6 +654,17 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
       put(dir, "c/deno.json", ~s({"scopes": {"./": {}}}\n))
       assert paths("8.1.2", dir) == ["a/mix.exs", "b/deno.json"]
+    end
+
+    test "attribute-based Mix requirements declare dependencies", %{dir: dir} do
+      put(
+        dir,
+        "mix.exs",
+        "defmodule P.MixProject do\n  @jason_version \"~> 1.4\"\n" <>
+          "  defp deps, do: [{:jason, @jason_version}]\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["mix.exs"]
     end
 
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do

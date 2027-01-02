@@ -357,7 +357,7 @@ defmodule Hypatia.Rules.RsrDetectors do
     ~r/\b(md5sum|sha1sum)\b/,
     # shasum defaults to SHA-1; only an explicitly strong algorithm is
     # exempt, wherever its option sits among the other flags.
-    ~r/\bshasum\b(?!(?:\s+--?[A-Za-z][\w-]*)*\s+(?:-a\s*|--algorithm[=\s]\s*|-\w*a)(?:224|256|384|512)\b)/,
+    ~r/\bshasum\b(?!(?:\s+--?[A-Za-z][\w-]*)*\s+(?:-a\s*|--algorithm[=\s]\s*|-\w*a)(?:512224|512256|224|256|384|512)\b)/,
     ~r/\bopenssl\s+(dgst\s+)?-?(md5|sha1)\b/i,
     ~r/:crypto\.hash\(\s*:(md5|sha)\s*,/,
     ~r/:crypto\.(hash_init|mac)\(\s*:(hmac,\s*)?:?(md5|sha)\b/,
@@ -516,15 +516,45 @@ defmodule Hypatia.Rules.RsrDetectors do
         not comment_line?(line),
         not allows?(line, "6.1.5"),
         not allows?(above, "6.1.5"),
-        Enum.any?(@silent, &Regex.match?(&1, strip_trailing_comment(line))),
-        fallback_outside_quotes?(line),
-        not loud_failure?(line, rows, idx, recipe),
+        shell = must_shell(rel, line),
+        Enum.any?(@silent, &Regex.match?(&1, strip_trailing_comment(shell))),
+        fallback_outside_quotes?(shell),
+        not loud_failure?(shell, rows, idx, recipe),
         do:
           {rel, n,
            "failure turned into success: #{line |> String.trim() |> String.slice(0, 120)}"}
   end
 
   defp comment_line?(line), do: Regex.match?(~r/\A\s*#/, line)
+
+  # A Mustfile `run:` value is a YAML scalar: its surrounding quotes
+  # are YAML, not shell, so decode them before quote analysis or
+  # `run: "false || echo skipped"` hides an executable fallback.
+  defp must_shell(rel, line) do
+    if must_recipe?(rel) do
+      case Regex.run(~r/\A\s*-?\s*run:\s*(.*)\z/, line) do
+        [_, value] -> yaml_scalar(String.trim(value))
+        _ -> line
+      end
+    else
+      line
+    end
+  end
+
+  defp yaml_scalar(<<?", rest::binary>>) do
+    rest
+    |> String.replace_suffix("\"", "")
+    |> String.replace("\\\"", "\"")
+    |> String.replace("\\\\", "\\")
+  end
+
+  defp yaml_scalar(<<?', rest::binary>>) do
+    rest
+    |> String.replace_suffix("'", "")
+    |> String.replace("''", "'")
+  end
+
+  defp yaml_scalar(value), do: value
 
   # The `||` of a silent skip must be a shell operator, not printed
   # text: `@echo "Running: cargo build || exit 0"` logs a command.
@@ -1092,7 +1122,8 @@ defmodule Hypatia.Rules.RsrDetectors do
   # branches without evaluating the manifest, and literal module
   # attributes by resolving the reference (once, so a self-reference
   # cannot loop).
-  defp dep_list?(deps, _attrs) when is_list(deps), do: Enum.any?(deps, &lockable_dep?/1)
+  defp dep_list?(deps, attrs) when is_list(deps),
+    do: Enum.any?(deps, &lockable_dep?(&1, attrs))
 
   defp dep_list?({:++, _, [left, right]}, attrs),
     do: dep_list?(left, attrs) or dep_list?(right, attrs)
@@ -1145,18 +1176,29 @@ defmodule Hypatia.Rules.RsrDetectors do
 
   defp dep_list?(_, _attrs), do: false
 
-  defp lockable_dep?({:|, _, [head, _tail]}), do: lockable_dep?(head)
+  defp lockable_dep?({:|, _, [head, _tail]}, attrs), do: lockable_dep?(head, attrs)
 
-  defp lockable_dep?({name, opts}) when is_atom(name) and is_list(opts),
+  defp lockable_dep?({name, opts}, _attrs) when is_atom(name) and is_list(opts),
     do: Keyword.keyword?(opts) and not local_dep?(opts)
 
-  defp lockable_dep?({name, version}) when is_atom(name) and is_binary(version), do: true
+  defp lockable_dep?({name, version}, _attrs) when is_atom(name) and is_binary(version),
+    do: true
 
-  defp lockable_dep?({:{}, _, [name, _version, opts]})
+  # A requirement held in a literal module attribute or local binding
+  # (`{:jason, @jason_version}`) still needs its lock entry.
+  defp lockable_dep?({name, {:@, _, [{attr, _, context}]}}, attrs)
+       when is_atom(name) and is_atom(attr) and is_atom(context),
+       do: is_binary(Map.get(attrs, attr))
+
+  defp lockable_dep?({name, {var, _, context}}, attrs)
+       when is_atom(name) and is_atom(var) and is_atom(context),
+       do: is_binary(Map.get(attrs, {:local, var}))
+
+  defp lockable_dep?({:{}, _, [name, _version, opts]}, _attrs)
        when is_atom(name) and is_list(opts),
        do: not local_dep?(opts)
 
-  defp lockable_dep?(_), do: false
+  defp lockable_dep?(_, _attrs), do: false
 
   defp local_dep?(opts) do
     Keyword.keyword?(opts) and
