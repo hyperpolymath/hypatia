@@ -3456,205 +3456,137 @@ defmodule Hypatia.Rules.WorkflowAudit do
 
   # ─── WF017: Secret-consuming action without secret-presence gate ──────
 
-  # Actions whose primary input is a secret and that fail outright when
-  # the secret is empty. Each entry: `{action_prefix, param_name}` —
-  # the `param_name` is the `with:` key the action reads from.
-  #
-  # When the param value interpolates `${{ secrets.X }}` and the step has
-  # no `if: secrets.X != ''` gate (or equivalent env-based gate), the
-  # workflow fails every run on repos where the secret hasn't been
-  # propagated. The Mirror radicle (26 repos) + Instant Sync (39 repos)
-  # bugs caught by the 2026-05-30 audit were both this pattern.
-  @secret_consuming_actions [
-    {"webfactory/ssh-agent", "ssh-private-key"},
-    {"peter-evans/repository-dispatch", "token"},
-    {"peter-evans/create-pull-request", "token"},
-    {"actions-ecosystem/action-create-comment", "github_token"}
-  ]
+  @secret_consuming_actions %{
+    "webfactory/ssh-agent" => "ssh-private-key",
+    "peter-evans/repository-dispatch" => "token",
+    "peter-evans/create-pull-request" => "token",
+    "actions-ecosystem/action-create-comment" => "github_token"
+  }
 
   @doc """
-  WF017: Detect a workflow step that uses a known secret-consuming
-  action with `${{ secrets.X }}` as its primary input, but lacks
-  an `if: secrets.X != ''` gate.
+  WF017: Detect a known action that takes a secret as its primary input
+  and can fail when the secret is absent. Reads the action, input and
+  condition from the workflow model, with the step's source location.
 
-  Caught Mirror radicle (\`webfactory/ssh-agent\` per-forge × 7 jobs) and
-  Instant Sync (\`peter-evans/repository-dispatch\`) on the 2026-05-30
-  audit — combined 65 estate repos failing on every push because the
-  required secret was missing on those repos. Fix recipe is in
-  hyperpolymath/standards#305 (source-level gate in the reusable).
-
-  Sensitivity / specificity:
-    * Specific — only fires for the curated `@secret_consuming_actions`
-      list. Generic `uses: actions/checkout` with no secret param does
-      not fire. Actions that gracefully no-op on empty secret (rare —
-      most error out) are not in the list. The list is data-driven so
-      a new entry does not require a code change.
-    * Sensitive — fires regardless of where the `if:` would appear
-      (anywhere in the step block), and works for both single-line
-      `if: secrets.X != ''` and YAML-block `if: \${{ secrets.X != '' }}`.
-      Both quote styles (\` ` `\`` and \` ' `\`) match.
+  A step can use a presence output from an earlier step in its job, or
+  gate on an environment variable holding the secret or a presence boolean.
+  The environment lookup follows step, job, then workflow precedence.
   """
   def check_ungated_secret_action(workflow_contents) do
-    Enum.flat_map(workflow_contents, fn {filename, content} ->
-      stripped = strip_comments(content)
+    for {filename, content} <- workflow_contents,
+        {:ok, %Hypatia.Workflow{} = workflow} <- [Hypatia.Workflow.parse(content, filename)],
+        job <- workflow.jobs,
+        finding <- ungated_secret_steps(workflow, job),
+        do: finding
+  end
 
-      stripped
-      |> extract_steps_using_known_actions()
-      |> Enum.flat_map(fn step_block ->
-        Enum.flat_map(@secret_consuming_actions, fn {action_prefix, param} ->
-          if Regex.match?(~r/uses:\s*#{Regex.escape(action_prefix)}@/, step_block) do
-            # Pull the secret name out of the `with: <param>: ${{ secrets.X }}` line.
-            case Regex.run(
-                   ~r/#{Regex.escape(param)}:\s*\$\{\{\s*secrets\.([A-Z_][A-Z0-9_]*)\s*\}\}/,
-                   step_block
-                 ) do
-              [_full, secret_name] ->
-                # Step is "gated" if there is an `if:` line in the step block
-                # that references the secret being empty/non-empty. The `if:`
-                # can be the step's leading key (`  - if: ...`) or a regular
-                # interior key (`    if: ...` after a `- uses:` head). Both
-                # quote-styles + both block / `${{ … }}` expression forms
-                # count.
-                gate_re =
-                  ~r/(?:^|\n)\s*(?:-\s+)?if:[^\n]*secrets\.#{Regex.escape(secret_name)}[^\n]*!=\s*['"]['"]?/
+  defp ungated_secret_steps(workflow, job) do
+    {findings, _output_steps} =
+      Enum.map_reduce(job.steps, MapSet.new(), fn step, output_steps ->
+        finding =
+          case String.split(step.uses || "", "@", parts: 2) do
+            [action, _ref] ->
+              env = Hypatia.Workflow.effective_env(workflow, job, step)
+              ungated_secret_step(action, step, env, output_steps, workflow.path)
 
-                # Also accept the valid env+output cross-step gate: a prior step
-                # reads the secret into `env:` and writes a presence boolean to
-                # $GITHUB_OUTPUT, and the consuming step is gated with
-                # `if: steps.<id>.outputs.<name>`. The `secrets` context is NOT
-                # available in step-level `if:`, so the same-step
-                # `if: secrets.X != ''` form above is itself unusable — this
-                # env+output pattern is the correct GitHub Actions idiom.
-                env_output_gate? =
-                  Regex.match?(~r/if:[^\n]*steps\.[A-Za-z0-9_-]+\.outputs\./, step_block) and
-                    String.contains?(stripped, "GITHUB_OUTPUT")
-
-                # Third valid idiom, previously unrecognised: a job-level
-                # `env:` binds a presence boolean from the secret and steps gate
-                # on it. Measured 2026-07-29 on gitbot-fleet's instant-sync.yml,
-                # which does exactly this on every step plus an else branch, and
-                # was still reported :high.
-                #
-                #     env:
-                #       HAS_TOKEN: ${{ secrets.FARM_DISPATCH_TOKEN != '' }}
-                #     steps:
-                #       - if: env.HAS_TOKEN == 'true'
-                env_boolean_gate? =
-                  case Regex.run(
-                         ~r/(\w+):\s*\$\{\{\s*secrets\.#{Regex.escape(secret_name)}\s*!=\s*['"]['"]?\s*\}\}/,
-                         stripped
-                       ) do
-                    [_, env_name] ->
-                      Regex.match?(~r/if:[^\n]*env\.#{Regex.escape(env_name)}\b/, stripped)
-
-                    _ ->
-                      false
-                  end
-
-                # The RAW-MAPPING form, which is what the estate actually uses:
-                #
-                #     env:
-                #       TOKEN: ${{ secrets.X }}     # raw secret, no comparison
-                #     steps:
-                #       - if: env.TOKEN != ''       # comparison lives in the if
-                #
-                # The clause above only matches when the comparison is inside
-                # the env assignment. Both forms are correct, and this one is
-                # the one the estate documents, so without this clause the rule
-                # reported every correctly-gated workflow — 7 such alerts in
-                # `standards` alone, on files whose comments explain the pattern.
-                #
-                # ⚠ Why the indirection exists at all, and why the rule must not
-                # ask for `if: secrets.X != ''` directly: the `secrets` context
-                # is NOT available in `if:`. A workflow that uses it there is
-                # REJECTED BEFORE ANY JOB IS CREATED — a startup_failure with no
-                # log and no check run, which silently killed CI in 51 estate
-                # repositories. Flagging the env form pushes authors toward the
-                # one construction that cannot work.
-                env_raw_gate? =
-                  case Regex.run(
-                         ~r/(\w+):\s*\$\{\{\s*secrets\.#{Regex.escape(secret_name)}\s*\}\}/,
-                         stripped
-                       ) do
-                    [_, env_name] ->
-                      Regex.match?(
-                        ~r/if:[^\n]*env\.#{Regex.escape(env_name)}\b[^\n]*(!=|==)/,
-                        stripped
-                      )
-
-                    _ ->
-                      false
-                  end
-
-                if Regex.match?(gate_re, step_block) or env_output_gate? or
-                     env_boolean_gate? or env_raw_gate? do
-                  []
-                else
-                  [
-                    %{
-                      rule: "WF017",
-                      type: :secret_action_without_presence_gate,
-                      file: filename,
-                      action: action_prefix,
-                      secret: secret_name,
-                      severity: :high,
-                      reason:
-                        "Step uses `#{action_prefix}` with `#{param}: " <>
-                          "\${{ secrets.#{secret_name} }}` but has no " <>
-                          "`if: secrets.#{secret_name} != ''` gate. On repos " <>
-                          "where the secret hasn't been propagated the action " <>
-                          "fails on every push, red-maining the repo. Add the " <>
-                          "step-level gate (or env+if pattern) so the missing-" <>
-                          "secret path is a clean skip instead of a red.",
-                      fix_recipe: :add_secret_presence_gate
-                    }
-                  ]
-                end
-
-              _ ->
-                []
-            end
-          else
-            []
+            _ ->
+              []
           end
-        end)
+
+        {finding, remember_output_step(output_steps, step)}
       end)
+
+    List.flatten(findings)
+  end
+
+  @secret_input ~r/^\s*\$\{\{\s*secrets\.([A-Z_][A-Z0-9_]*)\s*\}\}\s*$/
+
+  defp ungated_secret_step(action, step, env, output_steps, filename) do
+    with {:ok, param} <- Map.fetch(@secret_consuming_actions, action),
+         input when is_binary(input) <- Hypatia.Workflow.input(step, param),
+         [_, secret_name] <- Regex.run(@secret_input, input),
+         false <- secret_presence_gate?(step.if || "", secret_name, env, output_steps) do
+      [
+        %{
+          rule: "WF017",
+          type: :secret_action_without_presence_gate,
+          file: filename,
+          line: step.line,
+          action: action,
+          secret: secret_name,
+          severity: :high,
+          reason:
+            "Step uses #{action} with #{param}: ${{ secrets.#{secret_name} }} but has no " <>
+              "secret-presence gate. If the secret is absent, the action can fail every run. " <>
+              "Gate the step on an environment variable or a presence output from an earlier step.",
+          fix_recipe: :add_secret_presence_gate
+        }
+      ]
+    else
+      _ -> []
+    end
+  end
+
+  @output_redirect ~r/>{1,2}[ \t]*(?:"\$(?:GITHUB_OUTPUT|\{GITHUB_OUTPUT\})"|\$(?:GITHUB_OUTPUT|\{GITHUB_OUTPUT\}))(?=[ \t;&|<>]|$)/
+  @output_assignment ~r/^[ \t]*(?:echo|printf)[ \t]+(?:[^;\n]*?[ \t])?["']?([A-Za-z_][A-Za-z0-9_-]*)=/
+
+  defp remember_output_step(output_steps, %{run: run, node: node}) when is_binary(run) do
+    # Kyaml.get/2 follows aliases for the step mapping and Workflow.text/1
+    # resolves an alias used as the step's id.
+    case node |> Hypatia.Kyaml.get("id") |> Hypatia.Workflow.text() do
+      id when is_binary(id) ->
+        lines = run |> Hypatia.Workflow.shell_mask() |> String.split("\n")
+        bare_lines = run |> Hypatia.Workflow.shell_mask(quotes: true) |> String.split("\n")
+
+        Enum.reduce(Enum.zip(lines, bare_lines), output_steps, fn {line, bare}, outputs ->
+          record_output_keys(outputs, id, line, bare)
+        end)
+
+      _ ->
+        output_steps
+    end
+  end
+
+  defp remember_output_step(output_steps, _step), do: output_steps
+
+  defp record_output_keys(outputs, id, line, bare) do
+    Enum.reduce(Regex.scan(@output_redirect, line, return: :index), outputs, fn
+      [{start, _length}], outputs ->
+        with ?> <- :binary.at(bare, start),
+             prefix = binary_part(bare, 0, start),
+             command = prefix |> String.split(~r/[;&|]/) |> List.last(),
+             argument_text = binary_part(line, start - byte_size(command), byte_size(command)),
+             [_, name] <- Regex.run(@output_assignment, argument_text) do
+          MapSet.put(outputs, {id, String.downcase(name)})
+        else
+          _ -> outputs
+        end
     end)
   end
 
-  # Like `extract_checkout_blocks/1` but yields step blocks that use any
-  # of the known secret-consuming actions. Re-uses the same column-aware
-  # step-boundary detection; just changes the final filter predicate.
-  defp extract_steps_using_known_actions(content) do
-    prefixes =
-      Enum.map(@secret_consuming_actions, fn {p, _} -> Regex.escape(p) end) |> Enum.join("|")
+  @empty_string ~S/(?:''|"")/
+  @nonempty_string ~S/(?:'[^'\r\n]+'|"[^"\r\n]+")/
 
-    filter_re = ~r/uses:\s*(?:#{prefixes})@/
+  defp secret_presence_gate?(condition, secret, environments, output_steps) do
+    # Keep the historical direct-secret match for rule compatibility.
+    Regex.match?(~r/\bsecrets\.#{secret}\b.*?!=\s*#{@empty_string}/s, condition) or
+      Enum.any?(
+        Regex.scan(~r/\bsteps\.([A-Za-z0-9_-]+)\.outputs\.([A-Za-z_][A-Za-z0-9_-]*)(?![A-Za-z0-9_-])/, condition),
+        fn [_, id, name] -> MapSet.member?(output_steps, {id, String.downcase(name)}) end
+      ) or
+      Enum.any?(Regex.scan(~r/\benv\.([A-Za-z_][A-Za-z0-9_]*)\b/, condition), fn [_, name] ->
+        env_presence_gate?(condition, secret, name, environments)
+      end)
+  end
 
-    content
-    |> String.split("\n")
-    |> Enum.reduce({[], nil}, fn line, {steps, current} ->
-      cond do
-        matches = Regex.run(~r/^(\s*)-\s+/, line) ->
-          indent = matches |> Enum.at(1) |> String.length()
-          {flush_step(steps, current), {indent, [line]}}
+  defp env_presence_gate?(condition, secret, name, environments) do
+    value = environments |> Map.get(name) |> Hypatia.Workflow.text()
+    secret_expression = ~r/^\s*\$\{\{\s*secrets\.#{secret}\s*\}\}\s*$/
+    presence_expression = ~r/^\s*\$\{\{\s*secrets\.#{secret}\s*!=\s*#{@empty_string}\s*\}\}\s*$/
+    positive_test = ~r/\benv\.#{name}\s*(?:!=\s*#{@empty_string}|==\s*#{@nonempty_string})/
 
-        is_tuple(current) ->
-          {step_indent, lines_acc} = current
-
-          if String.trim(line) == "" or leading_indent(line) > step_indent do
-            {steps, {step_indent, [line | lines_acc]}}
-          else
-            {flush_step(steps, current), nil}
-          end
-
-        true ->
-          {steps, current}
-      end
-    end)
-    |> then(fn {steps, current} -> flush_step(steps, current) end)
-    |> Enum.reverse()
-    |> Enum.filter(&Regex.match?(filter_re, &1))
+    Regex.match?(presence_expression, value || "") or
+      (Regex.match?(secret_expression, value || "") and Regex.match?(positive_test, condition))
   end
 
   # ─── Helpers ───────────────────────────────────────────────────────────

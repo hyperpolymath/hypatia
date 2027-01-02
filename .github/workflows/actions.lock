@@ -14,7 +14,7 @@ workflows:
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31'
         - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
-        - 'taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908'
+        - 'taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd'
     '.github/workflows/ci-health-sweep.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e'
@@ -29,7 +29,7 @@ workflows:
         - 'haskell-actions/hlint-setup@fe9cd1cd1af94a23900c06738e73f6ddb092966a'
         - 'haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426'
         - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
-        - 'taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908'
+        - 'taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd'
     '.github/workflows/cicd-squabbler.yml': []
     '.github/workflows/clusterfuzzlite.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -125,7 +125,7 @@ workflows:
         - 'dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31'
         - 'github/codeql-action@536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
         - 'gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e'
-        - 'taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908'
+        - 'taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd'
         - 'trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47'
     '.github/workflows/sq-map-source-check.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -139,7 +139,7 @@ workflows:
         - 'docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069'
         - 'dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31'
         - 'erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124'
-        - 'taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908'
+        - 'taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd'
     '.github/workflows/verify-proofs.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -386,9 +386,9 @@ dependencies:
         commit: 'sha1-2729a7c62761011636927c1fdd6ae297c79cf96c'
         owner_id: 88700172
         repo_id: 422287306
-    'taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908':
-        ref: 'v2.91.12'
-        commit: 'sha1-72c3ce8c13229c05980c8b8d810f42bc12148908'
+    'taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd':
+        ref: 'v2.91.13'
+        commit: 'sha1-fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd'
         owner_id: 43724913
         repo_id: 442947557
     'trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47':

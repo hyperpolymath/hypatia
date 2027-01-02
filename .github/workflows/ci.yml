@@ -107,7 +107,7 @@ jobs:
           components: llvm-tools-preview
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: cargo-llvm-cov
 
@@ -350,6 +350,11 @@ jobs:
             test/review_evidence_test.exs \
             test/review_check_run_collector_test.exs \
             test/egress_decision_mirror_test.exs \
+            test/workflow_audit_test.exs \
+            test/workflow_hardening_test.exs \
+            test/workflow_structure_model_test.exs \
+            test/wh013_workflow_model_test.exs \
+            test/wh014_workflow_model_test.exs \
             test/deed_test.exs \
             test/kyaml_test.exs \
             test/kyaml_conformance_test.exs
@@ -385,7 +390,13 @@ jobs:
       - name: Review-gap prevention regressions (1009)
         env:
           HYPATIA_BASELINE_HELPER: .standards/scripts/apply-baseline.sh
-        run: mix test --no-start --include baseline_helper test/ci_changed_test.exs test/ci_changed_receipt_test.exs test/kyaml_spec_mutation_test.exs test/structured_format_test.exs
+        run: |
+          mix test --no-start --include baseline_helper \
+            test/ci_changed_test.exs \
+            test/ci_changed_receipt_test.exs \
+            test/kyaml_spec_mutation_test.exs \
+            test/fuzz/kyaml_fuzz_test.exs \
+            test/structured_format_test.exs
 
       - name: Install checksum-pinned act for real execution regression
         run: |
