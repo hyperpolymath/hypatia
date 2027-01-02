@@ -26,12 +26,12 @@ URL="https://raw.githubusercontent.com/spdx/license-list-data/${TAG}/json/licens
 TMP="$(mktemp)"
 trap 'rm -f "$TMP"' EXIT
 
-curl -sSfL --max-time 60 -o "$TMP" "$URL"
+curl -sSfL --proto '=https' --proto-redir '=https' --max-time 60 -o "$TMP" "$URL"
 
 # Fail loudly on a malformed or unexpectedly small download rather than
 # shipping a list that would reject real licences.
 COUNT="$(jq '.licenses | length' "$TMP")"
-if [ "$COUNT" -lt 500 ]; then
+if [[ "$COUNT" -lt 500 ]]; then
     echo "error: ${URL} lists only ${COUNT} licences; refusing to write it" >&2
     exit 1
 fi
@@ -52,10 +52,10 @@ echo "wrote ${OUT}: ${COUNT} identifiers from SPDX License List ${VERSION}"
 EXC_OUT="${ROOT}/priv/spdx/exception-ids.txt"
 EXC_URL="https://raw.githubusercontent.com/spdx/license-list-data/${TAG}/json/exceptions.json"
 
-curl -sSfL --max-time 60 -o "$TMP" "$EXC_URL"
+curl -sSfL --proto '=https' --proto-redir '=https' --max-time 60 -o "$TMP" "$EXC_URL"
 
 EXC_COUNT="$(jq '.exceptions | length' "$TMP")"
-if [ "$EXC_COUNT" -lt 50 ]; then
+if [[ "$EXC_COUNT" -lt 50 ]]; then
     echo "error: ${EXC_URL} lists only ${EXC_COUNT} exceptions; refusing to write it" >&2
     exit 1
 fi

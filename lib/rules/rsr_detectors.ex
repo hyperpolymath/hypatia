@@ -252,23 +252,13 @@ defmodule Hypatia.Rules.RsrDetectors do
 
   # ── 4.1.4 https-only ────────────────────────────────────────────────
 
-  # Written as http:// URLs but never fetched, or unable to leave the host.
-  @http_identifiers [
-    ~r{\Ahttp://www\.w3\.org(?=[/#:]|\z)},
-    ~r{\Ahttp://purl\.org(?=[/#:]|\z)},
-    ~r{\Ahttp://json-schema\.org(?=[/#:]|\z)},
-    ~r{\Ahttp://schemas\.(xmlsoap|microsoft|openxmlformats|android)\.},
-    ~r{\Ahttp://www\.apple\.com/DTDs/},
-    ~r{\Ahttp://www\.freedesktop\.org/standards/},
-    ~r{\Ahttp://xmlns\.},
-    ~r{\Ahttp://ns\.adobe\.com/},
-    ~r{\Ahttp://(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])([:/?#]|\z)},
-    ~r{\Ahttp://[A-Za-z0-9.-]*\.(localhost|local|test|example|invalid|internal|home\.arpa)\.?([:/?#,]|\z)},
-    ~r{\Ahttp://([A-Za-z0-9-]+\.)*example\.(com|org|net)([:/?#]|\z)},
-    # A name with no dot is not a public internet host: a container service
-    # (`http://api:8080`) or a placeholder (`http://host:9090`).
-    ~r{\Ahttp://[A-Za-z0-9_-]+([:/?#]|\z)}
-  ]
+  # Written as http:// URLs but never fetched, or unable to leave the
+  # host. Exemptions are judged on the parsed host (and, for two
+  # identifier paths, the path), never on the URL prefix: in
+  # `http://user:password@downloads.vendor.org/` the authority starts
+  # with credentials, and a prefix pattern mistook `user:` for a
+  # single-label host and exempted a plaintext download.
+  @identifier_hosts ~w(www.w3.org purl.org json-schema.org ns.adobe.com localhost 0.0.0.0 ::1)
 
   # A host starts with a letter or digit, or is a bracketed IPv6 address, so a
   # regular expression that names `http://` (`http://[^l`) is not a URL.
@@ -293,9 +283,27 @@ defmodule Hypatia.Rules.RsrDetectors do
   # declaration or an archive link must not hide a plaintext download
   # beside it on the same (possibly minified) line.
   defp identifier_url?(line, start, url) do
-    Enum.any?(@http_identifiers, &Regex.match?(&1, url)) or
-      String.starts_with?(url, "http://web.archive.org/web/") or
+    uri = URI.parse(url)
+    host = String.downcase(uri.host || "")
+    path = uri.path || ""
+
+    identifier_host?(host) or
+      (host == "www.apple.com" and String.starts_with?(path, "/DTDs/")) or
+      (host == "www.freedesktop.org" and String.starts_with?(path, "/standards/")) or
+      (host == "web.archive.org" and String.starts_with?(path, "/web/")) or
       Regex.match?(~r/xmlns(:[A-Za-z0-9_-]+)?\s*=\s*["']\z/, binary_part(line, 0, start))
+  end
+
+  defp identifier_host?(host) do
+    host in @identifier_hosts or
+      Regex.match?(~r/\A127\.\d+\.\d+\.\d+\z/, host) or
+      Regex.match?(~r/\Aschemas\.(xmlsoap|microsoft|openxmlformats|android)\./, host) or
+      String.starts_with?(host, "xmlns.") or
+      Regex.match?(~r/\.(localhost|local|test|example|invalid|internal|home\.arpa)\.?\z/, host) or
+      Regex.match?(~r/\A([A-Za-z0-9-]+\.)*example\.(com|org|net)\z/, host) or
+      # A name with no dot is not a public internet host: a container
+      # service (`http://api:8080`) or a placeholder (`http://host:9090`).
+      not String.contains?(host, ".")
   end
 
   # ── 4.1.5 no-weak-hash ──────────────────────────────────────────────
@@ -436,13 +444,13 @@ defmodule Hypatia.Rules.RsrDetectors do
     # `cmd || exit 0; exit 1` never reaches the loud exit when cmd fails.
     not Regex.match?(~r/\|\|\s*exit\s+0\b/, line) and
       (Regex.match?(~r/;\s*(exit\s+[1-9]\d*|false)\b/, line) or
-      case Enum.at(rows, idx + 1) do
-        {{next, _}, _, ^recipe} ->
-          Regex.match?(~r/\A\s*@?(exit\s+[1-9]\d*|false)\s*(#.*)?\z/, next)
+         case Enum.at(rows, idx + 1) do
+           {{next, _}, _, ^recipe} ->
+             Regex.match?(~r/\A\s*@?(exit\s+[1-9]\d*|false)\s*(#.*)?\z/, next)
 
-        _ ->
-          false
-      end)
+           _ ->
+             false
+         end)
   end
 
   defp with_recipe(rel, text) do
@@ -587,8 +595,12 @@ defmodule Hypatia.Rules.RsrDetectors do
                {:licence, id} -> {:licence, String.trim_trailing(id, "+")}
                {:exception, _id} = tagged -> tagged
              end)}
-          {:ok, _, [t | _]} -> {:error, "unexpected #{inspect(t)}"}
-          {:error, _} = e -> e
+
+          {:ok, _, [t | _]} ->
+            {:error, "unexpected #{inspect(t)}"}
+
+          {:error, _} = e ->
+            e
         end
     end
   end
@@ -681,8 +693,14 @@ defmodule Hypatia.Rules.RsrDetectors do
         not locked?(rel, locks, present),
         do:
           {rel, 1,
-           "dependencies declared, no #{locks |> Enum.map(&to_string/1) |> Enum.join(" / ")} here or above"}
+           "dependencies declared, no #{locks |> Enum.map(&lock_name/1) |> Enum.join(" / ")} here or above"}
   end
+
+  # A regex lockfile alternative (Julia's versioned manifest) has no
+  # String.Chars implementation; render it as the file it stands for
+  # instead of raising while constructing the finding.
+  defp lock_name(%Regex{}), do: "Manifest-v<version>.toml"
+  defp lock_name(lock), do: lock
 
   defp locked?(rel, locks, present) do
     rel
@@ -722,7 +740,7 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp declaration_line?(:cargo, line),
     do: Regex.match?(~r/^\[(workspace\.|target\.)?[^\]]*dependencies(\.[^\]]+)?\]/, line)
 
-  defp declaration_line?(:mix, line), do: Regex.match?(~r/defp\s+deps\b/, line)
+  defp declaration_line?(:mix, line), do: Regex.match?(~r/defp?\s+deps\b/, line)
 
   defp declaration_line?(:npm, line),
     do: Regex.match?(~r/"(dev|optional|peer)?[Dd]ependencies"\s*:/, line)
@@ -739,7 +757,10 @@ defmodule Hypatia.Rules.RsrDetectors do
         ~r/^\[(workspace\.)?(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
         text
       ) or
-        Regex.match?(~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]\s*(?:#[^\n]*)?$/m, text) or
+        Regex.match?(
+          ~r/^\[(workspace\.)?(dev-|build-)?dependencies\.[^\]]+\]\s*(?:#[^\n]*)?$/m,
+          text
+        ) or
         Regex.match?(
           ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
           text
@@ -762,12 +783,13 @@ defmodule Hypatia.Rules.RsrDetectors do
   end
 
   # `defp deps do [{:jason, "~> 1.4"}] end`, the keyword-body form
-  # `defp deps, do: [{:jason, "~> 1.4"}]`, and a comment before the
+  # `defp deps, do: [{:jason, "~> 1.4"}]`, a public `def deps`, and a
+  # comment before the
   # first tuple all declare dependencies; an empty list does not.
   defp declares_deps?(:mix, text),
     do:
       Regex.match?(
-        ~r/defp\s+deps\b[^\n]*(?:\n[^\n]*){0,3}?\[\s*(?:#[^\n]*\n\s*)*\{/,
+        ~r/defp?\s+deps\b[^\n]*(?:\n[^\n]*){0,3}?\[\s*(?:#[^\n]*\n\s*)*\{/,
         text
       )
 

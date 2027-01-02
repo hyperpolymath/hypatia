@@ -95,6 +95,12 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.4", dir) == ["a.html", "b.adoc"]
     end
 
+    test "credentials in the authority do not exempt the host", %{dir: dir} do
+      put(dir, "a.sh", "curl http://user:password@downloads.vendor.org/file.tar\n")
+      put(dir, "b.sh", "curl http://user:password@localhost:8080/x\n")
+      assert paths("4.1.4", dir) == ["a.sh"]
+    end
+
     test "licence texts and test trees are out of scope", %{dir: dir} do
       put(dir, "LICENSE", "http://mozilla.org/MPL/2.0/\n")
       put(dir, "LICENSES/MPL-2.0.txt", "http://mozilla.org/MPL/2.0/\n")
@@ -249,13 +255,13 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
     test "a scrambled id or prose in the expression fails", %{dir: dir} do
       put(dir, "a.sh", "# SPDX-License-Identifier: CC-SA-BY-4.0\n")
-      put(dir, "b.sh", "# SPDX-License-Identifier: MPL-2.0-or-later\n")
+      put(dir, "b.sh", "# SPDX-License-Identifier: GPL-3.0-or-later\n")
       put(dir, "c.sh", "# SPDX-License-Identifier: MPL-2.0 (code)\n")
       put(dir, "d.sh", "# SPDX-License-Identifier: MPL-2.0 AND\n")
 
       assert %{
                "a.sh" => "not an SPDX licence or exception id: CC-SA-BY-4.0",
-               "b.sh" => "no LICENSES/ text for MPL-2.0-or-later",
+               "b.sh" => "no LICENSES/ text for GPL-3.0-or-later",
                "c.sh" => "malformed SPDX expression \"MPL-2.0 (code)\": unexpected \"(\"",
                "d.sh" =>
                  "malformed SPDX expression \"MPL-2.0 AND\": an operator needs a licence after it"
@@ -345,8 +351,24 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/deno.jsonc"]
     end
 
+    test "a public Mix deps function declares dependencies", %{dir: dir} do
+      put(
+        dir,
+        "mix.exs",
+        "defmodule F.MixProject do\n  def deps, do: [{:jason, \"~> 1.4\"}]\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["mix.exs"]
+    end
+
+    test "an unlocked Julia project is a finding, not a crash", %{dir: dir} do
+      put(dir, "Project.toml", "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n") # hypatia: allow uuid/external -- JSON.jl package UUID, an external constant
+      assert [{"Project.toml", 1, detail}] = D.findings("8.1.2", dir)
+      assert detail =~ "Manifest.toml / Manifest-v<version>.toml"
+    end
+
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
-      put(dir, "Project.toml", "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n")
+      put(dir, "Project.toml", "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n") # hypatia: allow uuid/external -- JSON.jl package UUID, an external constant
       put(dir, "Manifest-v1.11.toml", "# machine-generated\n")
       assert paths("8.1.2", dir) == []
     end
