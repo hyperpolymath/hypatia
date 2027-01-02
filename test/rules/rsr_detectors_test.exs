@@ -571,6 +571,42 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("8.1.2", dir) == ["a/mix.exs"]
     end
 
+    test "umbrella membership follows the configured apps_path", %{dir: dir} do
+      put(dir, "mix.lock", "%{}\n")
+
+      put(
+        dir,
+        "mix.exs",
+        "defmodule Root.MixProject do\n" <>
+          "  def project, do: [apps_path: \"components\"]\nend\n"
+      )
+
+      put(
+        dir,
+        "components/child/mix.exs",
+        "defmodule Child.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}]\nend\n"
+      )
+
+      put(
+        dir,
+        "apps/other/mix.exs",
+        "defmodule Other.MixProject do\n  defp deps, do: [{:jason, \"~> 1.4\"}]\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["apps/other/mix.exs"]
+    end
+
+    test "literal module attributes referenced by Mix deps resolve", %{dir: dir} do
+      put(
+        dir,
+        "mix.exs",
+        "defmodule O.MixProject do\n  @deps [{:jason, \"~> 1.4\"}]\n" <>
+          "  def project, do: [deps: @deps]\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["mix.exs"]
+    end
+
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
       put(dir, "Project.toml", "[deps]\nJSON = \"00000000-0000-8000-8000-000000000000\"\n")
       put(dir, "Manifest-v1.11.toml", "# machine-generated\n")

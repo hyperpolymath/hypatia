@@ -845,35 +845,46 @@ defmodule Hypatia.Rules.RsrDetectors do
     |> Path.dirname()
     |> ancestors()
     |> Enum.filter(fn dir ->
-      apps = if dir == ".", do: "apps/", else: dir <> "/apps/"
       manifest = if dir == ".", do: "mix.exs", else: dir <> "/mix.exs"
 
-      String.starts_with?(rel, apps) and MapSet.member?(present, manifest) and
-        case read(repo, manifest) do
-          text when is_binary(text) -> Regex.match?(~r/apps_path\s*:/, text)
-          _ -> false
-        end
+      # Child membership follows the configured apps_path, not a
+      # hard-coded apps/: an umbrella may keep children elsewhere,
+      # and an unrelated project under apps/ is not a child.
+      with true <- MapSet.member?(present, manifest),
+           text when is_binary(text) <- read(repo, manifest),
+           apps_path when is_binary(apps_path) <- mix_config_literal(text, :apps_path) do
+        prefix =
+          normalize_rel(if(dir == ".", do: apps_path, else: Path.join(dir, apps_path))) <> "/"
+
+        String.starts_with?(rel, prefix)
+      else
+        _ -> false
+      end
     end)
   end
 
   # The literal `lockfile: "deps.lock"` a Mix project configures, or
-  # the default. Extracted from the AST where the file parses, never
-  # by evaluating it; a computed name falls back to the default.
-  defp mix_lockfile(text) do
+  # the default.
+  defp mix_lockfile(text), do: mix_config_literal(text, :lockfile) || "mix.lock"
+
+  # A literal string config value (`lockfile:`, `apps_path:`),
+  # extracted from the AST where the file parses, never by evaluating
+  # it; a computed value yields nil.
+  defp mix_config_literal(text, key) do
     case Code.string_to_quoted(text) do
       {:ok, ast} ->
-        {_ast, name} =
+        {_ast, value} =
           Macro.prewalk(ast, nil, fn
-            {:lockfile, name} = node, acc when is_binary(name) -> {node, acc || name}
+            {^key, value} = node, acc when is_binary(value) -> {node, acc || value}
             node, acc -> {node, acc}
           end)
 
-        name || "mix.lock"
+        value
 
       _ ->
-        case Regex.run(~r/lockfile:\s*"([^"]+)"/, text) do
-          [_, name] -> name
-          _ -> "mix.lock"
+        case Regex.run(~r/#{key}:\s*"([^"]+)"/, text) do
+          [_, value] -> value
+          _ -> nil
         end
     end
   end
@@ -1002,14 +1013,26 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp mix_ast_deps?(text) do
     case Code.string_to_quoted(text) do
       {:ok, ast} ->
+        # Literal module attributes (`@deps [{:jason, "~> 1.4"}]`
+        # returned as `deps: @deps`) resolve without evaluating the
+        # manifest.
+        {_ast, attrs} =
+          Macro.prewalk(ast, %{}, fn
+            {:@, _, [{name, _, [value]}]} = node, acc when is_atom(name) ->
+              {node, Map.put(acc, name, value)}
+
+            node, acc ->
+              {node, acc}
+          end)
+
         {_ast, found} =
           Macro.prewalk(ast, false, fn
             {kind, _, [{:deps, _, _}, [do: body]]} = node, acc
             when kind in [:def, :defp] ->
-              {node, acc or dep_list?(body)}
+              {node, acc or dep_list?(body, attrs)}
 
             {:deps, deps} = node, acc ->
-              {node, acc or dep_list?(deps)}
+              {node, acc or dep_list?(deps, attrs)}
 
             node, acc ->
               {node, acc}
@@ -1026,29 +1049,42 @@ defmodule Hypatia.Rules.RsrDetectors do
   # needs a lock entry. Purely local path (or in_umbrella) deps are
   # not locked by Mix, so a project with only those needs no
   # lockfile; its local children are judged as manifests themselves.
-  # Concatenated lists are inspected operand by operand.
-  defp dep_list?(deps) when is_list(deps), do: Enum.any?(deps, &lockable_dep?/1)
-  defp dep_list?({:++, _, [left, right]}), do: dep_list?(left) or dep_list?(right)
-  defp dep_list?({:__block__, _, exprs}), do: dep_list?(List.last(exprs))
+  # Concatenated lists are inspected operand by operand, conditional
+  # branches without evaluating the manifest, and literal module
+  # attributes by resolving the reference (once, so a self-reference
+  # cannot loop).
+  defp dep_list?(deps, _attrs) when is_list(deps), do: Enum.any?(deps, &lockable_dep?/1)
 
-  # Conditional branches are inspected without evaluating the
-  # manifest: a dependency declared in any branch needs its lockfile.
-  defp dep_list?({kind, _, [_condition, branches]})
+  defp dep_list?({:++, _, [left, right]}, attrs),
+    do: dep_list?(left, attrs) or dep_list?(right, attrs)
+
+  defp dep_list?({:__block__, _, exprs}, attrs), do: dep_list?(List.last(exprs), attrs)
+
+  defp dep_list?({kind, _, [_condition, branches]}, attrs)
        when kind in [:if, :unless] and is_list(branches) do
     Enum.any?(branches, fn
-      {_key, body} -> dep_list?(body)
+      {_key, body} -> dep_list?(body, attrs)
       _ -> false
     end)
   end
 
-  defp dep_list?({:case, _, [_expr, [do: clauses]]}),
-    do: Enum.any?(clauses, &dep_list?/1)
+  defp dep_list?({:case, _, [_expr, [do: clauses]]}, attrs),
+    do: Enum.any?(clauses, &dep_list?(&1, attrs))
 
-  defp dep_list?({:cond, _, [[do: clauses]]}),
-    do: Enum.any?(clauses, &dep_list?/1)
+  defp dep_list?({:cond, _, [[do: clauses]]}, attrs),
+    do: Enum.any?(clauses, &dep_list?(&1, attrs))
 
-  defp dep_list?({:->, _, [_patterns, body]}), do: dep_list?(body)
-  defp dep_list?(_), do: false
+  defp dep_list?({:->, _, [_patterns, body]}, attrs), do: dep_list?(body, attrs)
+
+  defp dep_list?({:@, _, [{name, _, context}]}, attrs)
+       when is_atom(name) and is_atom(context) do
+    case Map.pop(attrs, name) do
+      {nil, _attrs} -> false
+      {value, rest} -> dep_list?(value, rest)
+    end
+  end
+
+  defp dep_list?(_, _attrs), do: false
 
   defp lockable_dep?({:|, _, [head, _tail]}), do: lockable_dep?(head)
 
