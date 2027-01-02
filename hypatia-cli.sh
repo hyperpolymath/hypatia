@@ -126,21 +126,66 @@ report_vm_crash() {
     } >&2
 }
 
-# run_escript runs the escript as a child so its exit can be read, and stays
-# transparent to callers as `exec` was: stdin, stdout and stderr pass
-# through, TERM/INT/HUP are forwarded, the exit code is returned unchanged,
-# and a child killed by a signal ends this script by the same signal. The
-# caller's shell therefore still reports "Segmentation fault … hypatia-cli.sh",
-# which the `toolchain_segfault` triage rule matches.
+# run_bash_fallback runs the weaker bash scanner after a VM crash. Its
+# stdout is captured, never streamed: for JSON the bash scanner emits an
+# envelope object, while callers of the escript expect a bare findings
+# array, so the findings are extracted and validated with jq. Anything
+# unusable returns the original crash status: a crash must never be
+# masked as a clean scan. A usable fallback still writes a loud warning
+# to stderr and, when HYPATIA_CRASH_MARKER names a path, a marker file
+# the caller can turn into a CI annotation. The fallback's own findings
+# are emitted unchanged, so severity gates still apply to them.
+run_bash_fallback() {
+    local crash_status="$1"; shift
+    local out rc=0 arg exit_zero=0
+    for arg in "$@"; do [[ "$arg" == "--exit-zero" ]] && exit_zero=1; done
+    if [[ ! -x "${BASH_FALLBACK}" ]]; then
+        echo "[hypatia] WARNING: no bash fallback available; preserving crash exit ${crash_status}." >&2
+        return "${crash_status}"
+    fi
+    echo "[hypatia] WARNING: escript crashed (exit ${crash_status}); falling back to the weaker bash scanner. Findings below are from the fallback, not the full scanner." >&2
+    if [[ -n "${HYPATIA_CRASH_MARKER:-}" ]]; then
+        printf 'escript crash exit %s; bash fallback used\n' "${crash_status}" > "${HYPATIA_CRASH_MARKER}" || true
+    fi
+    out="$(mktemp)"
+    "${BASH_FALLBACK}" "$@" >"${out}" || rc=$?
+    # Bash scanner: 0 = no findings, 1 = findings. Anything else is unusable.
+    if (( rc > 1 )); then
+        echo "[hypatia] WARNING: bash fallback failed (exit ${rc}); preserving crash exit ${crash_status}." >&2
+        rm -f "${out}"; return "${crash_status}"
+    fi
+    if [[ "${HYPATIA_FORMAT:-}" == "json" ]]; then
+        if ! command -v jq >/dev/null 2>&1 || ! jq -se '
+            length == 1 and ((.[0] | type == "array") or
+              (.[0] | type == "object" and (.findings | type == "array")))
+        ' "${out}" >/dev/null; then
+            echo "[hypatia] WARNING: bash fallback produced no usable JSON findings; preserving crash exit ${crash_status}." >&2
+            rm -f "${out}"; return "${crash_status}"
+        fi
+        jq -c 'if type == "array" then . else .findings end' "${out}"
+    else
+        cat "${out}"
+    fi
+    rm -f "${out}"
+    if (( exit_zero )); then return 0; fi
+    return "${rc}"
+}
+
+# run_escript runs the escript as a child so its exit can be read. Stdout
+# is captured to a file and replayed only on a non-crash exit, so partial
+# output from a dying VM cannot corrupt the caller's JSON payload.
+# TERM/INT/HUP are forwarded. A crash signal (SEGV/BUS/ABRT/ILL) is
+# reported loudly, then the bash fallback runs (see above); if the
+# fallback is unusable the original crash status is returned. Other
+# signals end this script by the same signal, as before.
 run_escript() {
-    local child status=0 sig
-    "${ESCRIPT}" "$@" <&0 &
+    local child status=0 sig out
+    out="$(mktemp)"
+    "${ESCRIPT}" "$@" <&0 >"${out}" &
     child=$!
     trap 'kill -TERM "${child}" 2>/dev/null' TERM
     trap 'kill -INT "${child}" 2>/dev/null' INT
     trap 'kill -HUP "${child}" 2>/dev/null' HUP
-    # `wait` returns early (>128) when a forwarded signal interrupts it; wait
-    # again until the child has actually exited.
     while :; do
         status=0
         wait "${child}" || status=$?
@@ -150,23 +195,32 @@ run_escript() {
     if (( status > 128 )); then
         sig=$(( status - 128 ))
         case "$(kill -l "${sig}" 2>/dev/null)" in
-            SEGV|BUS|ABRT|ILL) report_vm_crash "${status}" ;;
-            # TERM, INT, HUP, KILL and the rest end a run on purpose (CI
-            # cancellation, timeout): not a crash, so no report.
+            SEGV|BUS|ABRT|ILL)
+                report_vm_crash "${status}"
+                rm -f "${out}"
+                run_bash_fallback "${status}" "$@"
+                return $?
+                ;;
             *) ;;
         esac
+        rm -f "${out}"
         trap - "${sig}" 2>/dev/null || true
         kill -"${sig}" $$
     fi
+    cat "${out}"
+    rm -f "${out}"
     return "${status}"
 }
 
 # ─── Forward arguments ─────────────────────────────────────────────────
 
 if [[ -x "${ESCRIPT}" ]]; then
-    # Pass HYPATIA_FORMAT / HYPATIA_SEVERITY through the environment
-    run_escript "$@"
-    exit $?
+    # Pass HYPATIA_FORMAT / HYPATIA_SEVERITY through the environment.
+    # `set -e` would exit on a nonzero return before `exit $?` runs, and
+    # the fallback path must control the final status itself.
+    status=0
+    run_escript "$@" || status=$?
+    exit "${status}"
 elif [[ -x "${BASH_FALLBACK}" ]]; then
     echo "[hypatia] Warning: escript not built, falling back to bash scanner." >&2
     exec "${BASH_FALLBACK}" "$@"
