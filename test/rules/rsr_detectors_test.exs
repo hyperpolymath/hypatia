@@ -179,8 +179,8 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
     end
 
     test "slash comments are comments only in slash-comment languages", %{dir: dir} do
-      put(dir, "a.js", @spdx <> ~s(const d = createHash("sha256"); // previously createHash("md5")\n))
-      put(dir, "b.js", @spdx <> ~s(;createHash("md5").update(data).digest("hex")\n))
+      put(dir, "a.js", @spdx <> ~s|const d = createHash("sha256"); // previously createHash("md5")\n|)
+      put(dir, "b.js", @spdx <> ~s|;createHash("md5").update(data).digest("hex")\n|)
       put(dir, "c.sh", @spdx <> "sha256sum f //server/share\n")
       assert paths("4.1.5", dir) == ["b.js"]
     end
