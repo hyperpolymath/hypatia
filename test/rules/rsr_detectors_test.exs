@@ -101,6 +101,12 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("4.1.4", dir) == ["a.sh"]
     end
 
+    test "a public IPv6 literal is not a single-label host", %{dir: dir} do
+      put(dir, "a.sh", "curl http://[2001:4860:4860::8888]/file.tar\n")
+      put(dir, "b.sh", "curl http://[::1]:4000/\n")
+      assert paths("4.1.4", dir) == ["a.sh"]
+    end
+
     test "licence texts and test trees are out of scope", %{dir: dir} do
       put(dir, "LICENSE", "http://mozilla.org/MPL/2.0/\n")
       put(dir, "LICENSES/MPL-2.0.txt", "http://mozilla.org/MPL/2.0/\n")
@@ -362,13 +368,20 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
     end
 
     test "an unlocked Julia project is a finding, not a crash", %{dir: dir} do
-      put(dir, "Project.toml", "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n") # hypatia: allow uuid/external -- JSON.jl package UUID, an external constant
+      put(dir, "Project.toml", "[deps]\nJSON = \"00000000-0000-8000-8000-000000000000\"\n")
       assert [{"Project.toml", 1, detail}] = D.findings("8.1.2", dir)
       assert detail =~ "Manifest.toml / Manifest-v<version>.toml"
     end
 
+    test "quoted Cargo keys and commented TOML headers declare dependencies", %{dir: dir} do
+      put(dir, "a/Cargo.toml", "[dependencies]\n\"serde\" = \"1\"\n")
+      put(dir, "b/Project.toml", "[deps] # external dependencies\nJSON = \"0\"\n")
+      put(dir, "c/gleam.toml", "[dependencies] # runtime\ngleam_stdlib = \"0.34\"\n")
+      assert paths("8.1.2", dir) == ["a/Cargo.toml", "b/Project.toml", "c/gleam.toml"]
+    end
+
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
-      put(dir, "Project.toml", "[deps]\nJSON = \"682c06a0-de6a-54ab-a142-c8b1cf79cde6\"\n") # hypatia: allow uuid/external -- JSON.jl package UUID, an external constant
+      put(dir, "Project.toml", "[deps]\nJSON = \"00000000-0000-8000-8000-000000000000\"\n")
       put(dir, "Manifest-v1.11.toml", "# machine-generated\n")
       assert paths("8.1.2", dir) == []
     end

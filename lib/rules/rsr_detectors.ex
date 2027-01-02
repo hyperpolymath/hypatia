@@ -295,15 +295,17 @@ defmodule Hypatia.Rules.RsrDetectors do
   end
 
   defp identifier_host?(host) do
+    # A name with no dot is not a public internet host: a container
+    # service (`http://api:8080`) or a placeholder (`http://host:9090`).
+    # That exemption is for hostnames only — a public IPv6 literal also
+    # has no dots, and only the loopback `::1` above is exempt.
     host in @identifier_hosts or
       Regex.match?(~r/\A127\.\d+\.\d+\.\d+\z/, host) or
       Regex.match?(~r/\Aschemas\.(xmlsoap|microsoft|openxmlformats|android)\./, host) or
       String.starts_with?(host, "xmlns.") or
       Regex.match?(~r/\.(localhost|local|test|example|invalid|internal|home\.arpa)\.?\z/, host) or
       Regex.match?(~r/\A([A-Za-z0-9-]+\.)*example\.(com|org|net)\z/, host) or
-      # A name with no dot is not a public internet host: a container
-      # service (`http://api:8080`) or a placeholder (`http://host:9090`).
-      not String.contains?(host, ".")
+      Regex.match?(~r/\A[A-Za-z0-9_-]+\z/, host)
   end
 
   # ── 4.1.5 no-weak-hash ──────────────────────────────────────────────
@@ -754,7 +756,7 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp declares_deps?(:cargo, text),
     do:
       Regex.match?(
-        ~r/^\[(workspace\.)?(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
+        ~r/^\[(workspace\.)?(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:[A-Za-z0-9_-]+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
         text
       ) or
         Regex.match?(
@@ -762,7 +764,7 @@ defmodule Hypatia.Rules.RsrDetectors do
           text
         ) or
         Regex.match?(
-          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*[A-Za-z0-9_-]+\s*=/m,
+          ~r/^\[target\.(?:'[^']+'|"[^"]+"|[^\].]+)\.(dev-|build-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:[A-Za-z0-9_-]+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
           text
         ) or
         Regex.match?(
@@ -803,10 +805,14 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp declares_deps?(:gleam, text),
     do:
       Regex.match?(
-        ~r/^\[(dev-)?dependencies\]\s*\n(\s*#[^\n]*\n)*\s*[a-z_]+\s*=/m,
+        ~r/^\[(dev-)?dependencies\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:[a-z_]+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
         text
       )
 
   defp declares_deps?(:julia, text),
-    do: Regex.match?(~r/^\[deps\]\s*\n(\s*#[^\n]*\n)*\s*\w+\s*=/m, text)
+    do:
+      Regex.match?(
+        ~r/^\[deps\]\s*(?:#[^\n]*)?\n(\s*#[^\n]*\n)*\s*(?:\w+|\"[^\"\n]+\"|'[^'\n]+')\s*=/m,
+        text
+      )
 end
