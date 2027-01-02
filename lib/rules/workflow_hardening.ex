@@ -494,15 +494,19 @@ defmodule Hypatia.Rules.WorkflowHardening do
     end
   end
 
-  # The line of the top-level `permissions:` declaration, so inline
-  # suppressions are judged where the finding occurs; 1 when absent.
+  # The line of the top-level `permissions:` declaration, from the
+  # parsed model's positioned nodes, so inline suppressions are
+  # judged where the finding occurs; 1 when absent or unreadable.
   defp permissions_line(content, rel) do
-    content
-    |> String.split("\n")
-    |> Enum.find_index(&Regex.match?(~r/^permissions:/, &1))
-    |> case do
-      nil -> 1
-      idx -> idx + 1
+    case Workflow.parse(content, rel) do
+      {:ok, %Workflow{doc: doc}} ->
+        case Enum.find(Workflow.entries(doc), &(&1.key.value == "permissions")) do
+          %{key: key} -> elem(key.loc, 0)
+          _ -> 1
+        end
+
+      _ ->
+        1
     end
   end
 
