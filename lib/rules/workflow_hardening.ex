@@ -240,7 +240,8 @@ defmodule Hypatia.Rules.WorkflowHardening do
               file: rel,
               severity: :warn,
               line: error.line,
-              reason: "Cannot check permissions (#{error.code} at #{error.line}:#{error.column}).",
+              reason:
+                "Cannot check permissions (#{error.code} at #{error.line}:#{error.column}).",
               action: :report,
               detail: %{
                 analysis_status: :unreadable,

@@ -90,6 +90,20 @@ defmodule Hypatia.Workflow do
     Enum.reject([top | Enum.map(jobs, & &1.permissions)], &is_nil/1)
   end
 
+  @doc "Literal runner labels in scalar, sequence and group-with-labels forms."
+  def runner_labels(%Job{runs_on: node}) do
+    labels =
+      case Kyaml.deref(node) do
+        %{kind: :map} -> Kyaml.get(node, "labels")
+        _ -> node
+      end
+
+    case Kyaml.deref(labels) do
+      %{kind: :seq} -> Enum.flat_map(items(labels), &(text(&1) |> List.wrap()))
+      _ -> List.wrap(text(labels))
+    end
+  end
+
   # Past kyq's node budget the workflow is refused, as kyq's bridge refuses
   # it, rather than read in part.
   defp from_doc(doc, path) do

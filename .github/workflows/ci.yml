@@ -336,6 +336,8 @@ jobs:
             test/rules/pin_integrity_test.exs \
             test/rules/pr_automerge_test.exs \
             test/rules/workflow_audit_pins_test.exs \
+            test/rules/workflow_audit_chapel_test.exs \
+            test/workflow_permission_model_test.exs \
             test/rules/actions_lock_closure_corpus_test.exs \
             test/rules/rsr_conformance_test.exs \
             test/rules/audit_prevention_test.exs \

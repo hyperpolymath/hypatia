@@ -172,7 +172,7 @@ defmodule Hypatia.Rules.WorkflowAudit do
       caching_issues: length(caching_issues),
       run_context_issues: length(run_context_issues),
       download_then_run_issues: length(download_then_run_issues),
-      npermissions_typo_count: length(nperm_typos),
+      npermissions_typo_count: Enum.count(nperm_typos, &(&1.type == :npermissions_typo)),
       codeql_lang_mismatch_count: length(codeql_lang_mismatch),
       missing_timeout_count: length(missing_timeouts),
       scorecard_publish_run_count: length(scorecard_publish_run),
@@ -185,7 +185,8 @@ defmodule Hypatia.Rules.WorkflowAudit do
       scorecard_wrapper_missing_perms_count: length(scorecard_wrapper_missing_perms),
       workflow_linter_self_ref_count: length(workflow_linter_self_ref),
       codeql_missing_actions_count: length(codeql_missing_actions),
-      concurrency_missing_count: length(concurrency_missing),
+      concurrency_missing_count:
+        Enum.count(concurrency_missing, &(&1.type == :concurrency_missing_readonly)),
       heading_regex_issues_count: length(heading_regex_issues),
       d_burn_issues_count: length(d_burn_issues),
       toolchain_input_missing_count: length(toolchain_input_missing),
@@ -688,7 +689,8 @@ defmodule Hypatia.Rules.WorkflowAudit do
                 line: error.line,
                 column: error.column,
                 parse_error: error.code,
-                detail: "Cannot check permissions (#{error.code} at #{error.line}:#{error.column}).",
+                detail:
+                  "Cannot check permissions (#{error.code} at #{error.line}:#{error.column}).",
                 severity: :medium,
                 action: :report
               }
@@ -826,21 +828,23 @@ defmodule Hypatia.Rules.WorkflowAudit do
   """
   def check_npermissions_typo(workflow_contents) do
     Enum.flat_map(workflow_contents, fn {filename, content} ->
-      if Regex.match?(~r/^npermissions:/m, content) do
-        [
-          %{
-            rule: "WF013",
-            type: :npermissions_typo,
-            file: filename,
-            severity: :high,
-            reason:
-              "Workflow has 'npermissions' typo -- should be 'permissions'. GitHub Actions silently ignores this, running with overly broad defaults.",
-            action: :fix_typo
-          }
-        ]
-      else
-        []
-      end
+      read_for_rule(filename, content, "WF013", fn workflow ->
+        if Hypatia.Kyaml.get(workflow.doc, "npermissions") do
+          [
+            %{
+              rule: "WF013",
+              type: :npermissions_typo,
+              file: filename,
+              severity: :high,
+              reason:
+                "Workflow has 'npermissions' typo -- should be 'permissions'. GitHub Actions silently ignores this, running with overly broad defaults.",
+              action: :fix_typo
+            }
+          ]
+        else
+          []
+        end
+      end)
     end)
   end
 
@@ -3482,32 +3486,38 @@ defmodule Hypatia.Rules.WorkflowAudit do
   """
   def check_ungated_secret_action(workflow_contents) do
     Enum.flat_map(workflow_contents, fn {filename, content} ->
-      case Hypatia.Workflow.parse(content, filename) do
-        {:ok, nil} ->
-          []
-
-        {:ok, workflow} ->
-          Enum.flat_map(workflow.jobs, &ungated_secret_steps(workflow, &1))
-
-        {:error, error} ->
-          [
-            %{
-              rule: "WF017",
-              type: :incomplete_workflow_analysis,
-              file: filename,
-              line: error.line,
-              severity: :medium,
-              reason:
-                "Cannot check secret-presence gates at #{error.line}:#{error.column} (#{error.code}).",
-              detail: %{
-                analysis_status: :unreadable,
-                parse_error: error.code,
-                column: error.column
-              }
-            }
-          ]
-      end
+      read_for_rule(filename, content, "WF017", fn workflow ->
+        Enum.flat_map(workflow.jobs, &ungated_secret_steps(workflow, &1))
+      end)
     end)
+  end
+
+  defp read_for_rule(filename, content, rule, check) do
+    case Hypatia.Workflow.parse(content, filename) do
+      {:ok, nil} ->
+        []
+
+      {:ok, workflow} ->
+        check.(workflow)
+
+      {:error, error} ->
+        [
+          %{
+            rule: rule,
+            type: :incomplete_workflow_analysis,
+            file: filename,
+            line: error.line,
+            severity: :medium,
+            reason: "Incomplete #{rule} analysis (#{error.code}).",
+            action: :report,
+            detail: %{
+              analysis_status: :unreadable,
+              parse_error: error.code,
+              column: error.column
+            }
+          }
+        ]
+    end
   end
 
   defp ungated_secret_steps(workflow, job) do
@@ -4288,33 +4298,52 @@ defmodule Hypatia.Rules.WorkflowAudit do
   """
   def check_concurrency_missing_readonly(workflow_contents) do
     Enum.flat_map(workflow_contents, fn {filename, content} ->
-      triggers? = Regex.match?(~r/pull_request|^\s+push:/m, content)
-      no_concurrency? = not Regex.match?(~r/^[ \t]*concurrency:/m, content)
-
-      read_only? =
-        Regex.match?(~r/^[ \t]*permissions:/m, content) and
-          not String.contains?(content, ": write")
-
-      if triggers? and no_concurrency? and read_only? and not Regex.match?(@wf021_skip, content) do
-        [
-          %{
-            rule: "WF021",
-            type: :concurrency_missing_readonly,
-            file: filename,
-            severity: :low,
-            reason:
-              "read-only check workflow runs on pull_request/push but has no top-level " <>
-                "`concurrency:` block; rapid-push PRs queue redundant runs. Add " <>
-                "`concurrency: {group: \"${{ github.workflow }}-${{ github.ref }}\", " <>
-                "cancel-in-progress: true}`. Skipped for publishers/mutators where " <>
-                "cancelling is unsafe.",
-            fix_recipe: :add_workflow_concurrency
-          }
-        ]
-      else
-        []
-      end
+      read_for_rule(filename, content, "WF021", fn workflow ->
+        if Enum.any?(workflow.triggers, &(&1 in ["pull_request", "push"])) and
+             not concurrency_declared?(workflow) and read_only_workflow?(workflow) and
+             not Regex.match?(@wf021_skip, content) do
+          [
+            %{
+              rule: "WF021",
+              type: :concurrency_missing_readonly,
+              file: filename,
+              severity: :low,
+              reason:
+                "read-only check workflow runs on pull_request/push but has no top-level " <>
+                  "`concurrency:` block; rapid-push PRs queue redundant runs. Add " <>
+                  "`concurrency: {group: \"${{ github.workflow }}-${{ github.ref }}\", " <>
+                  "cancel-in-progress: true}`. Skipped for publishers/mutators where " <>
+                  "cancelling is unsafe.",
+              fix_recipe: :add_workflow_concurrency
+            }
+          ]
+        else
+          []
+        end
+      end)
     end)
+  end
+
+  defp concurrency_declared?(workflow) do
+    Hypatia.Kyaml.get(workflow.doc, "concurrency") != nil or
+      Enum.any?(workflow.jobs, &(Hypatia.Kyaml.get(&1.node, "concurrency") != nil))
+  end
+
+  # Never recommend cancelling a job with an inherited or unknown write scope.
+  defp read_only_workflow?(workflow) do
+    scopes = Hypatia.Workflow.permission_nodes(workflow)
+
+    scopes != [] and
+      Enum.all?(workflow.jobs, &(&1.permissions != nil or workflow.permissions != nil)) and
+      Enum.all?(scopes, fn scope ->
+        case Hypatia.Kyaml.deref(scope) do
+          %{kind: :map, entries: entries} ->
+            Enum.all?(entries, &(Hypatia.Workflow.text(&1.value) in ["read", "none"]))
+
+          _ ->
+            Hypatia.Workflow.text(scope) == "read-all"
+        end
+      end)
   end
 
   # ─── WF030: forge mirror without a source-visibility guard ─────────────
@@ -5862,47 +5891,43 @@ defmodule Hypatia.Rules.WorkflowAudit do
       chapel? = Enum.any?(@chapel_marker_patterns, &Regex.match?(&1, stripped))
 
       if chapel? do
-        runs_on_vals =
-          ~r/runs-on:\s*([^\n#]+)/
-          |> Regex.scan(stripped, capture: :all_but_first)
-          |> List.flatten()
-          |> Enum.map(&String.trim/1)
-          |> Enum.map(&String.trim(&1, "\""))
-          |> Enum.map(&String.trim(&1, "'"))
+        read_for_rule(filename, content, "WF024", fn workflow ->
+          runs_on_vals = Enum.flat_map(workflow.jobs, &Hypatia.Workflow.runner_labels/1)
 
-        bad =
-          Enum.filter(runs_on_vals, fn v ->
-            v in ["ubuntu-latest", "ubuntu-24.04"] or
-              String.starts_with?(v, "ubuntu-24") or
-              String.starts_with?(v, "ubuntu-25")
-          end)
+          bad =
+            Enum.filter(runs_on_vals, fn v ->
+              v in ["ubuntu-latest", "ubuntu-24.04"] or
+                String.starts_with?(v, "ubuntu-24") or
+                String.starts_with?(v, "ubuntu-25")
+            end)
 
-        case bad do
-          [] ->
-            []
+          case bad do
+            [] ->
+              []
 
-          _ ->
-            [
-              %{
-                rule: "WF024",
-                type: :chapel_abi_runs_on_mismatch,
-                file: filename,
-                severity: :high,
-                runs_on: bad,
-                auto_fixable: true,
-                recipe_id: "chapel-runs-on-pin-22-04",
-                reason:
-                  "Workflow installs a Chapel ≥2.8.0 .deb (CHAPEL_DEB_URL or " <>
-                    "chapel-*.deb), but `runs-on:` is `#{Enum.join(bad, ", ")}`. " <>
-                    "The chpl binary links against libclang-cpp.so.14 (LLVM 14, " <>
-                    "ubuntu-22.04 only) — newer Ubuntu images carry .so.18 and " <>
-                    "chpl aborts with `cannot open shared object file` before " <>
-                    "any user step runs. Pin `runs-on: ubuntu-22.04`. See " <>
-                    "panic-attack#99 / proven#141.",
-                action: :pin_runs_on_ubuntu_2204
-              }
-            ]
-        end
+            _ ->
+              [
+                %{
+                  rule: "WF024",
+                  type: :chapel_abi_runs_on_mismatch,
+                  file: filename,
+                  severity: :high,
+                  runs_on: bad,
+                  auto_fixable: true,
+                  recipe_id: "chapel-runs-on-pin-22-04",
+                  reason:
+                    "Workflow installs a Chapel ≥2.8.0 .deb (CHAPEL_DEB_URL or " <>
+                      "chapel-*.deb), but `runs-on:` is `#{Enum.join(bad, ", ")}`. " <>
+                      "The chpl binary links against libclang-cpp.so.14 (LLVM 14, " <>
+                      "ubuntu-22.04 only) — newer Ubuntu images carry .so.18 and " <>
+                      "chpl aborts with `cannot open shared object file` before " <>
+                      "any user step runs. Pin `runs-on: ubuntu-22.04`. See " <>
+                      "panic-attack#99 / proven#141.",
+                  action: :pin_runs_on_ubuntu_2204
+                }
+              ]
+          end
+        end)
       else
         []
       end

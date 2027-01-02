@@ -610,23 +610,36 @@ defmodule Hypatia.Rules do
           []
       end)
 
-    # Missing permissions
-    findings =
-      if not Regex.match?(~r/^[ \t]*permissions:/m, content) do
-        [
-          %{
-            rule: "missing_permissions",
-            severity: :high,
-            description:
-              "Workflow missing permissions declaration -- scope each job, then add a top-level permissions block with contents: read"
-          }
-          | findings
-        ]
-      else
-        findings
-      end
+    permissions =
+      %{filename => content}
+      |> Hypatia.Rules.WorkflowAudit.check_permissions()
+      |> Enum.flat_map(fn
+        %{type: :missing_permissions} ->
+          [
+            %{
+              rule: "missing_permissions",
+              severity: :high,
+              description:
+                "Workflow missing permissions declaration -- scope each job, then add a top-level permissions block with contents: read"
+            }
+          ]
 
-    findings
+        %{type: :incomplete_permission_analysis} = error ->
+          [
+            %{
+              rule: "incomplete_permission_analysis",
+              severity: error.severity,
+              description: error.detail,
+              line: error.line,
+              column: error.column
+            }
+          ]
+
+        _ ->
+          []
+      end)
+
+    permissions ++ findings
   end
 
   @doc """

@@ -387,11 +387,33 @@ defmodule Hypatia.Rules.SupplyChain do
         content = File.read!(path)
         rel = Path.relative_to(path, repo_path)
 
-        if Regex.match?(~r/runs-on:\s*\[?\s*self-hosted\b/, content) do
+        sc007_workflow(owner, repo, rel, content)
+      end)
+    else
+      _ -> []
+    end
+  end
+
+  @doc false
+  def sc007_workflow(owner, repo, rel, content) do
+    case Hypatia.Workflow.parse(content, rel) do
+      {:ok, nil} ->
+        []
+
+      {:ok, workflow} ->
+        self_hosted =
+          Enum.find(workflow.jobs, fn job ->
+            Enum.any?(Hypatia.Workflow.runner_labels(job), fn label ->
+              Regex.match?(~r/^self-hosted\b/i, label)
+            end)
+          end)
+
+        if self_hosted do
           [
             %{
               rule: "SC007",
               file: rel,
+              line: self_hosted.line,
               severity: :critical,
               reason:
                 "workflow #{rel} uses self-hosted runner in a public repo " <>
@@ -407,9 +429,23 @@ defmodule Hypatia.Rules.SupplyChain do
         else
           []
         end
-      end)
-    else
-      _ -> []
+
+      {:error, error} ->
+        [
+          %{
+            rule: "SC007",
+            file: rel,
+            line: error.line,
+            severity: :warn,
+            reason: "Incomplete runner analysis (#{error.code}).",
+            action: :report,
+            detail: %{
+              analysis_status: :unreadable,
+              parse_error: error.code,
+              column: error.column
+            }
+          }
+        ]
     end
   end
 

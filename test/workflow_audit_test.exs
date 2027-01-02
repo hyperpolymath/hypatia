@@ -237,7 +237,8 @@ defmodule Hypatia.Rules.WorkflowAuditTest do
     test "reads actual job grants but ignores permission text in action inputs" do
       docs = %{
         "granted.yml" => "x: &all write-all\njobs: {build: {'permissions': *all}}\n",
-        "data.yml" => "jobs:\n  a:\n    steps:\n      - with:\n          permissions: write-all\n",
+        "data.yml" =>
+          "jobs:\n  a:\n    steps:\n      - with:\n          permissions: write-all\n",
         "unreadable.yml" => "jobs: {}\njobs: {}\n"
       }
 

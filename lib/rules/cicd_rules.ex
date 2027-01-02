@@ -693,8 +693,9 @@ defmodule Hypatia.Rules.CicdRules do
     },
     %{
       id: :missing_permissions,
-      pattern: ~r/^[ \t]*permissions:/m,
-      negative: true,
+      # Hypatia.Rules.scan_workflow/2 applies this via WorkflowAudit.
+      # A path-only commit check cannot inspect job-level permissions.
+      reader: :workflow_permissions,
       reason: "Workflows must declare permissions"
     },
     %{
@@ -872,6 +873,7 @@ defmodule Hypatia.Rules.CicdRules do
   end
 
   defp check_pattern(%{pattern: _regex}, _files), do: []
+  defp check_pattern(%{reader: :workflow_permissions}, _files), do: []
 
   @doc """
   Scans `repo_path` with the rules in `@blocked_patterns` that define both a
