@@ -831,7 +831,11 @@ defmodule Hypatia.Rules.RsrDetectors do
           end)
 
         lock ->
-          MapSet.member?(present, if(dir == ".", do: lock, else: Path.join(dir, lock)))
+          # A configured lockfile may name a parent (`../deps.lock`);
+          # resolve it against its project directory and normalize
+          # back to the inventory's repository-relative form.
+          path = if dir == ".", do: lock, else: Path.join(dir, lock)
+          MapSet.member?(present, normalize_rel(path))
       end)
     end)
   end
@@ -872,6 +876,18 @@ defmodule Hypatia.Rules.RsrDetectors do
           _ -> "mix.lock"
         end
     end
+  end
+
+  defp normalize_rel(path) do
+    path
+    |> Path.split()
+    |> Enum.reduce([], fn
+      ".", acc -> acc
+      "..", [head | tail] when head != ".." -> tail
+      segment, acc -> [segment | acc]
+    end)
+    |> Enum.reverse()
+    |> Path.join()
   end
 
   defp ancestors("."), do: ["."]
@@ -1014,12 +1030,30 @@ defmodule Hypatia.Rules.RsrDetectors do
   defp dep_list?(deps) when is_list(deps), do: Enum.any?(deps, &lockable_dep?/1)
   defp dep_list?({:++, _, [left, right]}), do: dep_list?(left) or dep_list?(right)
   defp dep_list?({:__block__, _, exprs}), do: dep_list?(List.last(exprs))
+
+  # Conditional branches are inspected without evaluating the
+  # manifest: a dependency declared in any branch needs its lockfile.
+  defp dep_list?({kind, _, [_condition, branches]})
+       when kind in [:if, :unless] and is_list(branches) do
+    Enum.any?(branches, fn
+      {_key, body} -> dep_list?(body)
+      _ -> false
+    end)
+  end
+
+  defp dep_list?({:case, _, [_expr, [do: clauses]]}),
+    do: Enum.any?(clauses, &dep_list?/1)
+
+  defp dep_list?({:cond, _, [[do: clauses]]}),
+    do: Enum.any?(clauses, &dep_list?/1)
+
+  defp dep_list?({:->, _, [_patterns, body]}), do: dep_list?(body)
   defp dep_list?(_), do: false
 
   defp lockable_dep?({:|, _, [head, _tail]}), do: lockable_dep?(head)
 
   defp lockable_dep?({name, opts}) when is_atom(name) and is_list(opts),
-    do: not local_dep?(opts)
+    do: Keyword.keyword?(opts) and not local_dep?(opts)
 
   defp lockable_dep?({name, version}) when is_atom(name) and is_binary(version), do: true
 

@@ -179,7 +179,12 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
     end
 
     test "slash comments are comments only in slash-comment languages", %{dir: dir} do
-      put(dir, "a.js", @spdx <> ~s|const d = createHash("sha256"); // previously createHash("md5")\n|)
+      put(
+        dir,
+        "a.js",
+        @spdx <> ~s|const d = createHash("sha256"); // previously createHash("md5")\n|
+      )
+
       put(dir, "b.js", @spdx <> ~s|;createHash("md5").update(data).digest("hex")\n|)
       put(dir, "c.sh", @spdx <> "sha256sum f //server/share\n")
       assert paths("4.1.5", dir) == ["b.js"]
@@ -483,6 +488,7 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
 
     test "an ancestor mix.lock governs only umbrella children", %{dir: dir} do
       put(dir, "mix.lock", "%{}\n")
+
       put(
         dir,
         "mix.exs",
@@ -543,6 +549,26 @@ defmodule Hypatia.Rules.RsrDetectorsTest do
       assert paths("8.1.2", dir) == ["mix.exs"]
       put(dir, "deps.lock", "%{}\n")
       assert paths("8.1.2", dir) == []
+    end
+
+    test "conditional Mix deps and a parent-relative lockfile", %{dir: dir} do
+      put(
+        dir,
+        "a/mix.exs",
+        "defmodule M.MixProject do\n" <>
+          "  defp deps, do: if(Mix.env() == :dev, do: [{:jason, \"~> 1.4\"}], else: [])\nend\n"
+      )
+
+      put(dir, "deps.lock", "%{}\n")
+
+      put(
+        dir,
+        "tools/mix.exs",
+        "defmodule N.MixProject do\n" <>
+          "  def project, do: [lockfile: \"../deps.lock\", deps: [{:jason, \"~> 1.4\"}]]\nend\n"
+      )
+
+      assert paths("8.1.2", dir) == ["a/mix.exs"]
     end
 
     test "Julia version-specific manifest counts as the lockfile", %{dir: dir} do
